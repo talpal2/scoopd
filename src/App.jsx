@@ -1,0 +1,467 @@
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { supabase } from './lib/supabase'
+import ScoopCard from './components/ScoopCard'
+import { IceCreamCone, LogOut, Plus, Users, Flame, MapPin, User } from 'lucide-react'
+
+const LogScoopModal = lazy(() => import('./components/LogScoopModal'))
+const EditCheckInModal = lazy(() => import('./components/EditCheckInModal'))
+const FriendsModal = lazy(() => import('./components/FriendsModal'))
+const ProfileView = lazy(() => import('./components/ProfileView'))
+const NearbyParlorsView = lazy(() => import('./components/NearbyParlorsView'))
+
+export default function App() {
+  const [session, setSession] = useState(null)
+  const [profile, setProfile] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [activeTab, setActiveTab] = useState('feed') // 'feed' | 'nearby' | 'profile'
+  const [showLogModal, setShowLogModal] = useState(false)
+  const [showFriendsModal, setShowFriendsModal] = useState(false)
+  const [editingCheckIn, setEditingCheckIn] = useState(null)
+  const [checkIns, setCheckIns] = useState([])
+  const [flavorStats, setFlavorStats] = useState([])
+  const [followingIds, setFollowingIds] = useState([])
+  const [feedTab, setFeedTab] = useState('all')
+  const [prefilledMakerName, setPrefilledMakerName] = useState('')
+
+  const [isSignUp, setIsSignUp] = useState(false)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [username, setUsername] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session)
+      if (session) {
+        fetchProfile(session.user.id)
+        fetchFollowing(session.user.id)
+        fetchCheckIns()
+      }
+      setLoading(false)
+    })
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session)
+      if (session) {
+        fetchProfile(session.user.id)
+        fetchFollowing(session.user.id)
+        fetchCheckIns()
+      } else {
+        setProfile(null)
+        setFollowingIds([])
+        setCheckIns([])
+      }
+    })
+
+    return () => subscription.unsubscribe()
+  }, [])
+
+  async function fetchProfile(userId) {
+    const { data } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .single()
+    if (data) setProfile(data)
+  }
+
+  async function fetchFollowing(userId) {
+    const { data } = await supabase
+      .from('follows')
+      .select('following_id')
+      .eq('follower_id', userId)
+    if (data) setFollowingIds(data.map((row) => row.following_id))
+  }
+
+  async function fetchCheckIns() {
+    const { data } = await supabase
+      .from('check_ins')
+      .select(`
+        *,
+        profiles (username, display_name),
+        flavors (
+          name,
+          base_style,
+          makers (name, type, city, country)
+        ),
+        reactions (id, user_id),
+        comments (
+          id,
+          user_id,
+          body,
+          created_at,
+          profiles (username)
+        )
+      `)
+      .order('created_at', { ascending: false })
+      .limit(50)
+
+    if (data) setCheckIns(data)
+  }
+
+  async function handleEmailAuth(e) {
+    e.preventDefault()
+    setAuthError('')
+    setSubmitting(true)
+
+    try {
+      if (isSignUp) {
+        const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '')
+        if (!cleanUsername) throw new Error('Please choose a username (letters, numbers, underscores).')
+
+        const { error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: {
+              username: cleanUsername,
+              display_name: username.trim(),
+            },
+          },
+        })
+        if (error) throw error
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email, password })
+        if (error) throw error
+      }
+    } catch (err) {
+      setAuthError(err.message)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function handleGoogleLogin() {
+    setAuthError('')
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin },
+    })
+    if (error) setAuthError(error.message)
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-amber-50 text-pink-600 font-semibold">
+        Loading Scoop&apos;d!...
+      </div>
+    )
+  }
+
+  if (!session) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-pink-50 via-amber-50 to-white flex flex-col justify-center px-6 py-12">
+        <div className="max-w-sm w-full mx-auto bg-white rounded-3xl shadow-lg border border-pink-100 p-7">
+          <div className="flex flex-col items-center text-center mb-6">
+            <div className="w-14 h-14 rounded-2xl bg-pink-500 text-white flex items-center justify-center shadow-md mb-3">
+              <IceCreamCone className="w-8 h-8" />
+            </div>
+            <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">Scoop&apos;d!</h1>
+            <p className="text-sm text-gray-500 mt-1">Rate every cone, cup, and pint.</p>
+          </div>
+
+          {authError && (
+            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+              {authError}
+            </div>
+          )}
+
+          <form onSubmit={handleEmailAuth} className="space-y-3">
+            {isSignUp && (
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">Username</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="cone_enthusiast"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Email</label>
+              <input
+                type="email"
+                required
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">Password</label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white font-semibold text-sm shadow-sm transition disabled:opacity-50"
+            >
+              {submitting ? 'Please wait...' : isSignUp ? 'Create Account' : 'Log In'}
+            </button>
+          </form>
+
+          <div className="my-4 flex items-center gap-3">
+            <div className="h-px bg-gray-200 flex-1" />
+            <span className="text-xs text-gray-400">or</span>
+            <div className="h-px bg-gray-200 flex-1" />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGoogleLogin}
+            className="w-full py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 font-medium text-sm transition"
+          >
+            Continue with Google
+          </button>
+
+          <p className="text-center text-xs text-gray-500 mt-5">
+            {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setIsSignUp(!isSignUp)
+                setAuthError('')
+              }}
+              className="text-pink-600 font-semibold hover:underline"
+            >
+              {isSignUp ? 'Log In' : 'Sign Up'}
+            </button>
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  const flavorStatsMap = flavorStats.reduce((acc, row) => {
+    acc[row.flavor_id] = {
+      avg: Number(row.avg_rating).toFixed(2),
+      count: row.scoop_count,
+    }
+    return acc
+  }, {})
+
+  const visibleCheckIns =
+    feedTab === 'following'
+      ? checkIns.filter((c) => followingIds.includes(c.user_id) || c.user_id === session.user.id)
+      : checkIns
+
+  return (
+    <div className="min-h-screen bg-amber-50/40 pb-24">
+      <header className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b border-pink-100 px-4 py-3 flex items-center justify-between max-w-lg mx-auto">
+        <div className="flex items-center gap-2">
+          <IceCreamCone className="w-6 h-6 text-pink-500" />
+          <span className="font-extrabold text-lg text-gray-900">Scoop&apos;d!</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowFriendsModal(true)}
+            title="Fellow Scoopers"
+            className="p-2 rounded-full border border-pink-100 bg-pink-50/60 hover:bg-pink-100 text-pink-700"
+          >
+            <Users className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPrefilledMakerName('')
+              setShowLogModal(true)
+            }}
+            className="px-3 py-1.5 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-xs font-bold flex items-center gap-1 shadow-xs"
+          >
+            <Plus className="w-3.5 h-3.5" /> Log Scoop
+          </button>
+          <button
+            type="button"
+            onClick={() => supabase.auth.signOut()}
+            title="Log out"
+            className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      <main className="max-w-lg mx-auto p-4">
+        {activeTab === 'feed' && (
+          <div className="space-y-3">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setFeedTab('all')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
+                  feedTab === 'all'
+                    ? 'bg-pink-500 text-white'
+                    : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+                }`}
+              >
+                Everyone
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeedTab('following')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
+                  feedTab === 'following'
+                    ? 'bg-pink-500 text-white'
+                    : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+                }`}
+              >
+                Following ({followingIds.length})
+              </button>
+            </div>
+
+            {visibleCheckIns.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center shadow-sm">
+                <p className="text-lg font-bold text-gray-900">
+                  {feedTab === 'following'
+                    ? 'No scoops from your circle yet'
+                    : `Ready for your first scoop, ${profile?.display_name || 'Scooper'}? 🍦`}
+                </p>
+                <p className="text-sm text-gray-500 mt-1">
+                  {feedTab === 'following'
+                    ? 'Tap the fellow scoopers icon in the header to follow friends or switch back to Everyone.'
+                    : 'Tap Log Scoop above to add a parlor or brand and rate your first flavor.'}
+                </p>
+              </div>
+            ) : (
+              visibleCheckIns.map((item) => (
+                <ScoopCard
+                  key={item.id}
+                  item={item}
+                  currentUserId={session.user.id}
+                  onUpdated={fetchCheckIns}
+                  onEdit={(target) => setEditingCheckIn(target)}
+                />
+              ))
+            )}
+          </div>
+        )}
+
+        {activeTab === 'nearby' && (
+          <Suspense
+            fallback={
+              <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center text-xs text-gray-400">
+                Loading nearby parlors map...
+              </div>
+            }
+          >
+            <NearbyParlorsView
+              onSelectParlor={(parlor) => {
+                setPrefilledMakerName(parlor.name)
+                setShowLogModal(true)
+              }}
+            />
+          </Suspense>
+        )}
+
+        {activeTab === 'profile' && (
+          <Suspense
+            fallback={
+              <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center text-xs text-gray-400">
+                Loading your profile...
+              </div>
+            }
+          >
+            <ProfileView
+              userId={session.user.id}
+              profile={profile}
+              checkIns={checkIns}
+              followingIds={followingIds}
+              onProfileUpdated={() => fetchProfile(session.user.id)}
+              onOpenFriends={() => setShowFriendsModal(true)}
+              onRefreshFeed={fetchCheckIns}
+            />
+          </Suspense>
+        )}
+      </main>
+
+      {/* Bottom Navigation Bar */}
+      <nav className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-pink-100 z-20">
+        <div className="max-w-lg mx-auto grid grid-cols-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab('feed')}
+            className={`py-3 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
+              activeTab === 'feed' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
+            }`}
+          >
+            <Flame className="w-5 h-5" />
+            <span>Feed</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('nearby')}
+            className={`py-3 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
+              activeTab === 'nearby' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
+            }`}
+          >
+            <MapPin className="w-5 h-5" />
+            <span>Nearby</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('profile')}
+            className={`py-3 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
+              activeTab === 'profile' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
+            }`}
+          >
+            <User className="w-5 h-5" />
+            <span>My Profile</span>
+          </button>
+        </div>
+      </nav>
+
+      {showLogModal && (
+        <Suspense fallback={null}>
+          <LogScoopModal
+            userId={session.user.id}
+            initialMakerName={prefilledMakerName}
+            onClose={() => {
+              setShowLogModal(false)
+              setPrefilledMakerName('')
+            }}
+            onSaved={fetchCheckIns}
+          />
+        </Suspense>
+      )}
+
+      {editingCheckIn && (
+        <Suspense fallback={null}>
+          <EditCheckInModal
+            item={editingCheckIn}
+            userId={session.user.id}
+            onClose={() => setEditingCheckIn(null)}
+            onSaved={fetchCheckIns}
+          />
+        </Suspense>
+      )}
+
+      {showFriendsModal && (
+        <Suspense fallback={null}>
+          <FriendsModal
+            userId={session.user.id}
+            followingIds={followingIds}
+            onFollowChange={() => fetchFollowing(session.user.id)}
+            onClose={() => setShowFriendsModal(false)}
+          />
+        </Suspense>
+      )}
+    </div>
+  )
+}
