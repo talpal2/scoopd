@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import ScoopCard from './components/ScoopCard'
-import { IceCreamCone, LogOut, Plus, Users, Flame, MapPin, User } from 'lucide-react'
+import { LogOut, Plus, Users, Flame, MapPin, User } from 'lucide-react'
 
 const LogScoopModal = lazy(() => import('./components/LogScoopModal'))
 const EditCheckInModal = lazy(() => import('./components/EditCheckInModal'))
@@ -154,9 +154,11 @@ export default function App() {
       <div className="min-h-screen bg-gradient-to-b from-pink-50 via-amber-50 to-white flex flex-col justify-center px-6 py-12">
         <div className="max-w-sm w-full mx-auto bg-white rounded-3xl shadow-lg border border-pink-100 p-7">
           <div className="flex flex-col items-center text-center mb-6">
-            <div className="w-14 h-14 rounded-2xl bg-pink-500 text-white flex items-center justify-center shadow-md mb-3">
-              <IceCreamCone className="w-8 h-8" />
-            </div>
+            <img
+              src="/apple-touch-icon.png"
+              alt="Scoop'd!"
+              className="w-20 h-20 rounded-full object-cover shadow-md border border-pink-100 mb-3"
+            />
             <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">Scoop&apos;d!</h1>
             <p className="text-sm text-gray-500 mt-1">Rate every cone, cup, and pint.</p>
           </div>
@@ -263,11 +265,19 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-amber-50/40 pb-24">
-      <header className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b border-pink-100 px-4 py-3 flex items-center justify-between max-w-lg mx-auto">
-        <div className="flex items-center gap-2">
-          <IceCreamCone className="w-6 h-6 text-pink-500" />
-          <span className="font-extrabold text-lg text-gray-900">Scoop&apos;d!</span>
-        </div>
+      <header className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b border-pink-100 px-4 py-2.5 flex items-center justify-between max-w-lg mx-auto">
+        <button
+          type="button"
+          onClick={() => setActiveTab('feed')}
+          className="flex items-center focus:outline-none"
+          title="Go to Feed"
+        >
+          <img
+            src="/apple-touch-icon.png"
+            alt="Scoop'd!"
+            className="w-10 h-10 rounded-full object-cover shadow-xs border border-pink-100"
+          />
+        </button>
         <div className="flex items-center gap-2">
           <button
             type="button"
