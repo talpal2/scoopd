@@ -132,15 +132,6 @@ export default function App() {
     }
   }
 
-  async function handleGoogleLogin() {
-    setAuthError('')
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.origin },
-    })
-    if (error) setAuthError(error.message)
-  }
-
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-amber-50 text-pink-600 font-semibold">
@@ -217,20 +208,6 @@ export default function App() {
               {submitting ? 'Please wait...' : isSignUp ? 'Create Account' : 'Log In'}
             </button>
           </form>
-
-          <div className="my-4 flex items-center gap-3">
-            <div className="h-px bg-gray-200 flex-1" />
-            <span className="text-xs text-gray-400">or</span>
-            <div className="h-px bg-gray-200 flex-1" />
-          </div>
-
-          <button
-            type="button"
-            onClick={handleGoogleLogin}
-            className="w-full py-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 font-medium text-sm transition"
-          >
-            Continue with Google
-          </button>
 
           <p className="text-center text-xs text-gray-500 mt-5">
             {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
