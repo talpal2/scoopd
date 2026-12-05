@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
 import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
 import EditCheckInModal from './EditCheckInModal'
@@ -6,7 +8,12 @@ import {
   Camera,
   Check,
   ChevronDown,
+  Globe,
+  Loader2,
+  MapPin,
+  Navigation,
   Pencil,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   Trash2,
@@ -29,6 +36,288 @@ const SCOOP_COLORS = [
   'bg-pink-300 text-pink-950 border-pink-400',
   'bg-pink-500 text-white border-pink-600',
 ]
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+function getScoopCoords(item) {
+  const lat =
+    typeof item.checkin_lat === 'number'
+      ? item.checkin_lat
+      : typeof item.flavors?.makers?.lat === 'number'
+        ? item.flavors.makers.lat
+        : null
+  const lng =
+    typeof item.checkin_lng === 'number'
+      ? item.checkin_lng
+      : typeof item.flavors?.makers?.lng === 'number'
+        ? item.flavors.makers.lng
+        : null
+  if (lat === null || lng === null) return null
+  return { lat, lng }
+}
+
+function ScoopsWorldMapModal({ scoops, countriesList, onClose }) {
+  const mapContainerRef = useRef(null)
+  const mapInstanceRef = useRef(null)
+  const markersLayerRef = useRef(null)
+  const currentLocLayerRef = useRef(null)
+  const pinnedBoundsRef = useRef(null)
+
+  const [selectedCountry, setSelectedCountry] = useState('all')
+  const [locatingUser, setLocatingUser] = useState(false)
+  const [mapNotice, setMapNotice] = useState('')
+
+  const pinnedScoops = scoops
+    .map((item) => ({ item, coords: getScoopCoords(item) }))
+    .filter(({ item, coords }) => {
+      if (!coords) return false
+      if (selectedCountry === 'all') return true
+      return (item.flavors?.makers?.country || '').trim() === selectedCountry
+    })
+
+  const applyDefaultMapView = useCallback(() => {
+    const map = mapInstanceRef.current
+    if (!map) return
+
+    const bounds = pinnedBoundsRef.current
+    if (bounds && bounds.length === 1) {
+      map.setView(bounds[0], 11, { animate: true })
+    } else if (bounds && bounds.length > 1) {
+      map.fitBounds(L.latLngBounds(bounds), { padding: [36, 36], maxZoom: 12, animate: true })
+    } else {
+      map.setView([25, 10], 2, { animate: true })
+    }
+  }, [])
+
+  const handleGoToCurrentLocation = useCallback(() => {
+    const map = mapInstanceRef.current
+    if (!map) return
+
+    if (!navigator.geolocation) {
+      setMapNotice('Geolocation is not supported in this browser.')
+      return
+    }
+
+    setMapNotice('')
+    setLocatingUser(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords
+        setLocatingUser(false)
+        if (currentLocLayerRef.current) {
+          currentLocLayerRef.current.clearLayers()
+          L.circleMarker([latitude, longitude], {
+            radius: 8,
+            color: '#1d4ed8',
+            weight: 2.5,
+            fillColor: '#3b82f6',
+            fillOpacity: 0.95,
+          })
+            .bindPopup('<strong>Your Current Location</strong>')
+            .addTo(currentLocLayerRef.current)
+        }
+        map.setView([latitude, longitude], 12, { animate: true })
+      },
+      () => {
+        setLocatingUser(false)
+        setMapNotice('Could not access your current location.')
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    )
+  }, [])
+
+  useEffect(() => {
+    if (!mapContainerRef.current || mapInstanceRef.current) return
+
+    const map = L.map(mapContainerRef.current, {
+      center: [25, 10],
+      zoom: 2,
+      minZoom: 2,
+      worldCopyJump: true,
+    })
+
+    const cartoApiKey = (import.meta.env.VITE_CARTO_API_KEY || '').trim()
+    const cartoTileUrl = cartoApiKey
+      ? `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(cartoApiKey)}`
+      : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png'
+
+    L.tileLayer(cartoTileUrl, {
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+      subdomains: 'abcd',
+      maxZoom: 19,
+    }).addTo(map)
+
+    const markersLayer = L.layerGroup().addTo(map)
+    const currentLocLayer = L.layerGroup().addTo(map)
+    mapInstanceRef.current = map
+    markersLayerRef.current = markersLayer
+    currentLocLayerRef.current = currentLocLayer
+
+    return () => {
+      map.remove()
+      mapInstanceRef.current = null
+      markersLayerRef.current = null
+      currentLocLayerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const map = mapInstanceRef.current
+    const markersLayer = markersLayerRef.current
+    if (!map || !markersLayer) return
+
+    markersLayer.clearLayers()
+    const latLngs = []
+
+    pinnedScoops.forEach(({ item, coords }) => {
+      latLngs.push([coords.lat, coords.lng])
+
+      const marker = L.circleMarker([coords.lat, coords.lng], {
+        radius: 8,
+        color: '#9d174d',
+        weight: 2,
+        fillColor: '#ec4899',
+        fillOpacity: 0.9,
+      })
+
+      const locationParts = [
+        item.flavors?.makers?.city,
+        item.flavors?.makers?.country,
+      ]
+        .filter(Boolean)
+        .join(', ')
+
+      const dateLabel = item.created_at
+        ? new Date(item.created_at).toLocaleDateString(undefined, {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          })
+        : ''
+
+      const popupHtml = [
+        `<div style="min-width:150px">`,
+        `<strong>${escapeHtml(item.flavors?.name || 'Scoop')}</strong>`,
+        `<div>${escapeHtml(item.flavors?.makers?.name || '')}</div>`,
+        locationParts ? `<div style="color:#6b7280;font-size:11px">${escapeHtml(locationParts)}</div>` : '',
+        `<div style="margin-top:3px;font-weight:700;color:#db2777">${Number(item.rating).toFixed(1)} / 5.0 🍦</div>`,
+        dateLabel ? `<div style="color:#9ca3af;font-size:10px">${escapeHtml(dateLabel)}</div>` : '',
+        `</div>`,
+      ]
+        .filter(Boolean)
+        .join('')
+
+      marker.bindPopup(popupHtml)
+      marker.addTo(markersLayer)
+    })
+
+    pinnedBoundsRef.current = latLngs
+    applyDefaultMapView()
+  }, [pinnedScoops, applyDefaultMapView])
+
+  return (
+    <div className="fixed inset-0 z-[1200] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="relative z-10 bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-3xl p-5 shadow-xl space-y-3.5">
+        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
+          <div>
+            <h3 className="text-base font-extrabold text-gray-900 flex items-center gap-1.5">
+              <Globe className="w-4 h-4 text-pink-500" />
+              <span>Your World Scoop Map</span>
+            </h3>
+            <p className="text-[11px] text-gray-500">
+              {pinnedScoops.length} pinned {pinnedScoops.length === 1 ? 'scoop' : 'scoops'} across{' '}
+              {countriesList.length} {countriesList.length === 1 ? 'country' : 'countries'}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleGoToCurrentLocation}
+              disabled={locatingUser}
+              className="px-2.5 py-1.5 rounded-xl border border-pink-200 bg-pink-50 hover:bg-pink-100 text-pink-700 text-[11px] font-bold flex items-center gap-1 transition disabled:opacity-50"
+            >
+              {locatingUser ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Navigation className="w-3.5 h-3.5" />
+              )}
+              <span>My Location</span>
+            </button>
+            <button
+              type="button"
+              onClick={applyDefaultMapView}
+              className="px-2.5 py-1.5 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 text-[11px] font-bold flex items-center gap-1 transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset View</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-full hover:bg-gray-100 text-gray-500"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {mapNotice && (
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5">
+            {mapNotice}
+          </p>
+        )}
+
+        {countriesList.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setSelectedCountry('all')}
+              className={`px-3 py-1 rounded-full text-xs font-bold border shrink-0 transition ${
+                selectedCountry === 'all'
+                  ? 'bg-pink-500 text-white border-pink-500'
+                  : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-pink-50'
+              }`}
+            >
+              All Countries ({countriesList.length})
+            </button>
+            {countriesList.map((country) => (
+              <button
+                key={country}
+                type="button"
+                onClick={() => setSelectedCountry(country)}
+                className={`px-3 py-1 rounded-full text-xs font-bold border shrink-0 transition ${
+                  selectedCountry === country
+                    ? 'bg-pink-500 text-white border-pink-500'
+                    : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-pink-50'
+                }`}
+              >
+                {country}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="relative z-0 overflow-hidden rounded-2xl border border-pink-100">
+          <div ref={mapContainerRef} className="h-[380px] w-full" />
+        </div>
+
+        {pinnedScoops.length === 0 && (
+          <p className="text-xs text-center text-gray-500">
+            No coordinates saved for these scoops yet. Log scoops with a parlor or city to pin them here!
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
 
 function getTopValue(items, keyFn) {
   const counts = {}
@@ -175,6 +464,8 @@ export default function ProfileView({
   onRefreshFeed,
 }) {
   const [profileTab, setProfileTab] = useState('overview')
+  const [selectedStackBucket, setSelectedStackBucket] = useState(null)
+  const [showWorldMapModal, setShowWorldMapModal] = useState(false)
   const [sortBy, setSortBy] = useState('recent')
   const [searchQuery, setSearchQuery] = useState('')
   const [minRating, setMinRating] = useState('all')
@@ -182,6 +473,7 @@ export default function ProfileView({
   const [vesselFilter, setVesselFilter] = useState('all')
   const [styleFilter, setStyleFilter] = useState('all')
   const [noteFilter, setNoteFilter] = useState('all')
+  const [comboOnly, setComboOnly] = useState(false)
   const [onlyWithPhotos, setOnlyWithPhotos] = useState(false)
   const [showFilters, setShowFilters] = useState(true)
 
@@ -214,7 +506,7 @@ export default function ProfileView({
         flavors (
           name,
           base_style,
-          makers (name, type, city, country)
+          makers (name, type, city, country, lat, lng)
         )
       `)
       .eq('user_id', userId)
@@ -283,6 +575,7 @@ export default function ProfileView({
     vesselFilter !== 'all',
     styleFilter !== 'all',
     noteFilter !== 'all',
+    comboOnly,
     onlyWithPhotos,
   ].filter(Boolean).length
 
@@ -293,6 +586,7 @@ export default function ProfileView({
     setVesselFilter('all')
     setStyleFilter('all')
     setNoteFilter('all')
+    setComboOnly(false)
     setOnlyWithPhotos(false)
   }
 
@@ -336,6 +630,10 @@ export default function ProfileView({
       return false
     }
 
+    if (comboOnly && !item.flavors?.name?.includes(' + ')) {
+      return false
+    }
+
     if (onlyWithPhotos && !item.photo_url) {
       return false
     }
@@ -352,6 +650,12 @@ export default function ProfileView({
     }
     return new Date(b.created_at) - new Date(a.created_at)
   })
+
+  const stackBucketScoops = selectedStackBucket
+    ? myCheckIns
+        .filter((item) => Number(item.rating).toFixed(1) === selectedStackBucket)
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    : []
 
   const avgRating =
     myCheckIns.length > 0
@@ -372,6 +676,7 @@ export default function ProfileView({
       .map((c) => (c.flavors?.makers?.country || '').trim())
       .filter(Boolean)
   )
+  const countriesList = Array.from(countries).sort((a, b) => a.localeCompare(b))
 
   const ratingCounts = Object.fromEntries(RATING_BUCKETS.map((b) => [b, 0]))
   for (const item of myCheckIns) {
@@ -578,13 +883,23 @@ export default function ProfileView({
               </p>
             </div>
 
-            <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs">
-              <p className="text-[11px] font-semibold text-gray-500">Total Scoops &amp; Countries</p>
+            <button
+              type="button"
+              onClick={() => setShowWorldMapModal(true)}
+              className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs text-left hover:bg-pink-50/40 transition cursor-pointer"
+            >
+              <p className="text-[11px] font-semibold text-gray-500 flex items-center justify-between">
+                <span>Total Scoops &amp; Countries</span>
+                <MapPin className="w-3.5 h-3.5 text-pink-500" />
+              </p>
               <p className="text-sm font-extrabold text-gray-900 mt-1.5">
                 {myCheckIns.length} scoops • {countries.size}{' '}
                 {countries.size === 1 ? 'country' : 'countries'}
               </p>
-            </div>
+              <p className="text-[10px] font-semibold text-pink-600 mt-0.5">
+                Tap to view world map
+              </p>
+            </button>
           </section>
 
           {/* Your Scoop'd Stack */}
@@ -592,7 +907,9 @@ export default function ProfileView({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-extrabold text-gray-900">Your Scoop&apos;d Stack</h3>
-                <p className="text-[11px] text-gray-500">5.0 at the crown down to 0.0 on the cone</p>
+                <p className="text-[11px] text-gray-500">
+                  Tap any scoop tier to see those rated ice creams
+                </p>
               </div>
               <span className="text-xs font-bold text-pink-600">{myCheckIns.length} scoops</span>
             </div>
@@ -612,20 +929,27 @@ export default function ProfileView({
                     const ratio = count / maxBucketCount
                     const widthPct = count > 0 ? Math.round(52 + ratio * 44) : 44
                     const colorClass = SCOOP_COLORS[bucketIdx] || SCOOP_COLORS[5]
+                    const isSelected = selectedStackBucket === bucket
 
                     return (
-                      <div
+                      <button
                         key={bucket}
+                        type="button"
+                        onClick={() =>
+                          setSelectedStackBucket((prev) => (prev === bucket ? null : bucket))
+                        }
                         style={{ width: `${widthPct}%` }}
-                        className={`h-8 rounded-full border px-3 flex items-center justify-between text-xs font-bold transition-all ${colorClass} ${
-                          count === 0 ? 'opacity-45' : 'shadow-2xs'
+                        className={`h-8 rounded-full border px-3 flex items-center justify-between text-xs font-bold transition-all cursor-pointer hover:brightness-95 ${colorClass} ${
+                          count === 0 ? 'opacity-50' : 'shadow-2xs'
+                        } ${
+                          isSelected ? 'ring-2 ring-pink-600 ring-offset-2 scale-[1.02] z-10' : ''
                         }`}
                       >
                         <span className="tabular-nums">{bucket}</span>
                         <span className="tabular-nums">
                           {count} {count === 1 ? 'scoop' : 'scoops'}
                         </span>
-                      </div>
+                      </button>
                     )
                   })}
                 </div>
@@ -635,6 +959,143 @@ export default function ProfileView({
                   className="w-0 h-0 mt-1 border-l-[68px] border-l-transparent border-r-[68px] border-r-transparent border-t-[92px] border-t-amber-500 drop-shadow-xs"
                   aria-hidden="true"
                 />
+              </div>
+            )}
+
+            {/* Selected Rating Tier Drill-Down List */}
+            {selectedStackBucket && (
+              <div className="pt-3 border-t border-pink-100 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-extrabold text-gray-900">
+                      {selectedStackBucket} Rated Ice Creams ({stackBucketScoops.length})
+                    </h4>
+                    <p className="text-[11px] text-gray-500">
+                      Every scoop you rated {selectedStackBucket} / 5.0
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStackBucket(null)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 text-[11px] font-bold text-gray-600 hover:bg-gray-50"
+                  >
+                    <X className="w-3 h-3" /> Close
+                  </button>
+                </div>
+
+                {stackBucketScoops.length === 0 ? (
+                  <p className="text-xs text-gray-400 py-3 text-center">
+                    No ice creams rated {selectedStackBucket} yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {stackBucketScoops.map((item) => {
+                      const isCombo = Boolean(item.flavors?.name?.includes(' + '))
+
+                      return (
+                        <div
+                          key={item.id}
+                          className="rounded-xl border border-pink-100/80 bg-pink-50/20 p-3 flex items-start gap-3"
+                        >
+                          {item.photo_url ? (
+                            <img
+                              src={item.photo_url}
+                              alt={item.flavors?.name || 'Scoop photo'}
+                              className="w-12 h-12 rounded-lg object-cover shrink-0 border border-pink-100"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-lg bg-pink-100/70 text-pink-500 flex items-center justify-center text-base shrink-0">
+                              🍦
+                            </div>
+                          )}
+
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <p className="text-xs font-extrabold text-gray-900 truncate">
+                                    {item.flavors?.name}
+                                  </p>
+                                  {isCombo && (
+                                    <span className="px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700 shrink-0">
+                                      Combo Scoop
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] font-medium text-pink-600 truncate">
+                                  {item.flavors?.makers?.name}
+                                  {item.flavors?.makers?.city ? ` • ${item.flavors.makers.city}` : ''}
+                                </p>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-700 font-extrabold text-[11px] shrink-0">
+                                {Number(item.rating).toFixed(1)} / 5.0
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-gray-500">
+                              {item.flavors?.base_style && (
+                                <span className="px-1.5 py-0.5 rounded bg-pink-50 border border-pink-200 text-pink-700 font-medium">
+                                  {item.flavors.base_style}
+                                </span>
+                              )}
+                              {item.vessel && (
+                                <span className="px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-600">
+                                  {item.vessel}
+                                </span>
+                              )}
+                              {item.created_at && (
+                                <span>
+                                  {new Date(item.created_at).toLocaleDateString(undefined, {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    year: 'numeric',
+                                  })}
+                                </span>
+                              )}
+                            </div>
+
+                            {item.comment && (
+                              <p className="text-xs text-gray-700">{item.comment}</p>
+                            )}
+
+                            {Array.isArray(item.tasting_notes) && item.tasting_notes.length > 0 && (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {item.tasting_notes.map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-900"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-pink-100/70">
+                              <button
+                                type="button"
+                                onClick={() => setEditingScoop(item)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-pink-50 hover:border-pink-200 hover:text-pink-700 transition"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingId === item.id}
+                                onClick={() => handleDeleteScoop(item.id, item.flavors?.name)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-red-600 hover:bg-red-50 hover:border-red-200 transition disabled:opacity-50"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>{deletingId === item.id ? 'Deleting...' : 'Delete'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -789,16 +1250,28 @@ export default function ProfileView({
                 />
               </div>
 
-              <div className="flex items-center justify-between pt-0.5">
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={onlyWithPhotos}
-                    onChange={(e) => setOnlyWithPhotos(e.target.checked)}
-                    className="rounded border-gray-300 text-pink-500 focus:ring-pink-400"
-                  />
-                  <span>Only scoops with photos</span>
-                </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={comboOnly}
+                      onChange={(e) => setComboOnly(e.target.checked)}
+                      className="rounded border-gray-300 text-pink-500 focus:ring-pink-400"
+                    />
+                    <span>Combo scoops only</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={onlyWithPhotos}
+                      onChange={(e) => setOnlyWithPhotos(e.target.checked)}
+                      className="rounded border-gray-300 text-pink-500 focus:ring-pink-400"
+                    />
+                    <span>Only scoops with photos</span>
+                  </label>
+                </div>
 
                 {activeFilterCount > 0 && (
                   <button
@@ -835,109 +1308,129 @@ export default function ProfileView({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {sortedMyCheckIns.map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-xl border border-pink-100/80 bg-pink-50/20 p-3 flex items-start gap-3"
-                >
-                  {item.photo_url ? (
-                    <img
-                      src={item.photo_url}
-                      alt={item.flavors?.name || 'Scoop photo'}
-                      className="w-14 h-14 rounded-lg object-cover shrink-0 border border-pink-100"
-                    />
-                  ) : (
-                    <div className="w-14 h-14 rounded-lg bg-pink-100/70 text-pink-500 flex items-center justify-center text-lg shrink-0">
-                      🍦
-                    </div>
-                  )}
+              {sortedMyCheckIns.map((item) => {
+                const isCombo = Boolean(item.flavors?.name?.includes(' + '))
 
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-gray-900 truncate">
-                          {item.flavors?.name}
-                        </p>
-                        <p className="text-[11px] font-medium text-pink-600 truncate">
-                          {item.flavors?.makers?.name}
-                          {item.flavors?.makers?.city ? ` • ${item.flavors.makers.city}` : ''}
-                        </p>
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-pink-100/80 bg-pink-50/20 p-3 flex items-start gap-3"
+                  >
+                    {item.photo_url ? (
+                      <img
+                        src={item.photo_url}
+                        alt={item.flavors?.name || 'Scoop photo'}
+                        className="w-14 h-14 rounded-lg object-cover shrink-0 border border-pink-100"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-lg bg-pink-100/70 text-pink-500 flex items-center justify-center text-lg shrink-0">
+                        🍦
                       </div>
-                      <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-700 font-extrabold text-[11px] shrink-0">
-                        {Number(item.rating).toFixed(1)} / 5.0
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-gray-500">
-                      {item.flavors?.base_style && (
-                        <span className="px-1.5 py-0.5 rounded bg-pink-50 border border-pink-200 text-pink-700 font-medium">
-                          {item.flavors.base_style}
-                        </span>
-                      )}
-                      {item.vessel && (
-                        <span className="px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-600">
-                          {item.vessel}
-                        </span>
-                      )}
-                      {item.created_at && (
-                        <span>
-                          {new Date(item.created_at).toLocaleDateString(undefined, {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })}
-                        </span>
-                      )}
-                    </div>
-
-                    {item.comment && (
-                      <p className="text-xs text-gray-700">{item.comment}</p>
                     )}
 
-                    {Array.isArray(item.tasting_notes) && item.tasting_notes.length > 0 && (
-                      <div className="flex flex-wrap gap-1 pt-0.5">
-                        {item.tasting_notes.map((tag) => (
-                          <span
-                            key={tag}
-                            className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-900"
-                          >
-                            {tag}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="text-xs font-extrabold text-gray-900 truncate">
+                              {item.flavors?.name}
+                            </p>
+                            {isCombo && (
+                              <span className="px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700 shrink-0">
+                                Combo Scoop
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] font-medium text-pink-600 truncate">
+                            {item.flavors?.makers?.name}
+                            {item.flavors?.makers?.city ? ` • ${item.flavors.makers.city}` : ''}
+                          </p>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-700 font-extrabold text-[11px] shrink-0">
+                          {Number(item.rating).toFixed(1)} / 5.0
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-gray-500">
+                        {item.flavors?.base_style && (
+                          <span className="px-1.5 py-0.5 rounded bg-pink-50 border border-pink-200 text-pink-700 font-medium">
+                            {item.flavors.base_style}
                           </span>
-                        ))}
+                        )}
+                        {item.vessel && (
+                          <span className="px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-600">
+                            {item.vessel}
+                          </span>
+                        )}
+                        {item.created_at && (
+                          <span>
+                            {new Date(item.created_at).toLocaleDateString(undefined, {
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric',
+                            })}
+                          </span>
+                        )}
                       </div>
-                    )}
 
-                    {/* Edit & Delete Actions */}
-                    <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-pink-100/70">
-                      <button
-                        type="button"
-                        onClick={() => setEditingScoop(item)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-pink-50 hover:border-pink-200 hover:text-pink-700 transition"
-                      >
-                        <Pencil className="w-3 h-3" />
-                        <span>Edit</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={deletingId === item.id}
-                        onClick={() => handleDeleteScoop(item.id, item.flavors?.name)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-red-600 hover:bg-red-50 hover:border-red-200 transition disabled:opacity-50"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        <span>{deletingId === item.id ? 'Deleting...' : 'Delete'}</span>
-                      </button>
+                      {item.comment && (
+                        <p className="text-xs text-gray-700">{item.comment}</p>
+                      )}
+
+                      {Array.isArray(item.tasting_notes) && item.tasting_notes.length > 0 && (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {item.tasting_notes.map((tag) => (
+                            <span
+                              key={tag}
+                              className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-900"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Edit & Delete Actions */}
+                      <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-pink-100/70">
+                        <button
+                          type="button"
+                          onClick={() => setEditingScoop(item)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-pink-50 hover:border-pink-200 hover:text-pink-700 transition"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingId === item.id}
+                          onClick={() => handleDeleteScoop(item.id, item.flavors?.name)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-red-600 hover:bg-red-50 hover:border-red-200 transition disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>{deletingId === item.id ? 'Deleting...' : 'Delete'}</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </section>
       )}
 
+      {showWorldMapModal && (
+        <ScoopsWorldMapModal
+          scoops={myCheckIns}
+          countriesList={countriesList}
+          onClose={() => setShowWorldMapModal(false)}
+        />
+      )}
+
       {editingScoop && (
         <EditCheckInModal
-          checkIn={editingScoop}
+          item={editingScoop}
+          userId={userId}
           onClose={() => setEditingScoop(null)}
           onSaved={() => {
             setEditingScoop(null)
