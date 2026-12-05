@@ -1,12 +1,159 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
+import {
+  geocodeLocationQuery,
+  searchNearbyParlors,
+  suggestParlorLocations,
+  formatDistance,
+} from '../lib/parlorSearch'
 import { ICE_CREAM_STYLES, VESSELS, DEFAULT_TASTING_NOTES } from '../constants/iceCreamOptions'
-import { X, Camera, MapPin, Plus, Sparkles } from 'lucide-react'
+import {
+  X,
+  Camera,
+  MapPin,
+  Plus,
+  Sparkles,
+  Trash2,
+  Navigation,
+  Loader2,
+  Search,
+} from 'lucide-react'
 
 const RATING_VALUES = Array.from({ length: 11 }, (_, idx) => idx * 0.5)
 
-export default function LogScoopModal({ userId, onClose, onSaved }) {
+function createFlavorEntry(overrides = {}) {
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: '',
+    baseStyle: ICE_CREAM_STYLES[0],
+    selectedFlavorId: null,
+    similarFlavors: [],
+    rating: 4.0,
+    ...overrides,
+  }
+}
+
+function parseCityAndCountry(label, fallbackCountry = '') {
+  const parts = String(label || '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+  if (parts.length === 0) return { city: '', country: fallbackCountry }
+  if (parts.length === 1) return { city: parts[0], country: fallbackCountry }
+  return {
+    city: parts[0],
+    country: parts[parts.length - 1] || fallbackCountry,
+  }
+}
+
+const STREET_WORD_REGEX =
+  /\b(st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|way|pl|place|ct|court|pkwy|parkway|cir|circle|ter|terrace|pde|parade|cres|crescent|esp|esplanade|qy|quay|hwy|highway|walk|grove|rise|mews|sq|square|alley|arcade|bnd|bend|cl|close|cct|circuit|pk|park|tce|trce)\b/i
+
+function looksLikeStreetSegment(segment = '') {
+  const s = String(segment || '').trim()
+  if (!s) return false
+  return (
+    /^\d+[\w\-]*\s*\/\s*\d*[\w\-]*\s+\S+/.test(s) ||
+    /^\d+[\w\-\/]*\s+\S+/.test(s) ||
+    /\//.test(s) ||
+    STREET_WORD_REGEX.test(s)
+  )
+}
+
+function extractStreetAddress(item, cleanName = '') {
+  const sources = [item, item?.raw].filter(Boolean)
+
+  for (const src of sources) {
+    if (src?.streetAddress) return String(src.streetAddress).trim()
+    if (src?.street) return String(src.street).trim()
+
+    const addr = src?.address || src?.addressdetails || {}
+    const houseNumber = addr.house_number || addr.houseNumber || src?.house_number || ''
+    const road = addr.road || addr.street || addr.pedestrian || src?.road || ''
+    const combinedRoad = [houseNumber, road]
+      .map((s) => String(s || '').trim())
+      .filter(Boolean)
+      .join(' ')
+    if (combinedRoad) return combinedRoad
+  }
+
+  const rawLabel = String(
+    item?.label ||
+      item?.display_name ||
+      item?.addressText ||
+      item?.raw?.display_name ||
+      item?.raw?.label ||
+      ''
+  )
+  const parts = rawLabel
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+
+  if (parts.length >= 2) {
+    const first = parts[0]
+    const second = parts[1]
+    const normName = cleanName.trim().toLowerCase()
+    const normItemName = String(item?.placeName || item?.name || item?.raw?.name || '')
+      .trim()
+      .toLowerCase()
+
+    if (
+      (normName && first.toLowerCase().includes(normName)) ||
+      (normItemName && first.toLowerCase() === normItemName)
+    ) {
+      if (looksLikeStreetSegment(second)) {
+        return second
+      }
+    }
+
+    if (looksLikeStreetSegment(first)) {
+      return first
+    }
+  }
+
+  return ''
+}
+
+function buildAddressPreview({ streetAddress, rawLabel, city, country, name }) {
+  if (streetAddress) {
+    const tail = [city, country].filter(Boolean).join(', ')
+    return tail ? `${streetAddress} • ${tail}` : streetAddress
+  }
+
+  const cleanLabel = String(rawLabel || '').trim()
+  if (cleanLabel) {
+    const parts = cleanLabel
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean)
+    const normName = String(name || '').trim().toLowerCase()
+    if (parts.length > 1 && normName && parts[0].toLowerCase() === normName) {
+      return parts.slice(1).join(', ')
+    }
+    return cleanLabel
+  }
+
+  return [city, country].filter(Boolean).join(', ') || 'No street address returned'
+}
+
+function hasValidCoords(lat, lng) {
+  return (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng)
+  )
+}
+
+export default function LogScoopModal({
+  userId,
+  initialMakerName = '',
+  selectedParlor = null,
+  onClose,
+  onSaved,
+}) {
   const [makers, setMakers] = useState([])
   const [selectedMakerId, setSelectedMakerId] = useState('')
   const [showNewMaker, setShowNewMaker] = useState(false)
@@ -14,58 +161,577 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
   const [newMakerType, setNewMakerType] = useState('parlor')
   const [newMakerCity, setNewMakerCity] = useState('')
   const [newMakerCountry, setNewMakerCountry] = useState('')
+  const [newMakerCoords, setNewMakerCoords] = useState(null)
+  const [selectedMatchAddress, setSelectedMatchAddress] = useState('')
 
-  const [flavorName, setFlavorName] = useState('')
-  const [baseStyle, setBaseStyle] = useState(ICE_CREAM_STYLES[0])
-  const [selectedFlavorId, setSelectedFlavorId] = useState(null)
-  const [similarFlavors, setSimilarFlavors] = useState([])
+  const [parlorMatches, setParlorMatches] = useState([])
+  const [searchingParlor, setSearchingParlor] = useState(false)
+  const [parlorSearchError, setParlorSearchError] = useState('')
 
-  const [rating, setRating] = useState(4.0)
+  const [citySuggestions, setCitySuggestions] = useState([])
+  const [loadingCitySuggestions, setLoadingCitySuggestions] = useState(false)
+  const [showCityDropdown, setShowCityDropdown] = useState(false)
+
+  const [showNearbyPicker, setShowNearbyPicker] = useState(false)
+  const [nearbyParlors, setNearbyParlors] = useState([])
+  const [loadingNearby, setLoadingNearby] = useState(false)
+  const [nearbyError, setNearbyError] = useState('')
+  const [selectingSpotId, setSelectingSpotId] = useState(null)
+
+  const [flavors, setFlavors] = useState(() => [createFlavorEntry()])
+  const [ratingMode, setRatingMode] = useState('combo')
+  const [comboRating, setComboRating] = useState(4.0)
+
   const [vessel, setVessel] = useState('')
   const [selectedNotes, setSelectedNotes] = useState([])
   const [customNote, setCustomNote] = useState('')
   const [comment, setComment] = useState('')
   const [photoFile, setPhotoFile] = useState(null)
-  const [coords, setCoords] = useState(null)
+  const [gpsCoords, setGpsCoords] = useState(null)
 
   const [saving, setSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
+  const creatingMakerRef = useRef(new Set())
+  const initializedRef = useRef(false)
+  const cityDropdownRef = useRef(null)
+
+  const isMultiFlavor = flavors.length > 1
+  const targetMakerName = (selectedParlor?.name || initialMakerName || '').trim()
+
   useEffect(() => {
-    loadMakers()
+    function handleClickOutside(e) {
+      if (cityDropdownRef.current && !cityDropdownRef.current.contains(e.target)) {
+        setShowCityDropdown(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  useEffect(() => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        (pos) => setGpsCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
         () => {}
       )
     }
   }, [])
 
   useEffect(() => {
-    const query = flavorName.trim()
-    setSelectedFlavorId(null)
-    if (!selectedMakerId || query.length < 2) {
-      setSimilarFlavors([])
+    if (initializedRef.current) return
+    initializedRef.current = true
+
+    async function initModal() {
+      const loadedMakers = await loadMakers()
+      if (targetMakerName) {
+        await ensureInitialMaker(targetMakerName, loadedMakers)
+      }
+    }
+
+    initModal()
+  }, [targetMakerName])
+
+  useEffect(() => {
+    if (!showNewMaker) return
+    const query = newMakerCity.trim()
+    if (query.length < 2) {
+      setCitySuggestions([])
+      setLoadingCitySuggestions(false)
       return
     }
 
+    const controller = new AbortController()
     const timer = setTimeout(async () => {
-      const { data } = await supabase.rpc('search_similar_flavors', {
-        target_maker_id: selectedMakerId,
-        search_query: query,
-      })
-      if (data) setSimilarFlavors(data)
-    }, 200)
+      setLoadingCitySuggestions(true)
+      try {
+        const existingMatches = []
+        const seenKeys = new Set()
+        for (const m of makers) {
+          if (!m.city) continue
+          if (m.city.toLowerCase().includes(query.toLowerCase())) {
+            const key = `${m.city.toLowerCase()}|${(m.country || '').toLowerCase()}`
+            if (!seenKeys.has(key)) {
+              seenKeys.add(key)
+              existingMatches.push({
+                id: `saved-${key}`,
+                city: m.city,
+                country: m.country || '',
+                label: m.country ? `${m.city}, ${m.country}` : m.city,
+                lat: hasValidCoords(m.lat, m.lng) ? m.lat : null,
+                lng: hasValidCoords(m.lat, m.lng) ? m.lng : null,
+              })
+            }
+          }
+        }
 
-    return () => clearTimeout(timer)
-  }, [flavorName, selectedMakerId])
+        const remoteMatches = await geocodeLocationQuery(query, controller.signal)
+        const parsedRemote = (Array.isArray(remoteMatches) ? remoteMatches : [])
+          .map((item) => {
+            const parsed = parseCityAndCountry(item.label, item.country || '')
+            const city = item.city || parsed.city
+            const country = item.country || parsed.country
+            return {
+              id: item.id || `${city}-${country}-${item.lat}`,
+              city,
+              country,
+              label: item.label || (country ? `${city}, ${country}` : city),
+              lat: hasValidCoords(item.lat, item.lng) ? item.lat : null,
+              lng: hasValidCoords(item.lat, item.lng) ? item.lng : null,
+            }
+          })
+          .filter((item) => {
+            if (!item.city) return false
+            const key = `${item.city.toLowerCase()}|${(item.country || '').toLowerCase()}`
+            if (seenKeys.has(key)) return false
+            seenKeys.add(key)
+            return true
+          })
+
+        setCitySuggestions([...existingMatches, ...parsedRemote].slice(0, 6))
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          setCitySuggestions([])
+        }
+      } finally {
+        setLoadingCitySuggestions(false)
+      }
+    }, 250)
+
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [newMakerCity, showNewMaker, makers])
+
+  async function handleSearchMatchingParlor() {
+    const cleanName = newMakerName.trim()
+    const cleanCity = newMakerCity.trim()
+    const cleanCountry = newMakerCountry.trim()
+
+    if (!cleanName && !cleanCity) {
+      setParlorSearchError('Enter a parlor/shop name or city first.')
+      return
+    }
+
+    setParlorSearchError('')
+    setSearchingParlor(true)
+    try {
+      const combined = []
+      const seen = new Set()
+
+      for (const m of makers) {
+        const nameHit = cleanName && m.name.toLowerCase().includes(cleanName.toLowerCase())
+        const cityHit = cleanCity && (m.city || '').toLowerCase().includes(cleanCity.toLowerCase())
+        if (nameHit || (cleanCity && nameHit && cityHit)) {
+          const key = `maker-${m.id}`
+          if (!seen.has(key)) {
+            seen.add(key)
+            const streetAddress = extractStreetAddress(m, cleanName)
+            combined.push({
+              id: key,
+              name: m.name,
+              suggestedName: m.name,
+              streetAddress,
+              city: m.city || '',
+              country: m.country || '',
+              previewText: buildAddressPreview({
+                streetAddress,
+                rawLabel: '',
+                city: m.city || '',
+                country: m.country || '',
+                name: m.name,
+              }),
+              lat: hasValidCoords(m.lat, m.lng) ? m.lat : null,
+              lng: hasValidCoords(m.lat, m.lng) ? m.lng : null,
+              sourceLabel: 'Saved',
+            })
+          }
+        }
+      }
+
+      // Search worldwide without anchoring to user's current GPS coordinates
+      const query = [cleanName, cleanCity, cleanCountry].filter(Boolean).join(', ')
+      const suggestions = await suggestParlorLocations({
+        query,
+        lat: null,
+        lng: null,
+      })
+
+      for (const item of Array.isArray(suggestions) ? suggestions : []) {
+        const rawLabel =
+          item.label ||
+          item.display_name ||
+          item.addressText ||
+          item.raw?.display_name ||
+          item.raw?.label ||
+          ''
+        const parts = rawLabel
+          .split(',')
+          .map((p) => p.trim())
+          .filter(Boolean)
+        const parsed = parseCityAndCountry(rawLabel, item.country || '')
+        const streetAddress = extractStreetAddress(item, cleanName)
+        const resolvedCity = item.city || parsed.city
+        const resolvedCountry = item.country || parsed.country
+        const lat = hasValidCoords(item.lat, item.lng) ? item.lat : null
+        const lng = hasValidCoords(item.lat, item.lng) ? item.lng : null
+
+        const explicitPlaceName = String(item.placeName || '').trim()
+        const displayTitle =
+          explicitPlaceName ||
+          item.name ||
+          (parts.length > 0 ? parts[0] : cleanName || 'Parlor')
+
+        const previewText = buildAddressPreview({
+          streetAddress,
+          rawLabel,
+          city: resolvedCity,
+          country: resolvedCountry,
+          name: explicitPlaceName || item.name || displayTitle,
+        })
+
+        const key = `${displayTitle.toLowerCase()}|${previewText.toLowerCase()}|${lat ?? ''}|${lng ?? ''}`
+        if (seen.has(key)) continue
+        seen.add(key)
+
+        combined.push({
+          id: item.id || key,
+          name: displayTitle,
+          suggestedName: explicitPlaceName,
+          streetAddress,
+          city: resolvedCity,
+          country: resolvedCountry,
+          previewText,
+          lat,
+          lng,
+          sourceLabel:
+            item.isSuggestedParlor
+              ? 'Suggested parlor'
+              : lat !== null && lng !== null
+                ? 'Exact coords'
+                : 'Location match',
+        })
+      }
+
+      setParlorMatches(combined.slice(0, 6))
+      if (combined.length === 0) {
+        setParlorSearchError('No matching locations found. You can still save with the fields above.')
+      }
+    } catch (err) {
+      setParlorSearchError(err.message || 'Could not search matching parlors.')
+      setParlorMatches([])
+    } finally {
+      setSearchingParlor(false)
+    }
+  }
+
+  function handleApplyParlorMatch(match) {
+    const suggested = String(match.suggestedName || '').trim()
+    if (suggested) {
+      setNewMakerName(suggested)
+    }
+    if (match.city) {
+      setNewMakerCity(match.city)
+    }
+    if (match.country) {
+      setNewMakerCountry(match.country)
+    }
+    setSelectedMatchAddress(match.previewText || match.streetAddress || '')
+    if (hasValidCoords(match.lat, match.lng)) {
+      setNewMakerCoords({ lat: match.lat, lng: match.lng })
+    }
+    setParlorMatches([])
+    setParlorSearchError('')
+  }
+
+  useEffect(() => {
+    if (!selectedMakerId) return
+
+    const timers = flavors.map((entry) => {
+      const query = entry.name.trim()
+      if (entry.selectedFlavorId || query.length < 2) {
+        return null
+      }
+
+      return setTimeout(async () => {
+        const { data } = await supabase.rpc('search_similar_flavors', {
+          target_maker_id: selectedMakerId,
+          search_query: query,
+        })
+        if (data) {
+          setFlavors((prev) =>
+            prev.map((item) =>
+              item.id === entry.id && !item.selectedFlavorId
+                ? { ...item, similarFlavors: data }
+                : item
+            )
+          )
+        }
+      }, 200)
+    })
+
+    return () => {
+      timers.forEach((t) => t && clearTimeout(t))
+    }
+  }, [flavors, selectedMakerId])
+
+  function mergeMakerList(prev, incoming) {
+    const normalizedIncomingName = incoming.name.trim().toLowerCase()
+    const alreadyExists = prev.some(
+      (m) => m.id === incoming.id || m.name.trim().toLowerCase() === normalizedIncomingName
+    )
+    if (alreadyExists) return prev
+    return [...prev, incoming].sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  async function resolveCityLevelCoords(city, country) {
+    const cleanCity = (city || '').trim()
+    const cleanCountry = (country || '').trim()
+    if (!cleanCity && !cleanCountry) return null
+
+    const matchingMaker = makers.find(
+      (m) =>
+        hasValidCoords(m.lat, m.lng) &&
+        cleanCity &&
+        (m.city || '').trim().toLowerCase() === cleanCity.toLowerCase() &&
+        (!cleanCountry || (m.country || '').trim().toLowerCase() === cleanCountry.toLowerCase())
+    )
+    if (matchingMaker) {
+      return { lat: matchingMaker.lat, lng: matchingMaker.lng }
+    }
+
+    const query = [cleanCity, cleanCountry].filter(Boolean).join(', ')
+    const results = await geocodeLocationQuery(query)
+    if (Array.isArray(results) && results.length > 0) {
+      const first = results.find((r) => hasValidCoords(r.lat, r.lng))
+      if (first) {
+        return { lat: first.lat, lng: first.lng }
+      }
+    }
+    return null
+  }
+
+  async function ensureInitialMaker(nameToMatch, currentMakers = makers) {
+    const normalized = nameToMatch.trim().toLowerCase()
+    if (!normalized) return null
+
+    const matched = currentMakers.find(
+      (m) => m.name.trim().toLowerCase() === normalized
+    )
+    if (matched) {
+      setSelectedMakerId(matched.id)
+      return matched.id
+    }
+
+    if (!userId || creatingMakerRef.current.has(normalized)) {
+      return null
+    }
+
+    creatingMakerRef.current.add(normalized)
+    try {
+      const { data: existingDb } = await supabase
+        .from('makers')
+        .select('*')
+        .ilike('name', nameToMatch.trim())
+        .limit(1)
+        .maybeSingle()
+
+      if (existingDb) {
+        setMakers((prev) => mergeMakerList(prev, existingDb))
+        setSelectedMakerId(existingDb.id)
+        return existingDb.id
+      }
+
+      const parlorLat = selectedParlor?.lat
+      const parlorLng = selectedParlor?.lng ?? selectedParlor?.lon
+      let resolvedCoords = hasValidCoords(parlorLat, parlorLng)
+        ? { lat: parlorLat, lng: parlorLng }
+        : null
+
+      if (!resolvedCoords && (selectedParlor?.city || selectedParlor?.country)) {
+        resolvedCoords = await resolveCityLevelCoords(
+          selectedParlor?.city,
+          selectedParlor?.country
+        )
+      }
+
+      const { data, error } = await supabase
+        .from('makers')
+        .insert({
+          name: nameToMatch.trim(),
+          type: 'parlor',
+          city: selectedParlor?.city || null,
+          country: selectedParlor?.country || null,
+          lat: resolvedCoords?.lat ?? null,
+          lng: resolvedCoords?.lng ?? null,
+          created_by: userId,
+        })
+        .select()
+        .single()
+
+      if (!error && data) {
+        setMakers((prev) => mergeMakerList(prev, data))
+        setSelectedMakerId(data.id)
+        return data.id
+      }
+
+      return null
+    } finally {
+      creatingMakerRef.current.delete(normalized)
+    }
+  }
 
   async function loadMakers() {
     const { data } = await supabase.from('makers').select('*').order('name', { ascending: true })
-    if (data) {
-      setMakers(data)
-      if (data.length > 0) setSelectedMakerId(data[0].id)
+    const list = Array.isArray(data) ? data : []
+    setMakers(list)
+
+    if (targetMakerName) {
+      const matched = list.find(
+        (m) => m.name.trim().toLowerCase() === targetMakerName.toLowerCase()
+      )
+      if (matched) {
+        setSelectedMakerId(matched.id)
+        return list
+      }
     }
+
+    if (list.length > 0) {
+      setSelectedMakerId((prev) => prev || list[0].id)
+    }
+    return list
+  }
+
+  async function handleFindNearMe() {
+    if (showNearbyPicker && nearbyParlors.length > 0) {
+      setShowNearbyPicker(false)
+      return
+    }
+
+    setShowNearbyPicker(true)
+    setShowNewMaker(false)
+    setNearbyError('')
+    setLoadingNearby(true)
+
+    try {
+      let activeCoords = gpsCoords
+      if (!activeCoords) {
+        if (!navigator.geolocation) {
+          throw new Error('Location is not supported by your browser.')
+        }
+        activeCoords = await new Promise((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+            () => reject(new Error('Location permission denied. Enable location or add a parlor manually.')),
+            { enableHighAccuracy: true, timeout: 8000 }
+          )
+        })
+        setGpsCoords(activeCoords)
+      }
+
+      const payload = await searchNearbyParlors({
+        lat: activeCoords.lat,
+        lng: activeCoords.lng,
+        radiusMeters: 3200,
+      })
+      const spots = Array.isArray(payload?.results) ? payload.results : []
+      setNearbyParlors(spots.slice(0, 12))
+      if (spots.length === 0) {
+        setNearbyError('No parlors found within 2 miles. Try "+ Add New" to enter it manually.')
+      }
+    } catch (err) {
+      setNearbyError(err.message || 'Could not load nearby parlors.')
+      setNearbyParlors([])
+    } finally {
+      setLoadingNearby(false)
+    }
+  }
+
+  async function handlePickNearbyParlor(spot) {
+    setErrorMsg('')
+    const normalized = spot.name.trim().toLowerCase()
+    const existing = makers.find(
+      (m) => m.name.trim().toLowerCase() === normalized
+    )
+    if (existing) {
+      setSelectedMakerId(existing.id)
+      setShowNearbyPicker(false)
+      return
+    }
+
+    if (creatingMakerRef.current.has(normalized)) return
+    creatingMakerRef.current.add(normalized)
+    setSelectingSpotId(spot.id)
+    try {
+      const { data: existingDb } = await supabase
+        .from('makers')
+        .select('*')
+        .ilike('name', spot.name.trim())
+        .limit(1)
+        .maybeSingle()
+
+      if (existingDb) {
+        setMakers((prev) => mergeMakerList(prev, existingDb))
+        setSelectedMakerId(existingDb.id)
+        setShowNearbyPicker(false)
+        return
+      }
+
+      const spotLat = spot.lat
+      const spotLng = spot.lng ?? spot.lon
+      let resolvedCoords = hasValidCoords(spotLat, spotLng)
+        ? { lat: spotLat, lng: spotLng }
+        : null
+
+      if (!resolvedCoords && (spot.city || spot.country)) {
+        resolvedCoords = await resolveCityLevelCoords(spot.city, spot.country)
+      }
+
+      const { data, error } = await supabase
+        .from('makers')
+        .insert({
+          name: spot.name.trim(),
+          type: 'parlor',
+          city: spot.city || null,
+          country: spot.country || null,
+          lat: resolvedCoords?.lat ?? null,
+          lng: resolvedCoords?.lng ?? null,
+          created_by: userId,
+        })
+        .select()
+        .single()
+
+      if (error) throw error
+
+      setMakers((prev) => mergeMakerList(prev, data))
+      setSelectedMakerId(data.id)
+      setShowNearbyPicker(false)
+    } catch (err) {
+      setErrorMsg(err.message)
+    } finally {
+      creatingMakerRef.current.delete(normalized)
+      setSelectingSpotId(null)
+    }
+  }
+
+  function updateFlavorEntry(id, patch) {
+    setFlavors((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)))
+  }
+
+  function handleAddFlavor() {
+    setFlavors((prev) => [...prev, createFlavorEntry()])
+  }
+
+  function handleRemoveFlavor(id) {
+    setFlavors((prev) => {
+      if (prev.length <= 1) return prev
+      const next = prev.filter((item) => item.id !== id)
+      if (next.length === 1) {
+        setRatingMode('combo')
+      }
+      return next
+    })
   }
 
   function toggleNote(note) {
@@ -88,17 +754,27 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
     e.preventDefault()
     setErrorMsg('')
     const cleanName = newMakerName.trim()
+    const cleanCity = newMakerCity.trim()
+    const cleanCountry = newMakerCountry.trim()
     if (!cleanName) return
+
+    let resolvedCoords = hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
+      ? newMakerCoords
+      : null
+
+    if (!resolvedCoords && (cleanName || cleanCity || cleanCountry)) {
+      resolvedCoords = await resolveCityLevelCoords(cleanCity || cleanName, cleanCountry)
+    }
 
     const { data, error } = await supabase
       .from('makers')
       .insert({
         name: cleanName,
         type: newMakerType,
-        city: newMakerCity.trim() || null,
-        country: newMakerCountry.trim() || null,
-        lat: coords?.lat ?? null,
-        lng: coords?.lng ?? null,
+        city: cleanCity || null,
+        country: cleanCountry || null,
+        lat: resolvedCoords?.lat ?? null,
+        lng: resolvedCoords?.lng ?? null,
         created_by: userId,
       })
       .select()
@@ -109,12 +785,80 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
       return
     }
 
-    setMakers((prev) => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)))
+    setMakers((prev) => mergeMakerList(prev, data))
     setSelectedMakerId(data.id)
     setShowNewMaker(false)
     setNewMakerName('')
     setNewMakerCity('')
     setNewMakerCountry('')
+    setNewMakerCoords(null)
+    setSelectedMatchAddress('')
+    setParlorMatches([])
+    setParlorSearchError('')
+    setCitySuggestions([])
+    setShowCityDropdown(false)
+  }
+
+  async function resolveFlavorId(entry, overrideName = null) {
+    const cleanName = (overrideName ?? entry.name).trim()
+    if (!overrideName && entry.selectedFlavorId) {
+      return entry.selectedFlavorId
+    }
+
+    const { data: existingExact } = await supabase
+      .from('flavors')
+      .select('id')
+      .eq('maker_id', selectedMakerId)
+      .ilike('name', cleanName)
+      .maybeSingle()
+
+    if (existingExact) {
+      return existingExact.id
+    }
+
+    const { data: createdFlavor, error: flavorError } = await supabase
+      .from('flavors')
+      .insert({
+        maker_id: selectedMakerId,
+        name: cleanName,
+        base_style: entry.baseStyle,
+        created_by: userId,
+      })
+      .select()
+      .single()
+
+    if (flavorError) throw flavorError
+    return createdFlavor.id
+  }
+
+  async function getShopLocationCoords() {
+    const maker = makers.find((m) => m.id === selectedMakerId)
+    if (maker && hasValidCoords(maker.lat, maker.lng)) {
+      return { lat: maker.lat, lng: maker.lng }
+    }
+
+    const parlorLat = selectedParlor?.lat
+    const parlorLng = selectedParlor?.lng ?? selectedParlor?.lon
+    if (hasValidCoords(parlorLat, parlorLng)) {
+      return { lat: parlorLat, lng: parlorLng }
+    }
+
+    const city = maker?.city || selectedParlor?.city
+    const country = maker?.country || selectedParlor?.country
+    if (city || country) {
+      const cityCoords = await resolveCityLevelCoords(city, country)
+      if (cityCoords) {
+        if (maker?.id) {
+          await supabase
+            .from('makers')
+            .update({ lat: cityCoords.lat, lng: cityCoords.lng })
+            .eq('id', maker.id)
+        }
+        return cityCoords
+      }
+    }
+
+    return null
   }
 
   async function handleSubmit(e) {
@@ -125,41 +869,19 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
       setErrorMsg('Please select or add a Parlor or Packaged Brand first.')
       return
     }
-    if (!flavorName.trim()) {
-      setErrorMsg('Please enter a flavor name.')
+
+    const hasEmptyFlavor = flavors.some((f) => !f.name.trim())
+    if (hasEmptyFlavor) {
+      setErrorMsg(
+        isMultiFlavor
+          ? 'Please enter a name for every flavor or remove blank flavor rows.'
+          : 'Please enter a flavor name.'
+      )
       return
     }
 
     setSaving(true)
     try {
-      let flavorId = selectedFlavorId
-
-      if (!flavorId) {
-        const { data: existingExact } = await supabase
-          .from('flavors')
-          .select('id')
-          .eq('maker_id', selectedMakerId)
-          .ilike('name', flavorName.trim())
-          .maybeSingle()
-
-        if (existingExact) {
-          flavorId = existingExact.id
-        } else {
-          const { data: createdFlavor, error: flavorError } = await supabase
-            .from('flavors')
-            .insert({
-              maker_id: selectedMakerId,
-              name: flavorName.trim(),
-              base_style: baseStyle,
-              created_by: userId,
-            })
-            .select()
-            .single()
-          if (flavorError) throw flavorError
-          flavorId = createdFlavor.id
-        }
-      }
-
       let photoUrl = null
       if (photoFile) {
         const compressed = await compressScoopImage(photoFile)
@@ -175,19 +897,48 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
         photoUrl = publicUrlData.publicUrl
       }
 
-      const { error: checkinError } = await supabase.from('check_ins').insert({
+      const shopCoords = await getShopLocationCoords()
+
+      const baseCheckInPayload = {
         user_id: userId,
-        flavor_id: flavorId,
-        rating,
         vessel: vessel || null,
         comment: comment.trim() || null,
         tasting_notes: selectedNotes,
         photo_url: photoUrl,
-        checkin_lat: coords?.lat ?? null,
-        checkin_lng: coords?.lng ?? null,
-      })
+        checkin_lat: shopCoords?.lat ?? null,
+        checkin_lng: shopCoords?.lng ?? null,
+      }
 
-      if (checkinError) throw checkinError
+      if (isMultiFlavor && ratingMode === 'individual') {
+        const rowsToInsert = []
+        for (const entry of flavors) {
+          const flavorId = await resolveFlavorId(entry)
+          rowsToInsert.push({
+            ...baseCheckInPayload,
+            flavor_id: flavorId,
+            rating: entry.rating,
+          })
+        }
+
+        const { error: checkinError } = await supabase.from('check_ins').insert(rowsToInsert)
+        if (checkinError) throw checkinError
+      } else {
+        const comboName =
+          isMultiFlavor && ratingMode === 'combo'
+            ? flavors.map((f) => f.name.trim()).join(' + ')
+            : flavors[0].name.trim()
+
+        const effectiveRating = isMultiFlavor && ratingMode === 'combo' ? comboRating : flavors[0].rating
+        const flavorId = await resolveFlavorId(flavors[0], comboName)
+
+        const { error: checkinError } = await supabase.from('check_ins').insert({
+          ...baseCheckInPayload,
+          flavor_id: flavorId,
+          rating: effectiveRating,
+        })
+        if (checkinError) throw checkinError
+      }
+
       onSaved()
       onClose()
     } catch (err) {
@@ -197,12 +948,19 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
     }
   }
 
+  const safeNearbyParlors = Array.isArray(nearbyParlors) ? nearbyParlors : []
+  const activeMaker = makers.find((m) => m.id === selectedMakerId)
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 shadow-xl">
+    <div className="fixed inset-0 z-[1200] isolate bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="relative z-10 bg-white w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 shadow-xl">
         <div className="flex items-center justify-between pb-3 border-b border-gray-100">
           <h2 className="text-lg font-extrabold text-gray-900">Log a Scoop</h2>
-          <button onClick={onClose} className="p-1.5 rounded-full hover:bg-gray-100 text-gray-500">
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-full hover:bg-gray-100 text-gray-500"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -214,28 +972,147 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
         )}
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          {/* Maker (Parlor or Packaged Brand) */}
           <div>
-            <div className="flex items-center justify-between mb-1">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
               <label className="text-xs font-semibold text-gray-700">Parlor or Brand</label>
-              <button
-                type="button"
-                onClick={() => setShowNewMaker(!showNewMaker)}
-                className="text-xs font-semibold text-pink-600 flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" /> {showNewMaker ? 'Cancel' : 'Add New'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleFindNearMe}
+                  className="px-2.5 py-1 rounded-full bg-pink-50 border border-pink-200 text-[11px] font-bold text-pink-700 hover:bg-pink-100 flex items-center gap-1 transition"
+                >
+                  <Navigation className="w-3 h-3" />
+                  <span>{showNearbyPicker ? 'Hide Nearby' : 'Find Near Me'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowNewMaker(!showNewMaker)
+                    setShowNearbyPicker(false)
+                  }}
+                  className="text-xs font-semibold text-pink-600 flex items-center gap-0.5"
+                >
+                  <Plus className="w-3.5 h-3.5" /> {showNewMaker ? 'Cancel' : 'Add New'}
+                </button>
+              </div>
             </div>
+
+            {showNearbyPicker && (
+              <div className="mb-2.5 p-3 rounded-2xl bg-pink-50/70 border border-pink-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold text-pink-900">
+                    Scoops Near You
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowNearbyPicker(false)}
+                    className="text-[11px] font-semibold text-gray-500 hover:text-gray-700"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                {loadingNearby ? (
+                  <div className="py-3 flex items-center justify-center gap-2 text-xs text-pink-700">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Scanning parlors near your GPS...</span>
+                  </div>
+                ) : nearbyError ? (
+                  <p className="text-xs text-red-600">{nearbyError}</p>
+                ) : (
+                  <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
+                    {safeNearbyParlors.slice(0, 12).map((spot) => {
+                      const alreadySaved = makers.some(
+                        (m) => m.name.trim().toLowerCase() === spot.name.trim().toLowerCase()
+                      )
+                      return (
+                        <button
+                          key={spot.id}
+                          type="button"
+                          disabled={selectingSpotId === spot.id}
+                          onClick={() => handlePickNearbyParlor(spot)}
+                          className="w-full text-left p-2.5 rounded-xl bg-white border border-pink-100 hover:border-pink-300 hover:bg-pink-50/50 transition flex items-center justify-between gap-2 disabled:opacity-50"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-gray-900 truncate">{spot.name}</p>
+                            <p className="text-[11px] text-gray-500 truncate">{spot.address}</p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <span className="block text-[11px] font-extrabold text-pink-600">
+                              {formatDistance(spot.distanceMeters)}
+                            </span>
+                            <span className="text-[10px] font-semibold text-gray-400">
+                              {selectingSpotId === spot.id
+                                ? 'Selecting...'
+                                : alreadySaved
+                                  ? 'Select'
+                                  : '+ Add & Select'}
+                            </span>
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {showNewMaker ? (
               <div className="p-3 rounded-2xl bg-pink-50/60 border border-pink-100 space-y-2.5">
-                <input
-                  type="text"
-                  placeholder="Shop or brand name (e.g., Salt & Straw, Jeni's)"
-                  value={newMakerName}
-                  onChange={(e) => setNewMakerName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
-                />
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="Shop or brand name (e.g., Salt & Straw, Jeni's)"
+                    value={newMakerName}
+                    onChange={(e) => {
+                      setNewMakerName(e.target.value)
+                      setNewMakerCoords(null)
+                      setSelectedMatchAddress('')
+                    }}
+                    className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
+                  />
+                  <button
+                    type="button"
+                    disabled={searchingParlor}
+                    onClick={handleSearchMatchingParlor}
+                    className="px-3 py-2 rounded-xl bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center gap-1 shrink-0 disabled:opacity-50"
+                  >
+                    {searchingParlor ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Search className="w-3.5 h-3.5" />
+                    )}
+                    <span>Find Location</span>
+                  </button>
+                </div>
+
+                {parlorSearchError && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                    {parlorSearchError}
+                  </p>
+                )}
+
+                {parlorMatches.length > 0 && (
+                  <div className="rounded-xl border border-pink-200 bg-white divide-y divide-pink-100 max-h-48 overflow-y-auto">
+                    {parlorMatches.map((match) => (
+                      <button
+                        key={match.id}
+                        type="button"
+                        onClick={() => handleApplyParlorMatch(match)}
+                        className="w-full text-left px-3 py-2 hover:bg-pink-50/60 transition flex items-start justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-gray-900 truncate">{match.name}</p>
+                          <p className="text-[11px] text-gray-600 truncate">{match.previewText}</p>
+                        </div>
+                        <span className="text-[10px] font-bold text-pink-600 shrink-0 pt-0.5">
+                          {match.sourceLabel}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-3 gap-2">
                   <select
                     value={newMakerType}
@@ -246,21 +1123,85 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
                     <option value="packaged_brand">Packaged Brand</option>
                     <option value="both">Both</option>
                   </select>
-                  <input
-                    type="text"
-                    placeholder="City"
-                    value={newMakerCity}
-                    onChange={(e) => setNewMakerCity(e.target.value)}
-                    className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
-                  />
+
+                  <div ref={cityDropdownRef} className="relative">
+                    <input
+                      type="text"
+                      placeholder="City"
+                      value={newMakerCity}
+                      onFocus={() => setShowCityDropdown(true)}
+                      onChange={(e) => {
+                        setNewMakerCity(e.target.value)
+                        setNewMakerCoords(null)
+                        setSelectedMatchAddress('')
+                        setShowCityDropdown(true)
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
+                    />
+
+                    {showCityDropdown &&
+                      (loadingCitySuggestions || citySuggestions.length > 0) && (
+                        <div className="absolute left-0 right-0 sm:w-64 z-30 mt-1 max-h-44 overflow-y-auto rounded-xl border border-pink-200 bg-white shadow-lg py-1 text-xs">
+                          {loadingCitySuggestions && citySuggestions.length === 0 ? (
+                            <div className="px-3 py-2 text-[11px] text-gray-500 flex items-center gap-1.5">
+                              <Loader2 className="w-3 h-3 animate-spin text-pink-500" />
+                              <span>Finding cities...</span>
+                            </div>
+                          ) : (
+                            citySuggestions.map((sug) => (
+                              <button
+                                key={sug.id}
+                                type="button"
+                                onClick={() => {
+                                  setNewMakerCity(sug.city)
+                                  if (sug.country) {
+                                    setNewMakerCountry(sug.country)
+                                  }
+                                  setSelectedMatchAddress('')
+                                  if (hasValidCoords(sug.lat, sug.lng)) {
+                                    setNewMakerCoords({ lat: sug.lat, lng: sug.lng })
+                                  }
+                                  setShowCityDropdown(false)
+                                }}
+                                className="w-full text-left px-3 py-1.5 hover:bg-pink-50 transition"
+                              >
+                                <p className="font-bold text-gray-900 truncate">{sug.city}</p>
+                                {sug.country && (
+                                  <p className="text-[10px] text-gray-500 truncate">
+                                    {sug.country}
+                                  </p>
+                                )}
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      )}
+                  </div>
+
                   <input
                     type="text"
                     placeholder="Country"
                     value={newMakerCountry}
-                    onChange={(e) => setNewMakerCountry(e.target.value)}
+                    onChange={(e) => {
+                      setNewMakerCountry(e.target.value)
+                      setNewMakerCoords(null)
+                      setSelectedMatchAddress('')
+                    }}
                     className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
                   />
                 </div>
+
+                {(selectedMatchAddress || newMakerCoords) && (
+                  <div className="text-[11px] font-semibold text-emerald-700 space-y-0.5">
+                    {selectedMatchAddress && <p className="truncate">Selected: {selectedMatchAddress}</p>}
+                    {newMakerCoords && (
+                      <p>
+                        Coordinates locked: {newMakerCoords.lat.toFixed(4)}, {newMakerCoords.lng.toFixed(4)}
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={handleCreateMaker}
@@ -275,10 +1216,17 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
                 onChange={(e) => setSelectedMakerId(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm bg-white"
               >
-                {makers.length === 0 && <option value="">No parlors yet — click Add New</option>}
+                {makers.length === 0 && (
+                  <option value="">No parlors yet — tap Find Near Me or Add New</option>
+                )}
                 {makers.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} ({m.type === 'parlor' ? 'Parlor' : m.type === 'packaged_brand' ? 'Brand' : 'Parlor & Brand'}
+                    {m.name} (
+                    {m.type === 'parlor'
+                      ? 'Parlor'
+                      : m.type === 'packaged_brand'
+                        ? 'Brand'
+                        : 'Parlor & Brand'}
                     {m.city ? ` • ${m.city}` : ''})
                   </option>
                 ))}
@@ -286,82 +1234,202 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
             )}
           </div>
 
-          {/* Flavor + Fuzzy Duplicate Prompt */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Flavor Name</label>
-            <input
-              type="text"
-              required
-              placeholder="e.g., Honey Lavender, Mint Chip"
-              value={flavorName}
-              onChange={(e) => setFlavorName(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm"
-            />
+          {isMultiFlavor && (
+            <div className="p-3 rounded-2xl bg-pink-50/70 border border-pink-100 space-y-2">
+              <p className="text-xs font-bold text-gray-800">How do you want to rate these flavors?</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRatingMode('combo')}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                    ratingMode === 'combo'
+                      ? 'bg-pink-500 text-white border-pink-500 shadow-xs'
+                      : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+                  }`}
+                >
+                  Rate as a Combo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRatingMode('individual')}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                    ratingMode === 'individual'
+                      ? 'bg-pink-500 text-white border-pink-500 shadow-xs'
+                      : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+                  }`}
+                >
+                  Rate Individually
+                </button>
+              </div>
+              <p className="text-[11px] text-gray-500">
+                {ratingMode === 'combo'
+                  ? 'Logs one combined check-in for the flavor pairing together.'
+                  : 'Logs a separate check-in and rating for each flavor.'}
+              </p>
+            </div>
+          )}
 
-            {similarFlavors.length > 0 && !selectedFlavorId && (
-              <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200">
-                <p className="text-[11px] font-semibold text-amber-800 flex items-center gap-1 mb-1.5">
-                  <Sparkles className="w-3.5 h-3.5" /> Did you mean an existing flavor?
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {similarFlavors.map((sim) => (
+          <div className="space-y-3">
+            {flavors.map((entry, idx) => (
+              <div
+                key={entry.id}
+                className={
+                  isMultiFlavor
+                    ? 'p-3 rounded-2xl border border-gray-200 bg-gray-50/50 space-y-2.5'
+                    : 'space-y-2'
+                }
+              >
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-gray-700">
+                    {isMultiFlavor ? `Flavor #${idx + 1}` : 'Flavor Name'}
+                  </label>
+                  {isMultiFlavor && (
                     <button
-                      key={sim.id}
+                      type="button"
+                      onClick={() => handleRemoveFlavor(entry.id)}
+                      className="text-xs font-semibold text-gray-400 hover:text-red-600 flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Remove
+                    </button>
+                  )}
+                </div>
+
+                <input
+                  type="text"
+                  required
+                  placeholder={
+                    isMultiFlavor ? `Flavor #${idx + 1} (e.g., Honey Lavender)` : 'e.g., Honey Lavender, Mint Chip'
+                  }
+                  value={entry.name}
+                  onChange={(e) =>
+                    updateFlavorEntry(entry.id, {
+                      name: e.target.value,
+                      selectedFlavorId: null,
+                    })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm"
+                />
+
+                {entry.similarFlavors.length > 0 && !entry.selectedFlavorId && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+                    <p className="text-[11px] font-semibold text-amber-800 flex items-center gap-1 mb-1.5">
+                      <Sparkles className="w-3.5 h-3.5" /> Did you mean an existing flavor?
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {entry.similarFlavors.map((sim) => (
+                        <button
+                          key={sim.id}
+                          type="button"
+                          onClick={() =>
+                            updateFlavorEntry(entry.id, {
+                              name: sim.name,
+                              baseStyle: sim.base_style || ICE_CREAM_STYLES[0],
+                              selectedFlavorId: sim.id,
+                              similarFlavors: [],
+                            })
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-xs font-medium text-gray-800 hover:bg-amber-100"
+                        >
+                          {sim.name} {sim.avg_rating ? `(${sim.avg_rating}★)` : ''}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {isMultiFlavor && ratingMode === 'individual' && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[11px] font-semibold text-gray-600">
+                        Rating for {entry.name.trim() || `Flavor #${idx + 1}`}
+                      </span>
+                      <span className="text-xs font-extrabold text-pink-600">
+                        {entry.rating.toFixed(1)} / 5.0 🍦
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-6 gap-1.5">
+                      {RATING_VALUES.map((val) => {
+                        const active = entry.rating === val
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => updateFlavorEntry(entry.id, { rating: val })}
+                            className={`py-1.5 rounded-xl text-xs font-bold border transition ${
+                              active
+                                ? 'bg-pink-500 text-white border-pink-500 shadow-xs'
+                                : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+                            }`}
+                          >
+                            {val.toFixed(1)}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+
+            <button
+              type="button"
+              onClick={handleAddFlavor}
+              className="w-full py-2 rounded-xl border border-dashed border-pink-300 bg-pink-50/40 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Another Flavor
+            </button>
+          </div>
+
+          {(!isMultiFlavor || ratingMode === 'combo') && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-gray-700">
+                  {isMultiFlavor ? 'Combo Rating (Required)' : 'Rating (Required)'}
+                </label>
+                <span className="text-sm font-extrabold text-pink-600">
+                  {(isMultiFlavor ? comboRating : flavors[0].rating).toFixed(1)} / 5.0 🍦
+                </span>
+              </div>
+              <div className="grid grid-cols-6 gap-1.5">
+                {RATING_VALUES.map((val) => {
+                  const active = (isMultiFlavor ? comboRating : flavors[0].rating) === val
+                  return (
+                    <button
+                      key={val}
                       type="button"
                       onClick={() => {
-                        setFlavorName(sim.name)
-                        setBaseStyle(sim.base_style || ICE_CREAM_STYLES[0])
-                        setSelectedFlavorId(sim.id)
-                        setSimilarFlavors([])
+                        if (isMultiFlavor) {
+                          setComboRating(val)
+                        } else {
+                          updateFlavorEntry(flavors[0].id, { rating: val })
+                        }
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-xs font-medium text-gray-800 hover:bg-amber-100"
+                      className={`py-2 rounded-xl text-xs font-bold border transition ${
+                        active
+                          ? 'bg-pink-500 text-white border-pink-500 shadow-xs'
+                          : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+                      }`}
                     >
-                      {sim.name} {sim.avg_rating ? `(${sim.avg_rating}★)` : ''}
+                      {val.toFixed(1)}
                     </button>
-                  ))}
-                </div>
+                  )
+                })}
               </div>
-            )}
-          </div>
-
-          {/* Required Rating (0.0 to 5.0 in 0.5 steps) */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-semibold text-gray-700">Rating (Required)</label>
-              <span className="text-sm font-extrabold text-pink-600">{rating.toFixed(1)} / 5.0 🍦</span>
             </div>
-            <div className="grid grid-cols-6 gap-1.5">
-              {RATING_VALUES.map((val) => {
-                const active = rating === val
-                return (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => setRating(val)}
-                    className={`py-2 rounded-xl text-xs font-bold border transition ${
-                      active
-                        ? 'bg-pink-500 text-white border-pink-500 shadow-xs'
-                        : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
-                    }`}
-                  >
-                    {val.toFixed(1)}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+          )}
 
-          {/* Optional Style & Vessel */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">Style (Optional)</label>
               <select
-                value={baseStyle}
-                onChange={(e) => setBaseStyle(e.target.value)}
+                value={flavors[0].baseStyle}
+                onChange={(e) => updateFlavorEntry(flavors[0].id, { baseStyle: e.target.value })}
                 className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
               >
                 {ICE_CREAM_STYLES.map((s) => (
-                  <option key={s} value={s}>{s}</option>
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
                 ))}
               </select>
             </div>
@@ -374,13 +1442,14 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
               >
                 <option value="">None / Not specified</option>
                 {VESSELS.map((v) => (
-                  <option key={v} value={v}>{v}</option>
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
                 ))}
               </select>
             </div>
           </div>
 
-          {/* Optional Tasting Notes + Custom Tag */}
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">
               Tasting Notes (Optional)
@@ -425,7 +1494,6 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
             </div>
           </div>
 
-          {/* Optional Comment */}
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1">Comment (Optional)</label>
             <textarea
@@ -437,7 +1505,6 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
             />
           </div>
 
-          {/* Optional Photo + GPS Status */}
           <div className="flex items-center justify-between gap-3 pt-1">
             <label className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-dashed border-gray-300 text-xs font-semibold text-gray-700 cursor-pointer hover:bg-gray-50">
               <Camera className="w-4 h-4 text-pink-500" />
@@ -452,7 +1519,9 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
 
             <span className="text-[11px] text-gray-400 flex items-center gap-1">
               <MapPin className="w-3.5 h-3.5" />
-              {coords ? 'GPS captured' : 'Location optional'}
+              {activeMaker?.city || activeMaker?.country
+                ? [activeMaker?.city, activeMaker?.country].filter(Boolean).join(', ')
+                : 'Shop location'}
             </span>
           </div>
 
@@ -461,7 +1530,11 @@ export default function LogScoopModal({ userId, onClose, onSaved }) {
             disabled={saving}
             className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 text-white font-bold text-sm shadow-sm transition disabled:opacity-50"
           >
-            {saving ? 'Saving Scoop...' : 'Post Scoop! 🍦'}
+            {saving
+              ? 'Saving Scoop...'
+              : isMultiFlavor && ratingMode === 'individual'
+                ? `Post ${flavors.length} Scoops! 🍦`
+                : 'Post Scoop! 🍦'}
           </button>
         </form>
       </div>
