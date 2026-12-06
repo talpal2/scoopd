@@ -28,21 +28,9 @@ const ICE_CREAM_KEYWORDS = [
   "creamery",
   "parlor",
   "parlour",
-  "dessert",
-  "desserts",
-  "sweet",
-  "sweets",
   "scoop",
   "cone",
-  "bakery",
-  "pastry",
-  "cafe",
-  "café",
-  "coffee",
-  "waffle",
-  "candy",
-  "chocolate",
-  "confectionery",
+  "icecream",
 ];
 
 const STREET_SUFFIX_REGEX =
