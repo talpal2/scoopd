@@ -1,13 +1,33 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import ScoopCard from './components/ScoopCard'
-import { LogOut, Plus, Users, Flame, MapPin, User } from 'lucide-react'
+import { LogOut, Plus, Users, Flame, MapPin, User, Loader2 } from 'lucide-react'
 
 const LogScoopModal = lazy(() => import('./components/LogScoopModal'))
 const EditCheckInModal = lazy(() => import('./components/EditCheckInModal'))
 const FriendsModal = lazy(() => import('./components/FriendsModal'))
 const ProfileView = lazy(() => import('./components/ProfileView'))
 const NearbyParlorsView = lazy(() => import('./components/NearbyParlorsView'))
+
+const FEED_PAGE_SIZE = 25
+
+const CHECK_IN_SELECT = `
+  *,
+  profiles (username, display_name, avatar_url),
+  flavors (
+    name,
+    base_style,
+    makers (name, type, city, country)
+  ),
+  reactions (id, user_id),
+  comments (
+    id,
+    user_id,
+    body,
+    created_at,
+    profiles (username)
+  )
+`
 
 export default function App() {
   const [session, setSession] = useState(null)
@@ -18,9 +38,14 @@ export default function App() {
   const [showLogModal, setShowLogModal] = useState(false)
   const [showFriendsModal, setShowFriendsModal] = useState(false)
   const [editingCheckIn, setEditingCheckIn] = useState(null)
+
   const [checkIns, setCheckIns] = useState([])
-  const [flavorStats, setFlavorStats] = useState([])
+  const [loadingFeed, setLoadingFeed] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMoreCheckIns, setHasMoreCheckIns] = useState(true)
+
   const [followingIds, setFollowingIds] = useState([])
+  const [followingLoaded, setFollowingLoaded] = useState(false)
   const [feedTab, setFeedTab] = useState('all')
   const [prefilledMakerName, setPrefilledMakerName] = useState('')
   const [selectedParlor, setSelectedParlor] = useState(null)
@@ -38,7 +63,6 @@ export default function App() {
       if (session) {
         fetchProfile(session.user.id)
         fetchFollowing(session.user.id)
-        fetchCheckIns()
       }
       setLoading(false)
     })
@@ -48,11 +72,12 @@ export default function App() {
       if (session) {
         fetchProfile(session.user.id)
         fetchFollowing(session.user.id)
-        fetchCheckIns()
       } else {
         setProfile(null)
         setFollowingIds([])
+        setFollowingLoaded(false)
         setCheckIns([])
+        setHasMoreCheckIns(true)
         setViewedUserId(null)
       }
     })
@@ -74,34 +99,79 @@ export default function App() {
       .from('follows')
       .select('following_id')
       .eq('follower_id', userId)
-    if (data) setFollowingIds(data.map((row) => row.following_id))
+    if (data) {
+      setFollowingIds(data.map((row) => row.following_id))
+    }
+    setFollowingLoaded(true)
   }
 
-  async function fetchCheckIns() {
-    const { data } = await supabase
+  const fetchCheckIns = useCallback(
+    async ({ reset = true, offset = 0 } = {}) => {
+      if (!session?.user?.id) return
+
+      if (reset) {
+        setLoadingFeed(true)
+      } else {
+        setLoadingMore(true)
+      }
+
+      try {
+        let query = supabase
+          .from('check_ins')
+          .select(CHECK_IN_SELECT)
+          .order('created_at', { ascending: false })
+
+        if (feedTab === 'following') {
+          const allowedUserIds = Array.from(new Set([session.user.id, ...followingIds]))
+          query = query.in('user_id', allowedUserIds)
+        }
+
+        const { data, error } = await query.range(offset, offset + FEED_PAGE_SIZE - 1)
+
+        if (!error && Array.isArray(data)) {
+          setCheckIns((prev) => {
+            if (reset) return data
+            const seen = new Set(prev.map((row) => row.id))
+            const nextRows = data.filter((row) => !seen.has(row.id))
+            return [...prev, ...nextRows]
+          })
+          setHasMoreCheckIns(data.length === FEED_PAGE_SIZE)
+        }
+      } finally {
+        setLoadingFeed(false)
+        setLoadingMore(false)
+      }
+    },
+    [session?.user?.id, feedTab, followingIds]
+  )
+
+  useEffect(() => {
+    if (!session?.user?.id) return
+    if (feedTab === 'following' && !followingLoaded) return
+    fetchCheckIns({ reset: true, offset: 0 })
+  }, [session?.user?.id, feedTab, followingLoaded, fetchCheckIns])
+
+  const refreshFeedFromTop = useCallback(() => {
+    const targetCount = Math.max(FEED_PAGE_SIZE, checkIns.length)
+    if (!session?.user?.id) return
+
+    let query = supabase
       .from('check_ins')
-      .select(`
-        *,
-        profiles (username, display_name, avatar_url),
-        flavors (
-          name,
-          base_style,
-          makers (name, type, city, country)
-        ),
-        reactions (id, user_id),
-        comments (
-          id,
-          user_id,
-          body,
-          created_at,
-          profiles (username)
-        )
-      `)
+      .select(CHECK_IN_SELECT)
       .order('created_at', { ascending: false })
-      .limit(50)
 
-    if (data) setCheckIns(data)
-  }
+    if (feedTab === 'following') {
+      const allowedUserIds = Array.from(new Set([session.user.id, ...followingIds]))
+      query = query.in('user_id', allowedUserIds)
+    }
+
+    query.range(0, targetCount - 1).then(({ data, error }) => {
+      if (!error && Array.isArray(data)) {
+        setCheckIns(data)
+        setHasMoreCheckIns(data.length === targetCount)
+      }
+    })
+  }, [session?.user?.id, feedTab, followingIds, checkIns.length])
 
   function handleOpenUserProfile(targetUserId) {
     if (!targetUserId || !session) return
@@ -242,11 +312,6 @@ export default function App() {
     )
   }
 
-  const visibleCheckIns =
-    feedTab === 'following'
-      ? checkIns.filter((c) => followingIds.includes(c.user_id) || c.user_id === session.user.id)
-      : checkIns
-
   const activeProfileId = viewedUserId || session.user.id
   const isViewingOwnProfile = activeProfileId === session.user.id
 
@@ -327,7 +392,12 @@ export default function App() {
               </button>
             </div>
 
-            {visibleCheckIns.length === 0 ? (
+            {loadingFeed && checkIns.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center text-xs text-gray-400 flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-pink-500" />
+                <span>Loading scoops...</span>
+              </div>
+            ) : checkIns.length === 0 ? (
               <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center shadow-sm">
                 <p className="text-lg font-bold text-gray-900">
                   {feedTab === 'following'
@@ -341,16 +411,36 @@ export default function App() {
                 </p>
               </div>
             ) : (
-              visibleCheckIns.map((item) => (
-                <ScoopCard
-                  key={item.id}
-                  item={item}
-                  currentUserId={session.user.id}
-                  onUpdated={fetchCheckIns}
-                  onEdit={(target) => setEditingCheckIn(target)}
-                  onSelectUser={handleOpenUserProfile}
-                />
-              ))
+              <>
+                {checkIns.map((item) => (
+                  <ScoopCard
+                    key={item.id}
+                    item={item}
+                    currentUserId={session.user.id}
+                    onUpdated={refreshFeedFromTop}
+                    onEdit={(target) => setEditingCheckIn(target)}
+                    onSelectUser={handleOpenUserProfile}
+                  />
+                ))}
+
+                {hasMoreCheckIns && (
+                  <button
+                    type="button"
+                    disabled={loadingMore}
+                    onClick={() => fetchCheckIns({ reset: false, offset: checkIns.length })}
+                    className="w-full py-2.5 rounded-2xl bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 font-bold text-xs shadow-2xs transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    {loadingMore ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Loading more scoops...</span>
+                      </>
+                    ) : (
+                      <span>Load More Scoops</span>
+                    )}
+                  </button>
+                )}
+              </>
             )}
           </div>
         )}
@@ -364,6 +454,9 @@ export default function App() {
             }
           >
             <NearbyParlorsView
+              currentUserId={session.user.id}
+              followingIds={followingIds}
+              onSelectUser={handleOpenUserProfile}
               onSelectParlor={(parlor) => {
                 setPrefilledMakerName(parlor.name)
                 setSelectedParlor(parlor)
@@ -394,7 +487,7 @@ export default function App() {
               }}
               onProfileUpdated={() => fetchProfile(session.user.id)}
               onOpenFriends={() => setShowFriendsModal(true)}
-              onRefreshFeed={fetchCheckIns}
+              onRefreshFeed={refreshFeedFromTop}
             />
           </Suspense>
         )}
@@ -458,7 +551,7 @@ export default function App() {
               setPrefilledMakerName('')
               setSelectedParlor(null)
             }}
-            onSaved={fetchCheckIns}
+            onSaved={refreshFeedFromTop}
           />
         </Suspense>
       )}
@@ -469,7 +562,7 @@ export default function App() {
             item={editingCheckIn}
             userId={session.user.id}
             onClose={() => setEditingCheckIn(null)}
-            onSaved={fetchCheckIns}
+            onSaved={refreshFeedFromTop}
           />
         </Suspense>
       )}

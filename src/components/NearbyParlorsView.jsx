@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { Users } from "lucide-react";
+import { supabase } from "../lib/supabase";
 import {
   geocodeLocationQuery,
   searchNearbyParlors,
@@ -16,6 +18,13 @@ const RADIUS_OPTIONS = [
 
 const PARLOR_CACHE_TTL_MS = 1000 * 60 * 5;
 const MAX_DISPLAY_SPOTS = 30;
+
+function normalizeName(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
 
 function buildCacheKey(lat, lng, radiusMeters, query) {
   return [
@@ -53,6 +62,8 @@ function sourceBadgeMeta(sourceUsed) {
 
 export default function NearbyParlorsView({
   onSelectParlor,
+  onSelectUser,
+  followingIds = [],
   initialCenter = null,
 }) {
   const mapContainerRef = useRef(null);
@@ -73,6 +84,120 @@ export default function NearbyParlorsView({
   const [geocoding, setGeocoding] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+
+  const [friendCheckIns, setFriendCheckIns] = useState([]);
+
+  // Fetch recent scoops from followed users so we can match parlors they visited
+  useEffect(() => {
+    const cleanFollowing = Array.from(new Set((followingIds || []).filter(Boolean)));
+    if (cleanFollowing.length === 0) {
+      setFriendCheckIns([]);
+      return;
+    }
+
+    let active = true;
+    supabase
+      .from("check_ins")
+      .select(`
+        id,
+        user_id,
+        rating,
+        created_at,
+        profiles (id, username, display_name),
+        flavors (
+          name,
+          makers (name, city, country, lat, lng)
+        )
+      `)
+      .in("user_id", cleanFollowing)
+      .order("created_at", { ascending: false })
+      .limit(300)
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (!error && Array.isArray(data)) {
+          setFriendCheckIns(data);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [followingIds]);
+
+  const friendVisitsByMaker = useMemo(() => {
+    const grouped = new Map();
+
+    for (const row of friendCheckIns) {
+      const makerName = row?.flavors?.makers?.name;
+      const key = normalizeName(makerName);
+      if (!key) continue;
+
+      if (!grouped.has(key)) {
+        grouped.set(key, {
+          makerName: makerName.trim(),
+          byUser: new Map(),
+          totalScoops: 0,
+        });
+      }
+
+      const bucket = grouped.get(key);
+      bucket.totalScoops += 1;
+
+      const uid = row.user_id;
+      const numericRating = Number(row.rating);
+      const existingFriend = bucket.byUser.get(uid);
+
+      if (!existingFriend) {
+        bucket.byUser.set(uid, {
+          userId: uid,
+          username: row.profiles?.username || "scooper",
+          displayName: row.profiles?.display_name || row.profiles?.username || "Scooper",
+          scoopCount: 1,
+          topRating: Number.isFinite(numericRating) ? numericRating : null,
+          latestFlavor: row.flavors?.name || "",
+        });
+      } else {
+        existingFriend.scoopCount += 1;
+        if (
+          Number.isFinite(numericRating) &&
+          (existingFriend.topRating === null || numericRating > existingFriend.topRating)
+        ) {
+          existingFriend.topRating = numericRating;
+        }
+      }
+    }
+
+    const finalized = new Map();
+    for (const [key, bucket] of grouped.entries()) {
+      finalized.set(key, {
+        makerName: bucket.makerName,
+        totalScoops: bucket.totalScoops,
+        friends: Array.from(bucket.byUser.values()),
+      });
+    }
+    return finalized;
+  }, [friendCheckIns]);
+
+  const getFriendsForSpot = useCallback(
+    (spot) => {
+      const spotKey = normalizeName(spot?.name);
+      if (!spotKey) return null;
+
+      if (friendVisitsByMaker.has(spotKey)) {
+        return friendVisitsByMaker.get(spotKey);
+      }
+
+      // Fallback partial match for slight naming variations (e.g. "Salt & Straw" vs "Salt & Straw - Venice")
+      for (const [makerKey, entry] of friendVisitsByMaker.entries()) {
+        if (makerKey.length >= 4 && (spotKey.includes(makerKey) || makerKey.includes(spotKey))) {
+          return entry;
+        }
+      }
+
+      return null;
+    },
+    [friendVisitsByMaker]
+  );
 
   const visibleSpots = useMemo(() => {
     const safeSpots = Array.isArray(spots) ? spots : [];
@@ -135,7 +260,7 @@ export default function NearbyParlorsView({
         fillColor: "#3b82f6",
         fillOpacity: 0.85,
       })
-        .bindPopup(`<strong>Search Center</strong><br/>${center.label || "Selected Location"}`)
+        .bindPopup(`<strong>Search Center</strong><br/>${escapeHtml(center.label || "Selected Location")}`)
         .addTo(markersLayer);
     }
 
@@ -143,17 +268,29 @@ export default function NearbyParlorsView({
       if (typeof spot.lat !== "number" || typeof spot.lng !== "number") return;
 
       const isSelected = spot.id === selectedSpotId;
+      const friendVisit = getFriendsForSpot(spot);
+      const hasFriendVisit = Boolean(friendVisit && friendVisit.friends.length > 0);
+
       const marker = L.circleMarker([spot.lat, spot.lng], {
-        radius: isSelected ? 10 : 8,
-        color: isSelected ? "#9d174d" : "#be185d",
-        weight: isSelected ? 3 : 2,
+        radius: isSelected ? 10 : hasFriendVisit ? 9 : 8,
+        color: isSelected ? "#9d174d" : hasFriendVisit ? "#db2777" : "#be185d",
+        weight: isSelected || hasFriendVisit ? 3 : 2,
         fillColor: isSelected ? "#f472b6" : "#ec4899",
         fillOpacity: 0.9,
       });
 
+      const friendSummary = hasFriendVisit
+        ? `${friendVisit.friends.length} ${
+            friendVisit.friends.length === 1 ? "friend" : "friends"
+          } scooped here (${friendVisit.friends.map((f) => `@${f.username}`).join(", ")})`
+        : "";
+
       const popupLines = [
         `<strong>${escapeHtml(spot.name)}</strong>`,
         spot.category ? `<div>${escapeHtml(spot.category)}</div>` : "",
+        friendSummary
+          ? `<div style="margin-top:3px;font-weight:700;color:#be185d">🍦 ${escapeHtml(friendSummary)}</div>`
+          : "",
         spot.distanceLabel ? `<div>${escapeHtml(spot.distanceLabel)} away</div>` : "",
         spot.address ? `<div>${escapeHtml(spot.address)}</div>` : "",
       ]
@@ -171,7 +308,7 @@ export default function NearbyParlorsView({
 
       marker.addTo(markersLayer);
     });
-  }, [center, visibleSpots, selectedSpotId]);
+  }, [center, visibleSpots, selectedSpotId, getFriendsForSpot]);
 
   const runParlorSearch = useCallback(
     async ({ targetCenter, targetRadius, targetQuery, forceRefresh = false }) => {
@@ -479,6 +616,8 @@ export default function NearbyParlorsView({
           ) : (
             visibleSpots.map((spot) => {
               const isSelected = spot.id === selectedSpotId;
+              const friendVisit = getFriendsForSpot(spot);
+
               return (
                 <div
                   key={spot.id}
@@ -501,6 +640,40 @@ export default function NearbyParlorsView({
                       {spot.sourceLabel || "Place"}
                     </span>
                   </div>
+
+                  {friendVisit && friendVisit.friends.length > 0 && (
+                    <div className="mt-2 rounded-lg border border-pink-200/80 bg-pink-50/80 px-2.5 py-1.5">
+                      <p className="flex items-center gap-1 text-[11px] font-bold text-pink-800">
+                        <Users className="h-3 w-3 shrink-0 text-pink-600" />
+                        <span>
+                          {friendVisit.friends.length}{" "}
+                          {friendVisit.friends.length === 1 ? "friend" : "friends"} scooped here
+                        </span>
+                      </p>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {friendVisit.friends.map((friend) => (
+                          <button
+                            key={friend.userId}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (typeof onSelectUser === "function") {
+                                onSelectUser(friend.userId);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-pink-700 border border-pink-200 hover:bg-pink-100 transition"
+                          >
+                            <span>@{friend.username}</span>
+                            {friend.topRating !== null && (
+                              <span className="text-amber-700">
+                                • {friend.topRating.toFixed(1)}★
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {spot.address && (
                     <p className="mt-1.5 text-xs text-stone-600">{spot.address}</p>
