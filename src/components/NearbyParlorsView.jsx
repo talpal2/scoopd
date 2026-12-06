@@ -1,592 +1,556 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-import { supabase } from '../lib/supabase'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import {
-  LocateFixed,
-  MapPin,
-  Navigation,
-  Search,
-  Store,
-  X,
-} from 'lucide-react'
+  geocodeLocationQuery,
+  searchNearbyParlors,
+} from "../lib/parlorSearch";
 
-// Fix default Leaflet marker icon paths in Vite builds
-delete L.Icon.Default.prototype._getIconUrl
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-})
+const DEFAULT_CENTER = { lat: 40.1106, lng: -88.2073, label: "Champaign–Urbana, IL" };
+const RADIUS_OPTIONS = [
+  { label: "1 mi", meters: 1609 },
+  { label: "2 mi", meters: 3219 },
+  { label: "5 mi", meters: 8047 },
+  { label: "10 mi", meters: 16093 },
+];
 
-const DEFAULT_CENTER = [40.1106, -88.2073] // Urbana-Champaign fallback
+const PARLOR_CACHE_TTL_MS = 1000 * 60 * 5;
+const MAX_DISPLAY_SPOTS = 30;
 
-const OVERPASS_ENDPOINTS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-]
-
-const overpassCache = new Map()
-const geocodeCache = new Map()
-
-function haversineMeters(lat1, lon1, lat2, lon2) {
-  const toRad = (deg) => (deg * Math.PI) / 180
-  const R = 6371000
-  const dLat = toRad(lat2 - lat1)
-  const dLon = toRad(lon2 - lon1)
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
-  return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)))
+function buildCacheKey(lat, lng, radiusMeters, query) {
+  return [
+    Number(lat).toFixed(3),
+    Number(lng).toFixed(3),
+    radiusMeters,
+    (query || "").trim().toLowerCase(),
+  ].join("|");
 }
 
-function formatDistance(meters) {
-  if (meters == null || Number.isNaN(meters)) return 'Saved spot'
-  const miles = meters / 1609.344
-  if (miles < 0.1) return `${Math.round(meters * 3.28084)} ft`
-  return `${miles.toFixed(1)} mi`
-}
-
-async function fetchFromMirror(endpoint, query, parentSignal, timeoutMs = 120000) {
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
-
-  const onParentAbort = () => controller.abort()
-  parentSignal?.addEventListener('abort', onParentAbort, { once: true })
-
-  try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: `data=${encodeURIComponent(query)}`,
-      signal: controller.signal,
-    })
-    if (!res.ok) throw new Error(`Overpass ${res.status}`)
-    return await res.json()
-  } finally {
-    clearTimeout(timeoutId)
-    parentSignal?.removeEventListener('abort', onParentAbort)
+function sourceBadgeMeta(sourceUsed) {
+  switch (sourceUsed) {
+    case "overture":
+      return {
+        text: "Overture Places",
+        className: "bg-emerald-100 text-emerald-800 border-emerald-200",
+      };
+    case "overture+osm":
+      return {
+        text: "Overture + OSM",
+        className: "bg-teal-100 text-teal-800 border-teal-200",
+      };
+    case "osm":
+      return {
+        text: "OpenStreetMap Fallback",
+        className: "bg-amber-100 text-amber-800 border-amber-200",
+      };
+    default:
+      return {
+        text: "No Source Matches",
+        className: "bg-stone-100 text-stone-700 border-stone-200",
+      };
   }
 }
 
-async function queryOverpassFast(lat, lon, radiusMeters, parentSignal) {
-  const cacheKey = `${lat.toFixed(3)},${lon.toFixed(3)},${radiusMeters}`
-  if (overpassCache.has(cacheKey)) {
-    return overpassCache.get(cacheKey)
-  }
+export default function NearbyParlorsView({
+  onSelectParlor,
+  initialCenter = null,
+}) {
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const markersLayerRef = useRef(null);
+  const cacheRef = useRef(new Map());
 
-  const query = `
-    [out:json][timeout:60];
-    (
-      node["amenity"="ice_cream"](around:${radiusMeters},${lat},${lon});
-      way["amenity"="ice_cream"](around:${radiusMeters},${lat},${lon});
-      node["shop"="ice_cream"](around:${radiusMeters},${lat},${lon});
-      way["shop"="ice_cream"](around:${radiusMeters},${lat},${lon});
-      node["cuisine"="ice_cream"](around:${radiusMeters},${lat},${lon});
-      way["cuisine"="ice_cream"](around:${radiusMeters},${lat},${lon});
-    );
-    out center tags;
-  `
+  const [center, setCenter] = useState(initialCenter || DEFAULT_CENTER);
+  const [radiusMeters, setRadiusMeters] = useState(3219);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [locationInput, setLocationInput] = useState("");
+  const [locationSuggestions, setLocationSuggestions] = useState([]);
 
-  const json = await Promise.any(
-    OVERPASS_ENDPOINTS.map((endpoint) =>
-      fetchFromMirror(endpoint, query, parentSignal, 120000)
-    )
-  )
+  const [spots, setSpots] = useState([]);
+  const [sourceUsed, setSourceUsed] = useState("none");
+  const [selectedSpotId, setSelectedSpotId] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [geocoding, setGeocoding] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
 
-  overpassCache.set(cacheKey, json)
-  return json
-}
+  const visibleSpots = useMemo(() => {
+    const safeSpots = Array.isArray(spots) ? spots : [];
+    return safeSpots.slice(0, MAX_DISPLAY_SPOTS);
+  }, [spots]);
 
-export default function NearbyParlorsView({ onSelectParlor }) {
-  const mapContainerRef = useRef(null)
-  const mapInstanceRef = useRef(null)
-  const markersLayerRef = useRef(null)
-  const geocodeAbortRef = useRef(null)
+  const selectedSpot = useMemo(
+    () => visibleSpots.find((s) => s.id === selectedSpotId) || null,
+    [visibleSpots, selectedSpotId]
+  );
 
-  const [center, setCenter] = useState(DEFAULT_CENTER)
-  const [placeLabel, setPlaceLabel] = useState('Urbana-Champaign, IL')
-  const [searchInput, setSearchInput] = useState('')
-  const [radiusMeters, setRadiusMeters] = useState(3200) // ~2 miles
-  const [osmParlors, setOsmParlors] = useState([])
-  const [loggedMakers, setLoggedMakers] = useState([])
-  const [loadingPlace, setLoadingPlace] = useState(false)
-  const [loadingParlors, setLoadingParlors] = useState(false)
-  const [errorMsg, setErrorMsg] = useState('')
-  const [selectedId, setSelectedId] = useState(null)
-
-  // Fetch saved makers once on mount
+  // Initialize Leaflet map with Carto Positron tiles
   useEffect(() => {
-    let active = true
-    async function loadMakers() {
-      const { data } = await supabase
-        .from('makers')
-        .select('id, name, type, city, country')
-        .order('name', { ascending: true })
-      if (active && data) setLoggedMakers(data)
-    }
-    loadMakers()
-    return () => {
-      active = false
-    }
-  }, [])
-
-  // Cancel any in-flight geocoding request on unmount
-  useEffect(() => {
-    return () => {
-      geocodeAbortRef.current?.abort()
-    }
-  }, [])
-
-  // Initialize Leaflet map once
-  useEffect(() => {
-    if (!mapContainerRef.current || mapInstanceRef.current) return
+    if (!mapContainerRef.current || mapInstanceRef.current) return;
 
     const map = L.map(mapContainerRef.current, {
-      center: DEFAULT_CENTER,
-      zoom: 14,
+      center: [center.lat, center.lng],
+      zoom: 13,
       zoomControl: true,
-    })
+    });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap contributors',
+    const cartoApiKey = (import.meta.env.VITE_CARTO_API_KEY || "").trim();
+    const cartoTileUrl = cartoApiKey
+      ? `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(cartoApiKey)}`
+      : "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png";
+
+    L.tileLayer(cartoTileUrl, {
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+      subdomains: "abcd",
       maxZoom: 19,
-    }).addTo(map)
+    }).addTo(map);
 
-    const layerGroup = L.layerGroup().addTo(map)
-    mapInstanceRef.current = map
-    markersLayerRef.current = layerGroup
+    const markersLayer = L.layerGroup().addTo(map);
+    mapInstanceRef.current = map;
+    markersLayerRef.current = markersLayer;
 
     return () => {
-      map.remove()
-      mapInstanceRef.current = null
-      markersLayerRef.current = null
-    }
-  }, [])
+      map.remove();
+      mapInstanceRef.current = null;
+      markersLayerRef.current = null;
+    };
+  }, []);
 
-  // Query Overpass API only when center or radius changes (with AbortController + mirror racing + cache)
+  // Sync map markers and recenter when visible spots or center change
   useEffect(() => {
-    const controller = new AbortController()
-    const [lat, lon] = center
+    const map = mapInstanceRef.current;
+    const markersLayer = markersLayerRef.current;
+    if (!map || !markersLayer) return;
 
-    async function fetchNearbyOsmParlors() {
-      setLoadingParlors(true)
-      setErrorMsg('')
+    markersLayer.clearLayers();
+
+    if (typeof center?.lat === "number" && typeof center?.lng === "number") {
+      map.setView([center.lat, center.lng], map.getZoom() || 13, { animate: true });
+
+      L.circleMarker([center.lat, center.lng], {
+        radius: 7,
+        color: "#1d4ed8",
+        weight: 2,
+        fillColor: "#3b82f6",
+        fillOpacity: 0.85,
+      })
+        .bindPopup(`<strong>Search Center</strong><br/>${center.label || "Selected Location"}`)
+        .addTo(markersLayer);
+    }
+
+    visibleSpots.forEach((spot) => {
+      if (typeof spot.lat !== "number" || typeof spot.lng !== "number") return;
+
+      const isSelected = spot.id === selectedSpotId;
+      const marker = L.circleMarker([spot.lat, spot.lng], {
+        radius: isSelected ? 10 : 8,
+        color: isSelected ? "#9d174d" : "#be185d",
+        weight: isSelected ? 3 : 2,
+        fillColor: isSelected ? "#f472b6" : "#ec4899",
+        fillOpacity: 0.9,
+      });
+
+      const popupLines = [
+        `<strong>${escapeHtml(spot.name)}</strong>`,
+        spot.category ? `<div>${escapeHtml(spot.category)}</div>` : "",
+        spot.distanceLabel ? `<div>${escapeHtml(spot.distanceLabel)} away</div>` : "",
+        spot.address ? `<div>${escapeHtml(spot.address)}</div>` : "",
+      ]
+        .filter(Boolean)
+        .join("");
+
+      marker.bindPopup(popupLines);
+      marker.on("click", () => {
+        setSelectedSpotId(spot.id);
+      });
+
+      if (isSelected) {
+        marker.openPopup();
+      }
+
+      marker.addTo(markersLayer);
+    });
+  }, [center, visibleSpots, selectedSpotId]);
+
+  const runParlorSearch = useCallback(
+    async ({ targetCenter, targetRadius, targetQuery, forceRefresh = false }) => {
+      if (
+        typeof targetCenter?.lat !== "number" ||
+        typeof targetCenter?.lng !== "number"
+      ) {
+        return;
+      }
+
+      const cacheKey = buildCacheKey(
+        targetCenter.lat,
+        targetCenter.lng,
+        targetRadius,
+        targetQuery
+      );
+
+      const cached = cacheRef.current.get(cacheKey);
+      if (
+        !forceRefresh &&
+        cached &&
+        Date.now() - cached.timestamp < PARLOR_CACHE_TTL_MS
+      ) {
+        const safeCachedResults = Array.isArray(cached.results) ? cached.results : [];
+        setSpots(safeCachedResults);
+        setSourceUsed(cached.sourceUsed || "none");
+        setSelectedSpotId(safeCachedResults[0]?.id ?? null);
+        setErrorMessage("");
+        setStatusMessage("Showing cached results");
+        return;
+      }
+
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 250000);
+
+      setLoading(true);
+      setErrorMessage("");
+      setStatusMessage("Searching nearby parlors...");
 
       try {
-        const json = await queryOverpassFast(lat, lon, radiusMeters, controller.signal)
-        if (controller.signal.aborted) return
-
-        const seen = new Set()
-        const parsed = (json.elements || [])
-          .map((el) => {
-            const pLat = el.lat ?? el.center?.lat
-            const pLon = el.lon ?? el.center?.lon
-            if (typeof pLat !== 'number' || typeof pLon !== 'number') return null
-
-            const name =
-              el.tags?.name ||
-              el.tags?.['name:en'] ||
-              (el.tags?.shop === 'ice_cream'
-                ? 'Unnamed Ice Cream Shop'
-                : 'Unnamed Ice Cream Spot')
-            const key = `${name.trim().toLowerCase()}-${pLat.toFixed(4)}-${pLon.toFixed(4)}`
-            if (seen.has(key)) return null
-            seen.add(key)
-
-            const addressParts = [
-              el.tags?.['addr:housenumber'],
-              el.tags?.['addr:street'],
-              el.tags?.['addr:city'],
-            ].filter(Boolean)
-
-            const tagHint =
-              el.tags?.cuisine ||
-              (el.tags?.shop === 'ice_cream' ? 'Ice Cream Shop' : 'Ice Cream / Gelato')
-
-            return {
-              id: `osm-${el.type}-${el.id}`,
-              name,
-              lat: pLat,
-              lon: pLon,
-              distanceMeters: haversineMeters(lat, lon, pLat, pLon),
-              address: addressParts.join(' ') || tagHint,
-              website: el.tags?.website || el.tags?.['contact:website'] || null,
-            }
-          })
-          .filter(Boolean)
-          .sort((a, b) => a.distanceMeters - b.distanceMeters)
-
-        setOsmParlors(parsed)
-      } catch (err) {
-        if (err?.name === 'AbortError' || controller.signal.aborted) return
-        setErrorMsg('Parlor search timed out or mirrors are busy. Try a smaller radius or retry.')
-      } finally {
-        if (!controller.signal.aborted) setLoadingParlors(false)
-      }
-    }
-
-    fetchNearbyOsmParlors()
-    return () => controller.abort()
-  }, [center, radiusMeters])
-
-  // Merge OSM results with Supabase makers locally without triggering Overpass again
-  const parlors = useMemo(() => {
-    const matchedMakerIds = new Set()
-
-    const annotatedOsm = osmParlors.map((spot) => {
-      const matchedMaker = loggedMakers.find(
-        (m) => m.name.trim().toLowerCase() === spot.name.trim().toLowerCase()
-      )
-      if (matchedMaker) matchedMakerIds.add(matchedMaker.id)
-
-      return {
-        ...spot,
-        source: matchedMaker ? 'both' : 'osm',
-        loggedMaker: matchedMaker || null,
-      }
-    })
-
-    const placeFirstPart = placeLabel.split(',')[0].trim().toLowerCase()
-    const extraMakers = loggedMakers
-      .filter((m) => !matchedMakerIds.has(m.id))
-      .filter((m) => {
-        if (!m.city && !m.country) return true
-        if (!placeFirstPart || placeFirstPart === 'current location') return true
-        const makerLocation = [m.city, m.country].filter(Boolean).join(', ').toLowerCase()
-        return (
-          makerLocation.includes(placeFirstPart) ||
-          placeLabel.toLowerCase().includes((m.city || '').trim().toLowerCase())
-        )
-      })
-      .map((m) => ({
-        id: `maker-${m.id}`,
-        source: 'scoopd',
-        name: m.name,
-        lat: null,
-        lon: null,
-        distanceMeters: null,
-        address: [m.city, m.country].filter(Boolean).join(', ') || (m.type || "Scoop'd! Maker"),
-        website: null,
-        loggedMaker: m,
-      }))
-
-    return [...annotatedOsm, ...extraMakers].sort((a, b) => {
-      if (a.distanceMeters == null && b.distanceMeters == null) {
-        return a.name.localeCompare(b.name)
-      }
-      if (a.distanceMeters == null) return 1
-      if (b.distanceMeters == null) return -1
-      return a.distanceMeters - b.distanceMeters
-    })
-  }, [osmParlors, loggedMakers, placeLabel])
-
-  // Sync map view and markers whenever center or parlors update
-  useEffect(() => {
-    const map = mapInstanceRef.current
-    const layerGroup = markersLayerRef.current
-    if (!map || !layerGroup) return
-
-    map.setView(center, 14)
-    layerGroup.clearLayers()
-
-    L.circleMarker(center, {
-      radius: 7,
-      color: '#db2777',
-      fillColor: '#ec4899',
-      fillOpacity: 0.9,
-      weight: 2,
-    })
-      .bindPopup(`<b>Search Area</b><br/>${placeLabel}`)
-      .addTo(layerGroup)
-
-    for (const parlor of parlors) {
-      if (typeof parlor.lat !== 'number' || typeof parlor.lon !== 'number') continue
-
-      const marker = L.marker([parlor.lat, parlor.lon]).addTo(layerGroup)
-      const distText = formatDistance(parlor.distanceMeters)
-      const loggedBadge = parlor.loggedMaker
-        ? `<div style="margin-top:4px;color:#db2777;font-weight:700;">Logged in Scoop'd!</div>`
-        : ''
-
-      marker.bindPopup(
-        `<div style="min-width:150px;font-size:12px;">
-          <strong>${parlor.name}</strong><br/>
-          <span style="color:#6b7280;">${parlor.address}</span><br/>
-          <span style="color:#374151;font-weight:600;">${distText} away</span>
-          ${loggedBadge}
-        </div>`
-      )
-
-      marker.on('click', () => {
-        setSelectedId(parlor.id)
-      })
-    }
-  }, [center, parlors, placeLabel])
-
-  async function handleSearchLocation(e) {
-    e.preventDefault()
-    const q = searchInput.trim()
-    if (!q) return
-
-    geocodeAbortRef.current?.abort()
-    const controller = new AbortController()
-    geocodeAbortRef.current = controller
-
-    setLoadingPlace(true)
-    setErrorMsg('')
-
-    try {
-      const cacheKey = q.toLowerCase()
-      let results = geocodeCache.get(cacheKey)
-
-      if (!results) {
-        const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`
-        const res = await fetch(url, {
-          headers: { Accept: 'application/json' },
+        const payload = await searchNearbyParlors({
+          lat: targetCenter.lat,
+          lng: targetCenter.lng,
+          radiusMeters: targetRadius,
+          query: targetQuery,
           signal: controller.signal,
-        })
-        results = await res.json()
-        if (!controller.signal.aborted && Array.isArray(results)) {
-          geocodeCache.set(cacheKey, results)
+        });
+
+        const nextResults = Array.isArray(payload?.results) ? payload.results : [];
+        const nextSource = payload?.sourceUsed || "none";
+
+        cacheRef.current.set(cacheKey, {
+          timestamp: Date.now(),
+          results: nextResults,
+          sourceUsed: nextSource,
+        });
+
+        setSpots(nextResults);
+        setSourceUsed(nextSource);
+        setSelectedSpotId((prev) =>
+          nextResults.some((item) => item.id === prev)
+            ? prev
+            : nextResults[0]?.id ?? null
+        );
+        setStatusMessage(
+          nextResults.length > 0
+            ? `Found ${nextResults.length} spot${nextResults.length === 1 ? "" : "s"}`
+            : "No matching ice cream parlors found in this radius."
+        );
+      } catch (err) {
+        if (err?.name === "AbortError") {
+          setErrorMessage("Parlor search timed out. Try increasing the radius or searching again.");
+        } else {
+          setErrorMessage(err?.message || "Could not load nearby parlors.");
         }
+        setSpots([]);
+        setSourceUsed("none");
+        setStatusMessage("");
+      } finally {
+        window.clearTimeout(timeoutId);
+        setLoading(false);
       }
+    },
+    []
+  );
 
-      if (controller.signal.aborted) return
+  // Trigger initial search and re-run on center, radius, or keyword changes
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      runParlorSearch({
+        targetCenter: center,
+        targetRadius: radiusMeters,
+        targetQuery: searchQuery,
+      });
+    }, 200);
 
-      if (!Array.isArray(results) || results.length === 0) {
-        setErrorMsg(`No location found for "${q}". Try a city, ZIP code, or neighborhood.`)
-        return
-      }
+    return () => window.clearTimeout(timer);
+  }, [center, radiusMeters, searchQuery, runParlorSearch]);
 
-      const top = results[0]
-      const nextLat = parseFloat(top.lat)
-      const nextLon = parseFloat(top.lon)
-      const shortName = top.display_name.split(',').slice(0, 2).join(', ')
-
-      setCenter([nextLat, nextLon])
-      setPlaceLabel(shortName)
-      setSelectedId(null)
-    } catch (err) {
-      if (err?.name === 'AbortError' || controller.signal.aborted) return
-      setErrorMsg('Location search failed. Please check your connection and try again.')
-    } finally {
-      if (!controller.signal.aborted) setLoadingPlace(false)
-    }
-  }
-
-  function handleUseMyLocation() {
+  const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
-      setErrorMsg('Geolocation is not supported by this browser.')
-      return
+      setErrorMessage("Geolocation is not supported by this browser.");
+      return;
     }
 
-    setLoadingPlace(true)
-    setErrorMsg('')
+    setStatusMessage("Getting your current location...");
+    setErrorMessage("");
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setCenter([pos.coords.latitude, pos.coords.longitude])
-        setPlaceLabel('Current Location')
-        setSelectedId(null)
-        setLoadingPlace(false)
+        setCenter({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          label: "Current Location",
+        });
+        setLocationSuggestions([]);
       },
-      () => {
-        setLoadingPlace(false)
-        setErrorMsg('Location permission denied. Search a city or address instead.')
+      (err) => {
+        setErrorMessage(
+          err?.message || "Location permission was denied. Enter a city or address instead."
+        );
+        setStatusMessage("");
       },
-      { enableHighAccuracy: true, timeout: 8000 }
-    )
-  }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
 
-  function focusParlor(parlor) {
-    setSelectedId(parlor.id)
-    if (
-      mapInstanceRef.current &&
-      typeof parlor.lat === 'number' &&
-      typeof parlor.lon === 'number'
-    ) {
-      mapInstanceRef.current.setView([parlor.lat, parlor.lon], 16)
+  const handleLocationLookup = async (e) => {
+    e.preventDefault();
+    const trimmed = locationInput.trim();
+    if (!trimmed) return;
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 8000);
+
+    setGeocoding(true);
+    setErrorMessage("");
+
+    try {
+      const matches = await geocodeLocationQuery(trimmed, controller.signal);
+      const safeMatches = Array.isArray(matches) ? matches : [];
+      setLocationSuggestions(safeMatches);
+
+      if (safeMatches.length > 0) {
+        const first = safeMatches[0];
+        setCenter({
+          lat: first.lat,
+          lng: first.lng,
+          label: first.label,
+        });
+      } else {
+        setErrorMessage(`No location match found for "${trimmed}".`);
+      }
+    } catch (err) {
+      if (err?.name === "AbortError") {
+        setErrorMessage("Location lookup timed out.");
+      } else {
+        setErrorMessage(err?.message || "Failed to look up location.");
+      }
+    } finally {
+      window.clearTimeout(timeoutId);
+      setGeocoding(false);
     }
-  }
+  };
+
+  const badge = sourceBadgeMeta(sourceUsed);
 
   return (
-    <div className="space-y-4">
-      {/* Location Search & Controls */}
-      <section className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs space-y-3">
-        <form onSubmit={handleSearchLocation} className="flex gap-2">
-          <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search city, neighborhood, or address..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              className="w-full pl-8 pr-7 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-pink-400"
-            />
-            {searchInput && (
-              <button
-                type="button"
-                onClick={() => setSearchInput('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
+    <section className="relative z-0 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+        <div>
+          <h2 className="text-lg font-semibold text-stone-900">Nearby Parlors</h2>
+          <p className="text-sm text-stone-600">
+            Center: <span className="font-medium text-stone-800">{center.label}</span>
+          </p>
+        </div>
 
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${badge.className}`}
+          >
+            {badge.text}
+          </span>
+          <button
+            type="button"
+            onClick={handleUseCurrentLocation}
+            className="rounded-lg bg-pink-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-pink-700"
+          >
+            Use My Location
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              runParlorSearch({
+                targetCenter: center,
+                targetRadius: radiusMeters,
+                targetQuery: searchQuery,
+                forceRefresh: true,
+              })
+            }
+            className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-50"
+          >
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {/* Controls: Location lookup, parlor keyword filter, and radius */}
+      <div className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs md:grid-cols-3">
+        <form onSubmit={handleLocationLookup} className="flex gap-2">
+          <input
+            type="text"
+            value={locationInput}
+            onChange={(e) => setLocationInput(e.target.value)}
+            placeholder="City, neighborhood, or address..."
+            aria-label="Location lookup"
+            className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm text-stone-900 focus:border-pink-500 focus:outline-none"
+          />
           <button
             type="submit"
-            disabled={loadingPlace}
-            className="px-3.5 py-2 rounded-xl bg-pink-500 hover:bg-pink-600 text-white text-xs font-bold transition disabled:opacity-50 shrink-0"
+            disabled={geocoding}
+            className="shrink-0 rounded-lg bg-stone-900 px-3 py-2 text-sm font-medium text-white hover:bg-stone-800 disabled:opacity-50"
           >
-            {loadingPlace ? 'Finding...' : 'Go'}
+            {geocoding ? "..." : "Go"}
           </button>
         </form>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <button
-            type="button"
-            onClick={handleUseMyLocation}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-pink-50 text-pink-700 border border-pink-200 font-bold text-[11px] hover:bg-pink-100 transition"
-          >
-            <LocateFixed className="w-3.5 h-3.5" />
-            <span>Use My Location</span>
-          </button>
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Filter by name, gelato, froyo..."
+          aria-label="Filter parlors"
+          className="rounded-lg border border-stone-300 px-3 py-2 text-sm text-stone-900 focus:border-pink-500 focus:outline-none"
+        />
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] text-gray-500 font-semibold">Radius:</span>
-            {[
-              { label: '1 mi', meters: 1600 },
-              { label: '2 mi', meters: 3200 },
-              { label: '5 mi', meters: 8000 },
-            ].map((opt) => (
+        <div className="flex items-center gap-1.5">
+          {RADIUS_OPTIONS.map((opt) => {
+            const active = radiusMeters === opt.meters;
+            return (
               <button
                 key={opt.meters}
                 type="button"
                 onClick={() => setRadiusMeters(opt.meters)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                  radiusMeters === opt.meters
-                    ? 'bg-pink-500 text-white border-pink-500'
-                    : 'bg-white text-gray-600 border-gray-200 hover:bg-pink-50'
+                className={`flex-1 rounded-lg px-2.5 py-2 text-xs font-medium transition ${
+                  active
+                    ? "bg-pink-600 text-white"
+                    : "border border-stone-300 bg-white text-stone-700 hover:bg-stone-50"
                 }`}
               >
                 {opt.label}
               </button>
+            );
+          })}
+        </div>
+
+        {locationSuggestions.length > 0 && (
+          <div className="md:col-span-3 flex flex-wrap gap-2 border-t border-stone-100 pt-2">
+            {locationSuggestions.slice(0, 5).map((sug) => (
+              <button
+                key={sug.id}
+                type="button"
+                onClick={() => {
+                  setCenter({
+                    lat: sug.lat,
+                    lng: sug.lng,
+                    label: sug.label,
+                  });
+                  setLocationSuggestions([]);
+                }}
+                className="rounded-md bg-stone-100 px-2.5 py-1 text-xs text-stone-700 hover:bg-stone-200"
+              >
+                {sug.label}
+              </button>
             ))}
           </div>
-        </div>
-
-        <div className="flex items-center justify-between text-[11px] text-gray-500 pt-0.5 border-t border-pink-50">
-          <span className="inline-flex items-center gap-1 font-semibold text-gray-700 truncate">
-            <MapPin className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-            <span className="truncate">{placeLabel}</span>
-          </span>
-          <span className="shrink-0 font-semibold text-pink-600">
-            {loadingParlors ? 'Searching...' : `${parlors.length} spots found`}
-          </span>
-        </div>
-
-        {errorMsg && (
-          <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-            {errorMsg}
-          </div>
         )}
-      </section>
+      </div>
 
-      {/* Interactive Leaflet Map */}
-      <section className="bg-white rounded-2xl border border-pink-100 overflow-hidden shadow-xs">
-        <div ref={mapContainerRef} className="w-full h-72 sm:h-80 z-0" />
-      </section>
+      {errorMessage && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {errorMessage}
+        </div>
+      )}
 
-      {/* Parlor Results List */}
-      <section className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs space-y-2.5">
-        <h3 className="text-xs font-extrabold uppercase tracking-wide text-gray-500 flex items-center gap-1.5">
-          <Store className="w-3.5 h-3.5 text-pink-500" />
-          <span>Nearby Ice Cream &amp; Gelato</span>
-        </h3>
+      {!errorMessage && statusMessage && (
+        <div className="text-xs text-stone-500">
+          {loading ? "Searching..." : statusMessage}
+        </div>
+      )}
 
-        {loadingParlors && parlors.length === 0 ? (
-          <p className="text-xs text-gray-400 py-4 text-center">
-            Scanning OpenStreetMap parlors nearby...
-          </p>
-        ) : parlors.length === 0 ? (
-          <p className="text-xs text-gray-400 py-4 text-center">
-            No tagged ice cream parlors found in this radius. Try expanding to 5 mi or searching another area.
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {parlors.map((parlor) => {
-              const isSelected = selectedId === parlor.id
-              const hasCoords = typeof parlor.lat === 'number' && typeof parlor.lon === 'number'
-              const mapsUrl = hasCoords
-                ? `https://www.openstreetmap.org/?mlat=${parlor.lat}&mlon=${parlor.lon}#map=17/${parlor.lat}/${parlor.lon}`
-                : null
+      {/* Map + Results Split View */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        <div className="relative z-0 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs lg:col-span-7">
+          <div ref={mapContainerRef} className="h-[380px] w-full" />
+        </div>
 
+        <div className="max-h-[380px] space-y-2.5 overflow-y-auto rounded-2xl border border-stone-200 bg-white p-3 shadow-xs lg:col-span-5">
+          {visibleSpots.length === 0 ? (
+            <div className="flex h-full min-h-[240px] items-center justify-center p-6 text-center text-sm text-stone-500">
+              {loading
+                ? "Loading nearby ice cream spots..."
+                : "No spots to display right now. Try expanding the radius or searching another area."}
+            </div>
+          ) : (
+            visibleSpots.map((spot) => {
+              const isSelected = spot.id === selectedSpotId;
               return (
                 <div
-                  key={parlor.id}
-                  onClick={() => focusParlor(parlor)}
-                  className={`rounded-xl border p-3 transition flex items-start justify-between gap-3 ${
-                    hasCoords ? 'cursor-pointer' : ''
-                  } ${
+                  key={spot.id}
+                  onClick={() => setSelectedSpotId(spot.id)}
+                  className={`cursor-pointer rounded-xl border p-3 transition ${
                     isSelected
-                      ? 'bg-pink-50/70 border-pink-300'
-                      : 'bg-pink-50/20 border-pink-100/80 hover:bg-pink-50/40'
+                      ? "border-pink-400 bg-pink-50/60"
+                      : "border-stone-200 bg-white hover:border-stone-300 hover:bg-stone-50"
                   }`}
                 >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-xs font-extrabold text-gray-900 truncate">
-                        {parlor.name}
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="font-semibold text-stone-900">{spot.name}</h3>
+                      <p className="text-xs text-stone-500">
+                        {spot.category || "Ice Cream Parlor"}
+                        {spot.distanceLabel ? ` • ${spot.distanceLabel}` : ""}
                       </p>
-                      {parlor.source === 'both' && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-pink-100 text-pink-700 text-[10px] font-bold">
-                          Logged in Scoop&apos;d!
-                        </span>
-                      )}
-                      {parlor.source === 'scoopd' && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
-                          Scoop&apos;d! Member Spot
-                        </span>
-                      )}
                     </div>
-                    <p className="text-[11px] text-gray-500 truncate">{parlor.address}</p>
-                    <p className="text-[11px] font-semibold text-pink-600">
-                      {parlor.distanceMeters != null
-                        ? `${formatDistance(parlor.distanceMeters)} away`
-                        : "Saved in Scoop'd!"}
-                    </p>
+                    <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">
+                      {spot.sourceLabel || "Place"}
+                    </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                    {mapsUrl && (
-                      <a
-                        href={mapsUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="Open in OpenStreetMap"
-                        className="p-2 rounded-lg bg-white border border-gray-200 text-gray-600 hover:text-pink-600 hover:border-pink-200 transition"
-                      >
-                        <Navigation className="w-3.5 h-3.5" />
-                      </a>
-                    )}
-                    {onSelectParlor && (
+                  {spot.address && (
+                    <p className="mt-1.5 text-xs text-stone-600">{spot.address}</p>
+                  )}
+
+                  {spot.openingHours && (
+                    <p className="mt-1 text-xs text-stone-500">
+                      Hours:{" "}
+                      {typeof spot.openingHours === "string"
+                        ? spot.openingHours
+                        : "Available"}
+                    </p>
+                  )}
+
+                  {typeof onSelectParlor === "function" && (
+                    <div className="mt-2.5 flex justify-end">
                       <button
                         type="button"
-                        onClick={() => onSelectParlor(parlor)}
-                        className="px-2.5 py-1.5 rounded-lg bg-pink-500 hover:bg-pink-600 text-white text-[11px] font-bold transition"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectParlor(spot);
+                        }}
+                        className="rounded-lg bg-pink-600 px-3 py-1 text-xs font-medium text-white hover:bg-pink-700"
                       >
-                        Log Scoop
+                        Log Scoop Here
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
-              )
-            })}
-          </div>
-        )}
-      </section>
-    </div>
-  )
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {selectedSpot && (
+        <div className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs text-stone-600">
+          Selected: <span className="font-semibold text-stone-800">{selectedSpot.name}</span>
+          {selectedSpot.address ? ` — ${selectedSpot.address}` : ""}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
