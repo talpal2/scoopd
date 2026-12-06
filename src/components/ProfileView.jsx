@@ -3,6 +3,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
+import BadgesSection from './BadgesSection'
 import EditCheckInModal from './EditCheckInModal'
 import {
   ArrowLeft,
@@ -475,6 +476,8 @@ export default function ProfileView({
   const [loadingProfile, setLoadingProfile] = useState(!profile)
   const [followBusy, setFollowBusy] = useState(false)
   const [theirFollowingCount, setTheirFollowingCount] = useState(0)
+  const [reactionsGivenCount, setReactionsGivenCount] = useState(0)
+  const [commentsGivenCount, setCommentsGivenCount] = useState(0)
 
   const [profileTab, setProfileTab] = useState('overview')
   const [selectedStackBucket, setSelectedStackBucket] = useState(null)
@@ -521,44 +524,71 @@ export default function ProfileView({
       setDisplayName(profile.display_name || '')
       setAvatarUrl(profile.avatar_url || '')
       setLoadingProfile(false)
-      return
-    }
+    } else if (userId) {
+      let active = true
+      setLoadingProfile(true)
 
+      supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', userId)
+        .single()
+        .then(({ data }) => {
+          if (!active) return
+          if (data) {
+            setViewedProfile(data)
+            setDisplayName(data.display_name || '')
+            setAvatarUrl(data.avatar_url || '')
+          }
+          setLoadingProfile(false)
+        })
+
+      if (!isOwnProfile) {
+        supabase
+          .from('follows')
+          .select('following_id', { count: 'exact', head: true })
+          .eq('follower_id', userId)
+          .then(({ count }) => {
+            if (active && typeof count === 'number') {
+              setTheirFollowingCount(count)
+            }
+          })
+      }
+
+      return () => {
+        active = false
+      }
+    }
+  }, [userId, profile, isOwnProfile])
+
+  useEffect(() => {
     if (!userId) return
     let active = true
-    setLoadingProfile(true)
 
     supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .single()
-      .then(({ data }) => {
-        if (!active) return
-        if (data) {
-          setViewedProfile(data)
-          setDisplayName(data.display_name || '')
-          setAvatarUrl(data.avatar_url || '')
+      .from('reactions')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .then(({ count }) => {
+        if (active && typeof count === 'number') {
+          setReactionsGivenCount(count)
         }
-        setLoadingProfile(false)
       })
 
-    if (!isOwnProfile) {
-      supabase
-        .from('follows')
-        .select('following_id', { count: 'exact', head: true })
-        .eq('follower_id', userId)
-        .then(({ count }) => {
-          if (active && typeof count === 'number') {
-            setTheirFollowingCount(count)
-          }
-        })
-    }
+    supabase
+      .from('comments')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .then(({ count }) => {
+        if (active && typeof count === 'number') {
+          setCommentsGivenCount(count)
+        }
+      })
 
     return () => {
       active = false
     }
-  }, [userId, profile, isOwnProfile])
+  }, [userId, checkIns])
 
   const loadAllUserCheckIns = useCallback(async () => {
     if (!userId) return
@@ -831,6 +861,7 @@ export default function ProfileView({
     ? `My Past Scoops (${userCheckIns.length})`
     : `Past Scoops (${userCheckIns.length})`
   const isFollowingViewedUser = !isOwnProfile && followingIds.includes(userId)
+  const effectiveFollowingCount = isOwnProfile ? followingIds.length : theirFollowingCount
 
   if (loadingProfile && !viewedProfile) {
     return (
@@ -1268,6 +1299,14 @@ export default function ProfileView({
               </div>
             )}
           </section>
+
+          {/* Award Badges */}
+          <BadgesSection
+            checkIns={userCheckIns}
+            followingCount={effectiveFollowingCount}
+            reactionsGivenCount={reactionsGivenCount}
+            commentsGivenCount={commentsGivenCount}
+          />
         </>
       ) : (
         /* Past Scoops Tab with Filtering */
