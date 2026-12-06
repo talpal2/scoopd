@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { X, Search, UserPlus, UserCheck } from 'lucide-react'
 
-export default function FriendsModal({ userId, followingIds, onFollowChange, onClose }) {
+export default function FriendsModal({
+  userId,
+  followingIds,
+  onFollowChange,
+  onSelectUser,
+  onClose,
+}) {
   const [profiles, setProfiles] = useState([])
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
@@ -89,12 +95,16 @@ export default function FriendsModal({ userId, followingIds, onFollowChange, onC
                   key={person.id}
                   className="flex items-center justify-between p-3 rounded-2xl border border-gray-100 bg-amber-50/30"
                 >
-                  <div>
-                    <p className="text-sm font-bold text-gray-900">
+                  <button
+                    type="button"
+                    onClick={() => onSelectUser && onSelectUser(person.id)}
+                    className="text-left group focus:outline-none"
+                  >
+                    <p className="text-sm font-bold text-gray-900 group-hover:text-pink-600 group-hover:underline">
                       {person.display_name || person.username}
                     </p>
                     <p className="text-xs text-gray-500">@{person.username}</p>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     disabled={busyId === person.id}

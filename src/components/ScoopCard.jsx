@@ -1,12 +1,21 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { MessageCircle, Send, Pencil } from 'lucide-react'
+import { MessageCircle, Send, Pencil, Trash2 } from 'lucide-react'
 
-export default function ScoopCard({ item, flavorStats, currentUserId, onUpdated, onEdit }) {
+export default function ScoopCard({
+  item,
+  flavorStats,
+  currentUserId,
+  onUpdated,
+  onEdit,
+  onSelectUser,
+}) {
   const [showComments, setShowComments] = useState(false)
   const [commentText, setCommentText] = useState('')
   const [postingComment, setPostingComment] = useState(false)
   const [reacting, setReacting] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const reactions = Array.isArray(item.reactions) ? item.reactions : []
   const comments = Array.isArray(item.comments) ? item.comments : []
@@ -37,6 +46,25 @@ export default function ScoopCard({ item, flavorStats, currentUserId, onUpdated,
     }
   }
 
+  async function handleDeleteLog() {
+    if (!isOwner || deleting) return
+    setDeleting(true)
+    try {
+      const { error } = await supabase
+        .from('check_ins')
+        .delete()
+        .eq('id', item.id)
+        .eq('user_id', currentUserId)
+
+      if (!error) {
+        setConfirmingDelete(false)
+        onUpdated()
+      }
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   async function handleAddComment(e) {
     e.preventDefault()
     const body = commentText.trim()
@@ -63,9 +91,20 @@ export default function ScoopCard({ item, flavorStats, currentUserId, onUpdated,
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-xs text-gray-500">
-            <strong className="text-gray-800">@{item.profiles?.username}</strong> logged{' '}
-            <strong className="text-gray-900">{item.flavors?.name}</strong>
+            <button
+              type="button"
+              onClick={() => onSelectUser && onSelectUser(item.user_id)}
+              className="font-bold text-gray-800 hover:text-pink-600 hover:underline focus:outline-none"
+            >
+              @{item.profiles?.username || 'scooper'}
+            </button>{' '}
+            logged <strong className="text-gray-900">{item.flavors?.name}</strong>
           </p>
+          {item.flavors?.name?.includes(' + ') && (
+            <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700">
+              Combo Scoop
+            </span>
+          )}
           <p className="text-xs text-pink-600 font-medium">
             {item.flavors?.makers?.name}
             {item.flavors?.makers?.city ? ` • ${item.flavors.makers.city}` : ''}
@@ -79,15 +118,45 @@ export default function ScoopCard({ item, flavorStats, currentUserId, onUpdated,
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {isOwner && (
-            <button
-              type="button"
-              onClick={() => onEdit(item)}
-              title="Edit review"
-              className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 flex items-center gap-1"
-            >
-              <Pencil className="w-3 h-3" /> Edit
-            </button>
+          {isOwner && !confirmingDelete && (
+            <>
+              <button
+                type="button"
+                onClick={() => onEdit(item)}
+                title="Edit review"
+                className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 flex items-center gap-1"
+              >
+                <Pencil className="w-3 h-3" /> Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                title="Delete log"
+                className="px-2 py-1 rounded-lg border border-red-100 text-[11px] font-semibold text-red-600 hover:bg-red-50 flex items-center gap-1"
+              >
+                <Trash2 className="w-3 h-3" /> Delete
+              </button>
+            </>
+          )}
+          {isOwner && confirmingDelete && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleDeleteLog}
+                disabled={deleting}
+                className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold disabled:opacity-50"
+              >
+                {deleting ? 'Deleting...' : 'Confirm'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(false)}
+                disabled={deleting}
+                className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+            </div>
           )}
           <span className="px-2.5 py-1 rounded-xl bg-pink-50 text-pink-600 font-extrabold text-xs">
             {Number(item.rating).toFixed(1)} / 5.0 🍦
@@ -151,7 +220,14 @@ export default function ScoopCard({ item, flavorStats, currentUserId, onUpdated,
             <ul className="space-y-1.5">
               {comments.map((c) => (
                 <li key={c.id} className="text-xs bg-gray-50 rounded-xl px-3 py-2">
-                  <span className="font-bold text-gray-800">@{c.profiles?.username || 'scooper'}: </span>
+                  <button
+                    type="button"
+                    onClick={() => onSelectUser && onSelectUser(c.user_id)}
+                    className="font-bold text-gray-800 hover:text-pink-600 hover:underline focus:outline-none"
+                  >
+                    @{c.profiles?.username || 'scooper'}
+                  </button>
+                  <span className="font-bold text-gray-800">: </span>
                   <span className="text-gray-700">{c.body}</span>
                 </li>
               ))}

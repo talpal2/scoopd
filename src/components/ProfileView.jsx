@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
 import EditCheckInModal from './EditCheckInModal'
 import {
+  ArrowLeft,
   Camera,
   Check,
   ChevronDown,
@@ -17,6 +18,8 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  UserCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react'
@@ -63,7 +66,7 @@ function getScoopCoords(item) {
   return { lat, lng }
 }
 
-function ScoopsWorldMapModal({ scoops, countriesList, onClose }) {
+function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
   const mapContainerRef = useRef(null)
   const mapInstanceRef = useRef(null)
   const markersLayerRef = useRef(null)
@@ -230,7 +233,7 @@ function ScoopsWorldMapModal({ scoops, countriesList, onClose }) {
           <div>
             <h3 className="text-base font-extrabold text-gray-900 flex items-center gap-1.5">
               <Globe className="w-4 h-4 text-pink-500" />
-              <span>Your World Scoop Map</span>
+              <span>{title}</span>
             </h3>
             <p className="text-[11px] text-gray-500">
               {pinnedScoops.length} pinned {pinnedScoops.length === 1 ? 'scoop' : 'scoops'} across{' '}
@@ -311,7 +314,7 @@ function ScoopsWorldMapModal({ scoops, countriesList, onClose }) {
 
         {pinnedScoops.length === 0 && (
           <p className="text-xs text-center text-gray-500">
-            No coordinates saved for these scoops yet. Log scoops with a parlor or city to pin them here!
+            No coordinates saved for these scoops yet.
           </p>
         )}
       </div>
@@ -456,13 +459,23 @@ function SearchableFilterSelect({ label, allLabel, options, value, onChange }) {
 
 export default function ProfileView({
   userId,
+  currentUserId,
   profile,
   checkIns,
-  followingIds,
+  followingIds = [],
+  onFollowChange,
+  onBack,
   onProfileUpdated,
   onOpenFriends,
   onRefreshFeed,
 }) {
+  const isOwnProfile = !currentUserId || userId === currentUserId
+
+  const [viewedProfile, setViewedProfile] = useState(profile || null)
+  const [loadingProfile, setLoadingProfile] = useState(!profile)
+  const [followBusy, setFollowBusy] = useState(false)
+  const [theirFollowingCount, setTheirFollowingCount] = useState(0)
+
   const [profileTab, setProfileTab] = useState('overview')
   const [selectedStackBucket, setSelectedStackBucket] = useState(null)
   const [showWorldMapModal, setShowWorldMapModal] = useState(false)
@@ -477,7 +490,7 @@ export default function ProfileView({
   const [onlyWithPhotos, setOnlyWithPhotos] = useState(false)
   const [showFilters, setShowFilters] = useState(true)
 
-  const [myCheckIns, setMyCheckIns] = useState([])
+  const [userCheckIns, setUserCheckIns] = useState([])
   const [loadingScoops, setLoadingScoops] = useState(false)
   const [editingScoop, setEditingScoop] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
@@ -490,13 +503,64 @@ export default function ProfileView({
   const [errorMsg, setErrorMsg] = useState('')
 
   useEffect(() => {
-    if (profile) {
+    setSelectedStackBucket(null)
+    setProfileTab('overview')
+    setSearchQuery('')
+    setMinRating('all')
+    setMakerFilter('all')
+    setVesselFilter('all')
+    setStyleFilter('all')
+    setNoteFilter('all')
+    setComboOnly(false)
+    setOnlyWithPhotos(false)
+  }, [userId])
+
+  useEffect(() => {
+    if (profile && isOwnProfile) {
+      setViewedProfile(profile)
       setDisplayName(profile.display_name || '')
       setAvatarUrl(profile.avatar_url || '')
+      setLoadingProfile(false)
+      return
     }
-  }, [profile])
 
-  async function loadAllMyCheckIns() {
+    if (!userId) return
+    let active = true
+    setLoadingProfile(true)
+
+    supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .single()
+      .then(({ data }) => {
+        if (!active) return
+        if (data) {
+          setViewedProfile(data)
+          setDisplayName(data.display_name || '')
+          setAvatarUrl(data.avatar_url || '')
+        }
+        setLoadingProfile(false)
+      })
+
+    if (!isOwnProfile) {
+      supabase
+        .from('follows')
+        .select('following_id', { count: 'exact', head: true })
+        .eq('follower_id', userId)
+        .then(({ count }) => {
+          if (active && typeof count === 'number') {
+            setTheirFollowingCount(count)
+          }
+        })
+    }
+
+    return () => {
+      active = false
+    }
+  }, [userId, profile, isOwnProfile])
+
+  const loadAllUserCheckIns = useCallback(async () => {
     if (!userId) return
     setLoadingScoops(true)
     const { data, error } = await supabase
@@ -513,16 +577,41 @@ export default function ProfileView({
       .order('created_at', { ascending: false })
 
     if (!error && data) {
-      setMyCheckIns(data)
+      setUserCheckIns(data)
     }
     setLoadingScoops(false)
-  }
+  }, [userId])
 
   useEffect(() => {
-    loadAllMyCheckIns()
-  }, [userId, checkIns])
+    loadAllUserCheckIns()
+  }, [loadAllUserCheckIns, checkIns])
+
+  async function handleToggleFollow() {
+    if (isOwnProfile || !currentUserId || !userId || followBusy) return
+    setFollowBusy(true)
+    const isFollowing = followingIds.includes(userId)
+
+    try {
+      if (isFollowing) {
+        const { error } = await supabase
+          .from('follows')
+          .delete()
+          .eq('follower_id', currentUserId)
+          .eq('following_id', userId)
+        if (!error && onFollowChange) onFollowChange()
+      } else {
+        const { error } = await supabase
+          .from('follows')
+          .insert({ follower_id: currentUserId, following_id: userId })
+        if (!error && onFollowChange) onFollowChange()
+      }
+    } finally {
+      setFollowBusy(false)
+    }
+  }
 
   async function handleDeleteScoop(scoopId, flavorName) {
+    if (!isOwnProfile) return
     const confirmed = window.confirm(
       `Delete your scoop of "${flavorName || 'this flavor'}"? This cannot be undone.`
     )
@@ -533,7 +622,7 @@ export default function ProfileView({
       .from('check_ins')
       .delete()
       .eq('id', scoopId)
-      .eq('user_id', userId)
+      .eq('user_id', currentUserId)
 
     setDeletingId(null)
 
@@ -542,27 +631,27 @@ export default function ProfileView({
       return
     }
 
-    setMyCheckIns((prev) => prev.filter((item) => item.id !== scoopId))
+    setUserCheckIns((prev) => prev.filter((item) => item.id !== scoopId))
     if (onRefreshFeed) {
       onRefreshFeed()
     }
   }
 
   const availableMakers = Array.from(
-    new Set(myCheckIns.map((c) => c.flavors?.makers?.name).filter(Boolean))
+    new Set(userCheckIns.map((c) => c.flavors?.makers?.name).filter(Boolean))
   ).sort((a, b) => a.localeCompare(b))
 
   const availableVessels = Array.from(
-    new Set(myCheckIns.map((c) => c.vessel).filter(Boolean))
+    new Set(userCheckIns.map((c) => c.vessel).filter(Boolean))
   ).sort()
 
   const availableStyles = Array.from(
-    new Set(myCheckIns.map((c) => c.flavors?.base_style).filter(Boolean))
+    new Set(userCheckIns.map((c) => c.flavors?.base_style).filter(Boolean))
   ).sort()
 
   const availableNotes = Array.from(
     new Set(
-      myCheckIns.flatMap((c) =>
+      userCheckIns.flatMap((c) =>
         Array.isArray(c.tasting_notes) ? c.tasting_notes : []
       )
     )
@@ -590,7 +679,7 @@ export default function ProfileView({
     setOnlyWithPhotos(false)
   }
 
-  const filteredMyCheckIns = myCheckIns.filter((item) => {
+  const filteredCheckIns = userCheckIns.filter((item) => {
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase()
       const haystack = [
@@ -641,7 +730,7 @@ export default function ProfileView({
     return true
   })
 
-  const sortedMyCheckIns = [...filteredMyCheckIns].sort((a, b) => {
+  const sortedCheckIns = [...filteredCheckIns].sort((a, b) => {
     if (sortBy === 'highest') {
       return Number(b.rating) - Number(a.rating)
     }
@@ -652,34 +741,34 @@ export default function ProfileView({
   })
 
   const stackBucketScoops = selectedStackBucket
-    ? myCheckIns
+    ? userCheckIns
         .filter((item) => Number(item.rating).toFixed(1) === selectedStackBucket)
         .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
     : []
 
   const avgRating =
-    myCheckIns.length > 0
+    userCheckIns.length > 0
       ? (
-          myCheckIns.reduce((sum, item) => sum + Number(item.rating), 0) / myCheckIns.length
+          userCheckIns.reduce((sum, item) => sum + Number(item.rating), 0) / userCheckIns.length
         ).toFixed(2)
       : '—'
 
-  const topVessel = getTopValue(myCheckIns, (c) => c.vessel)
+  const topVessel = getTopValue(userCheckIns, (c) => c.vessel)
   const favoriteConeType = getTopValue(
-    myCheckIns.filter((c) => (c.vessel || '').toLowerCase().includes('cone')),
+    userCheckIns.filter((c) => (c.vessel || '').toLowerCase().includes('cone')),
     (c) => c.vessel
   )
-  const topStyle = getTopValue(myCheckIns, (c) => c.flavors?.base_style)
+  const topStyle = getTopValue(userCheckIns, (c) => c.flavors?.base_style)
 
   const countries = new Set(
-    myCheckIns
+    userCheckIns
       .map((c) => (c.flavors?.makers?.country || '').trim())
       .filter(Boolean)
   )
   const countriesList = Array.from(countries).sort((a, b) => a.localeCompare(b))
 
   const ratingCounts = Object.fromEntries(RATING_BUCKETS.map((b) => [b, 0]))
-  for (const item of myCheckIns) {
+  for (const item of userCheckIns) {
     const key = Number(item.rating).toFixed(1)
     if (Object.prototype.hasOwnProperty.call(ratingCounts, key)) {
       ratingCounts[key] += 1
@@ -690,6 +779,7 @@ export default function ProfileView({
 
   async function handleSaveProfile(e) {
     e.preventDefault()
+    if (!isOwnProfile) return
     setErrorMsg('')
     setSavedBanner(false)
     setSaving(true)
@@ -699,7 +789,7 @@ export default function ProfileView({
 
       if (avatarFile) {
         const compressed = await compressScoopImage(avatarFile, 512, 0.8)
-        const filePath = `avatars/${userId}-${Date.now()}.jpg`
+        const filePath = `avatars/${currentUserId}-${Date.now()}.jpg`
         const { error: uploadError } = await supabase.storage
           .from('scoop-photos')
           .upload(filePath, compressed)
@@ -717,14 +807,14 @@ export default function ProfileView({
           display_name: displayName.trim() || null,
           avatar_url: nextAvatarUrl,
         })
-        .eq('id', userId)
+        .eq('id', currentUserId)
 
       if (updateError) throw updateError
 
       setAvatarUrl(nextAvatarUrl || '')
       setAvatarFile(null)
       setSavedBanner(true)
-      onProfileUpdated()
+      if (onProfileUpdated) onProfileUpdated()
     } catch (err) {
       setErrorMsg(err.message)
     } finally {
@@ -732,8 +822,39 @@ export default function ProfileView({
     }
   }
 
+  const activeName =
+    displayName || viewedProfile?.display_name || (viewedProfile?.username ? `@${viewedProfile.username}` : 'Scooper')
+  const firstPossessive = isOwnProfile
+    ? 'Your'
+    : `${viewedProfile?.display_name || viewedProfile?.username || 'Their'}'s`
+  const historyTabLabel = isOwnProfile
+    ? `My Past Scoops (${userCheckIns.length})`
+    : `Past Scoops (${userCheckIns.length})`
+  const isFollowingViewedUser = !isOwnProfile && followingIds.includes(userId)
+
+  if (loadingProfile && !viewedProfile) {
+    return (
+      <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center text-xs text-gray-400">
+        Loading scooper profile...
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-4">
+      {!isOwnProfile && onBack && (
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-pink-100 text-xs font-bold text-gray-700 hover:bg-pink-50 hover:text-pink-700 transition shadow-2xs"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Feed</span>
+          </button>
+        </div>
+      )}
+
       {/* Profile Sub-Navigation Tabs */}
       <div className="grid grid-cols-2 gap-1.5 bg-pink-100/70 p-1 rounded-2xl border border-pink-100">
         <button
@@ -756,89 +877,121 @@ export default function ProfileView({
               : 'text-gray-600 hover:text-gray-900'
           }`}
         >
-          My Past Scoops ({myCheckIns.length})
+          {historyTabLabel}
         </button>
       </div>
 
       {profileTab === 'overview' ? (
         <>
-          {/* Profile Header & Optional Details Form */}
+          {/* Profile Header */}
           <section className="bg-white rounded-2xl border border-pink-100 p-5 shadow-xs space-y-4">
-            <div className="flex items-center gap-4">
-              <div className="relative shrink-0">
-                {avatarUrl ? (
-                  <img
-                    src={avatarUrl}
-                    alt={displayName || profile?.username || 'Profile'}
-                    className="w-16 h-16 rounded-2xl object-cover border border-pink-200"
-                  />
-                ) : (
-                  <div className="w-16 h-16 rounded-2xl bg-pink-100 text-pink-600 font-extrabold text-xl flex items-center justify-center">
-                    {(displayName || profile?.username || 'S')[0].toUpperCase()}
-                  </div>
-                )}
-                <label
-                  title="Upload profile photo"
-                  className="absolute -bottom-1.5 -right-1.5 p-1.5 rounded-full bg-pink-500 text-white shadow-xs cursor-pointer hover:bg-pink-600"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0]
-                      if (f) {
-                        setAvatarFile(f)
-                        setAvatarUrl(URL.createObjectURL(f))
-                      }
-                    }}
-                  />
-                </label>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="relative shrink-0">
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt={activeName}
+                      className="w-16 h-16 rounded-2xl object-cover border border-pink-200"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-2xl bg-pink-100 text-pink-600 font-extrabold text-xl flex items-center justify-center">
+                      {(viewedProfile?.display_name || viewedProfile?.username || 'S')[0].toUpperCase()}
+                    </div>
+                  )}
+
+                  {isOwnProfile && (
+                    <label
+                      title="Upload profile photo"
+                      className="absolute -bottom-1.5 -right-1.5 p-1.5 rounded-full bg-pink-500 text-white shadow-xs cursor-pointer hover:bg-pink-600"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0]
+                          if (f) {
+                            setAvatarFile(f)
+                            setAvatarUrl(URL.createObjectURL(f))
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+
+                <div className="min-w-0">
+                  <h2 className="text-lg font-extrabold text-gray-900 truncate">{activeName}</h2>
+                  {viewedProfile?.username && (
+                    <p className="text-xs text-gray-500 truncate">@{viewedProfile.username}</p>
+                  )}
+                </div>
               </div>
 
-              <div>
-                <h2 className="text-lg font-extrabold text-gray-900">
-                  {displayName || profile?.display_name || `@${profile?.username}`}
-                </h2>
-                <p className="text-xs text-gray-500">@{profile?.username}</p>
-              </div>
+              {!isOwnProfile && (
+                <button
+                  type="button"
+                  disabled={followBusy}
+                  onClick={handleToggleFollow}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition disabled:opacity-50 ${
+                    isFollowingViewedUser
+                      ? 'bg-pink-100 text-pink-700 hover:bg-pink-200'
+                      : 'bg-pink-500 text-white hover:bg-pink-600 shadow-2xs'
+                  }`}
+                >
+                  {isFollowingViewedUser ? (
+                    <>
+                      <UserCheck className="w-3.5 h-3.5" /> Following
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus className="w-3.5 h-3.5" /> Follow
+                    </>
+                  )}
+                </button>
+              )}
             </div>
 
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {errorMsg}
-              </div>
+            {isOwnProfile && (
+              <>
+                {errorMsg && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                    {errorMsg}
+                  </div>
+                )}
+
+                {savedBanner && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
+                    <Check className="w-4 h-4" /> Profile updated!
+                  </div>
+                )}
+
+                <form onSubmit={handleSaveProfile} className="space-y-3 pt-1">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                      Real Name (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Your real name"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white font-bold text-xs shadow-xs transition disabled:opacity-50"
+                  >
+                    {saving ? 'Saving Profile...' : 'Save Profile'}
+                  </button>
+                </form>
+              </>
             )}
-
-            {savedBanner && (
-              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
-                <Check className="w-4 h-4" /> Profile updated!
-              </div>
-            )}
-
-            <form onSubmit={handleSaveProfile} className="space-y-3 pt-1">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Real Name (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Your real name"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white font-bold text-xs shadow-xs transition disabled:opacity-50"
-              >
-                {saving ? 'Saving Profile...' : 'Save Profile'}
-              </button>
-            </form>
           </section>
 
           {/* Scoop Stats Grid */}
@@ -850,17 +1003,27 @@ export default function ProfileView({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={onOpenFriends}
-              className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs text-left hover:bg-pink-50/40 transition"
-            >
-              <p className="text-[11px] font-semibold text-gray-500 flex items-center justify-between">
-                <span>Your Friends</span>
-                <Users className="w-3.5 h-3.5 text-pink-500" />
-              </p>
-              <p className="text-xl font-extrabold text-gray-900 mt-1">{followingIds.length}</p>
-            </button>
+            {isOwnProfile ? (
+              <button
+                type="button"
+                onClick={onOpenFriends}
+                className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs text-left hover:bg-pink-50/40 transition"
+              >
+                <p className="text-[11px] font-semibold text-gray-500 flex items-center justify-between">
+                  <span>Your Friends</span>
+                  <Users className="w-3.5 h-3.5 text-pink-500" />
+                </p>
+                <p className="text-xl font-extrabold text-gray-900 mt-1">{followingIds.length}</p>
+              </button>
+            ) : (
+              <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs">
+                <p className="text-[11px] font-semibold text-gray-500 flex items-center justify-between">
+                  <span>Following</span>
+                  <Users className="w-3.5 h-3.5 text-pink-500" />
+                </p>
+                <p className="text-xl font-extrabold text-gray-900 mt-1">{theirFollowingCount}</p>
+              </div>
+            )}
 
             <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs">
               <p className="text-[11px] font-semibold text-gray-500">Most Common Vessel</p>
@@ -893,7 +1056,7 @@ export default function ProfileView({
                 <MapPin className="w-3.5 h-3.5 text-pink-500" />
               </p>
               <p className="text-sm font-extrabold text-gray-900 mt-1.5">
-                {myCheckIns.length} scoops • {countries.size}{' '}
+                {userCheckIns.length} scoops • {countries.size}{' '}
                 {countries.size === 1 ? 'country' : 'countries'}
               </p>
               <p className="text-[10px] font-semibold text-pink-600 mt-0.5">
@@ -902,23 +1065,27 @@ export default function ProfileView({
             </button>
           </section>
 
-          {/* Your Scoop'd Stack */}
+          {/* Scoop'd Stack */}
           <section className="bg-white rounded-2xl border border-pink-100 p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-extrabold text-gray-900">Your Scoop&apos;d Stack</h3>
+                <h3 className="text-sm font-extrabold text-gray-900">
+                  {firstPossessive} Scoop&apos;d Stack
+                </h3>
                 <p className="text-[11px] text-gray-500">
                   Tap any scoop tier to see those rated ice creams
                 </p>
               </div>
-              <span className="text-xs font-bold text-pink-600">{myCheckIns.length} scoops</span>
+              <span className="text-xs font-bold text-pink-600">{userCheckIns.length} scoops</span>
             </div>
 
-            {loadingScoops && myCheckIns.length === 0 ? (
-              <p className="text-xs text-gray-400">Loading your scoops...</p>
-            ) : myCheckIns.length === 0 ? (
+            {loadingScoops && userCheckIns.length === 0 ? (
+              <p className="text-xs text-gray-400">Loading scoops...</p>
+            ) : userCheckIns.length === 0 ? (
               <p className="text-xs text-gray-400">
-                Log a scoop to start stacking your cone tower.
+                {isOwnProfile
+                  ? 'Log a scoop to start stacking your cone tower.'
+                  : 'No scoops logged yet.'}
               </p>
             ) : (
               <div className="flex flex-col items-center pt-1">
@@ -971,7 +1138,7 @@ export default function ProfileView({
                       {selectedStackBucket} Rated Ice Creams ({stackBucketScoops.length})
                     </h4>
                     <p className="text-[11px] text-gray-500">
-                      Every scoop you rated {selectedStackBucket} / 5.0
+                      Every scoop rated {selectedStackBucket} / 5.0
                     </p>
                   </div>
                   <button
@@ -1071,25 +1238,27 @@ export default function ProfileView({
                               </div>
                             )}
 
-                            <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-pink-100/70">
-                              <button
-                                type="button"
-                                onClick={() => setEditingScoop(item)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-pink-50 hover:border-pink-200 hover:text-pink-700 transition"
-                              >
-                                <Pencil className="w-3 h-3" />
-                                <span>Edit</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={deletingId === item.id}
-                                onClick={() => handleDeleteScoop(item.id, item.flavors?.name)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-red-600 hover:bg-red-50 hover:border-red-200 transition disabled:opacity-50"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>{deletingId === item.id ? 'Deleting...' : 'Delete'}</span>
-                              </button>
-                            </div>
+                            {isOwnProfile && (
+                              <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-pink-100/70">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingScoop(item)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-pink-50 hover:border-pink-200 hover:text-pink-700 transition"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingId === item.id}
+                                  onClick={() => handleDeleteScoop(item.id, item.flavors?.name)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-red-600 hover:bg-red-50 hover:border-red-200 transition disabled:opacity-50"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>{deletingId === item.id ? 'Deleting...' : 'Delete'}</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
                       )
@@ -1101,13 +1270,15 @@ export default function ProfileView({
           </section>
         </>
       ) : (
-        /* Dedicated My Past Scoops Tab with Filtering + Edit/Delete */
+        /* Past Scoops Tab with Filtering */
         <section className="bg-white rounded-2xl border border-pink-100 p-5 shadow-xs space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-extrabold text-gray-900">My Past Scoops</h3>
+              <h3 className="text-sm font-extrabold text-gray-900">
+                {isOwnProfile ? 'My Past Scoops' : `${firstPossessive} Past Scoops`}
+              </h3>
               <p className="text-[11px] text-gray-500">
-                Showing {sortedMyCheckIns.length} of {myCheckIns.length} scoops
+                Showing {sortedCheckIns.length} of {userCheckIns.length} scoops
               </p>
             </div>
 
@@ -1138,7 +1309,7 @@ export default function ProfileView({
               <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Search your Scoops!"
+                placeholder={isOwnProfile ? 'Search your Scoops!' : 'Search scoops...'}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-8 pr-7 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-pink-400"
@@ -1287,15 +1458,17 @@ export default function ProfileView({
           )}
 
           {/* Filtered Results List */}
-          {loadingScoops && myCheckIns.length === 0 ? (
+          {loadingScoops && userCheckIns.length === 0 ? (
             <p className="text-xs text-gray-400 py-4 text-center">
-              Loading your past scoops...
+              Loading past scoops...
             </p>
-          ) : myCheckIns.length === 0 ? (
+          ) : userCheckIns.length === 0 ? (
             <p className="text-xs text-gray-400 py-4 text-center">
-              You haven&apos;t logged any scoops yet.
+              {isOwnProfile
+                ? "You haven't logged any scoops yet."
+                : 'No scoops logged yet.'}
             </p>
-          ) : sortedMyCheckIns.length === 0 ? (
+          ) : sortedCheckIns.length === 0 ? (
             <div className="py-6 text-center space-y-2">
               <p className="text-xs text-gray-500">No scoops match your current filters.</p>
               <button
@@ -1308,7 +1481,7 @@ export default function ProfileView({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {sortedMyCheckIns.map((item) => {
+              {sortedCheckIns.map((item) => {
                 const isCombo = Boolean(item.flavors?.name?.includes(' + '))
 
                 return (
@@ -1390,26 +1563,28 @@ export default function ProfileView({
                         </div>
                       )}
 
-                      {/* Edit & Delete Actions */}
-                      <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-pink-100/70">
-                        <button
-                          type="button"
-                          onClick={() => setEditingScoop(item)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-pink-50 hover:border-pink-200 hover:text-pink-700 transition"
-                        >
-                          <Pencil className="w-3 h-3" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={deletingId === item.id}
-                          onClick={() => handleDeleteScoop(item.id, item.flavors?.name)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-red-600 hover:bg-red-50 hover:border-red-200 transition disabled:opacity-50"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          <span>{deletingId === item.id ? 'Deleting...' : 'Delete'}</span>
-                        </button>
-                      </div>
+                      {/* Edit & Delete Actions (Own Profile Only) */}
+                      {isOwnProfile && (
+                        <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-pink-100/70">
+                          <button
+                            type="button"
+                            onClick={() => setEditingScoop(item)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-pink-50 hover:border-pink-200 hover:text-pink-700 transition"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingId === item.id}
+                            onClick={() => handleDeleteScoop(item.id, item.flavors?.name)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-red-600 hover:bg-red-50 hover:border-red-200 transition disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>{deletingId === item.id ? 'Deleting...' : 'Delete'}</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )
@@ -1421,20 +1596,21 @@ export default function ProfileView({
 
       {showWorldMapModal && (
         <ScoopsWorldMapModal
-          scoops={myCheckIns}
+          title={`${firstPossessive} World Scoop Map`}
+          scoops={userCheckIns}
           countriesList={countriesList}
           onClose={() => setShowWorldMapModal(false)}
         />
       )}
 
-      {editingScoop && (
+      {isOwnProfile && editingScoop && (
         <EditCheckInModal
           item={editingScoop}
-          userId={userId}
+          userId={currentUserId}
           onClose={() => setEditingScoop(null)}
           onSaved={() => {
             setEditingScoop(null)
-            loadAllMyCheckIns()
+            loadAllUserCheckIns()
             if (onRefreshFeed) {
               onRefreshFeed()
             }

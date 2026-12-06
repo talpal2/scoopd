@@ -14,6 +14,7 @@ export default function App() {
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('feed') // 'feed' | 'nearby' | 'profile'
+  const [viewedUserId, setViewedUserId] = useState(null)
   const [showLogModal, setShowLogModal] = useState(false)
   const [showFriendsModal, setShowFriendsModal] = useState(false)
   const [editingCheckIn, setEditingCheckIn] = useState(null)
@@ -52,6 +53,7 @@ export default function App() {
         setProfile(null)
         setFollowingIds([])
         setCheckIns([])
+        setViewedUserId(null)
       }
     })
 
@@ -80,7 +82,7 @@ export default function App() {
       .from('check_ins')
       .select(`
         *,
-        profiles (username, display_name),
+        profiles (username, display_name, avatar_url),
         flavors (
           name,
           base_style,
@@ -99,6 +101,18 @@ export default function App() {
       .limit(50)
 
     if (data) setCheckIns(data)
+  }
+
+  function handleOpenUserProfile(targetUserId) {
+    if (!targetUserId || !session) return
+    setShowFriendsModal(false)
+    if (targetUserId === session.user.id) {
+      setViewedUserId(null)
+    } else {
+      setViewedUserId(targetUserId)
+    }
+    setActiveTab('profile')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   async function handleEmailAuth(e) {
@@ -228,25 +242,23 @@ export default function App() {
     )
   }
 
-  const flavorStatsMap = flavorStats.reduce((acc, row) => {
-    acc[row.flavor_id] = {
-      avg: Number(row.avg_rating).toFixed(2),
-      count: row.scoop_count,
-    }
-    return acc
-  }, {})
-
   const visibleCheckIns =
     feedTab === 'following'
       ? checkIns.filter((c) => followingIds.includes(c.user_id) || c.user_id === session.user.id)
       : checkIns
+
+  const activeProfileId = viewedUserId || session.user.id
+  const isViewingOwnProfile = activeProfileId === session.user.id
 
   return (
     <div className="min-h-screen bg-amber-50/40 pb-24">
       <header className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b border-pink-100 px-4 py-2.5 flex items-center justify-between max-w-lg mx-auto">
         <button
           type="button"
-          onClick={() => setActiveTab('feed')}
+          onClick={() => {
+            setViewedUserId(null)
+            setActiveTab('feed')
+          }}
           className="flex items-center focus:outline-none"
           title="Go to Feed"
         >
@@ -336,6 +348,7 @@ export default function App() {
                   currentUserId={session.user.id}
                   onUpdated={fetchCheckIns}
                   onEdit={(target) => setEditingCheckIn(target)}
+                  onSelectUser={handleOpenUserProfile}
                 />
               ))
             )}
@@ -364,15 +377,21 @@ export default function App() {
           <Suspense
             fallback={
               <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center text-xs text-gray-400">
-                Loading your profile...
+                Loading profile...
               </div>
             }
           >
             <ProfileView
-              userId={session.user.id}
-              profile={profile}
+              userId={activeProfileId}
+              currentUserId={session.user.id}
+              profile={isViewingOwnProfile ? profile : null}
               checkIns={checkIns}
               followingIds={followingIds}
+              onFollowChange={() => fetchFollowing(session.user.id)}
+              onBack={() => {
+                setViewedUserId(null)
+                setActiveTab('feed')
+              }}
               onProfileUpdated={() => fetchProfile(session.user.id)}
               onOpenFriends={() => setShowFriendsModal(true)}
               onRefreshFeed={fetchCheckIns}
@@ -386,7 +405,10 @@ export default function App() {
         <div className="max-w-lg mx-auto grid grid-cols-3">
           <button
             type="button"
-            onClick={() => setActiveTab('feed')}
+            onClick={() => {
+              setViewedUserId(null)
+              setActiveTab('feed')
+            }}
             className={`py-3 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
               activeTab === 'feed' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
             }`}
@@ -396,7 +418,10 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('nearby')}
+            onClick={() => {
+              setViewedUserId(null)
+              setActiveTab('nearby')
+            }}
             className={`py-3 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
               activeTab === 'nearby' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
             }`}
@@ -406,9 +431,14 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('profile')}
+            onClick={() => {
+              setViewedUserId(null)
+              setActiveTab('profile')
+            }}
             className={`py-3 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
-              activeTab === 'profile' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
+              activeTab === 'profile' && isViewingOwnProfile
+                ? 'text-pink-600'
+                : 'text-gray-400 hover:text-gray-600'
             }`}
           >
             <User className="w-5 h-5" />
@@ -450,6 +480,7 @@ export default function App() {
             userId={session.user.id}
             followingIds={followingIds}
             onFollowChange={() => fetchFollowing(session.user.id)}
+            onSelectUser={handleOpenUserProfile}
             onClose={() => setShowFriendsModal(false)}
           />
         </Suspense>
