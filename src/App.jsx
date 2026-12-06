@@ -22,6 +22,7 @@ export default function App() {
   const [followingIds, setFollowingIds] = useState([])
   const [feedTab, setFeedTab] = useState('all')
   const [prefilledMakerName, setPrefilledMakerName] = useState('')
+  const [selectedParlor, setSelectedParlor] = useState(null)
 
   const [isSignUp, setIsSignUp] = useState(false)
   const [email, setEmail] = useState('')
@@ -268,6 +269,7 @@ export default function App() {
             type="button"
             onClick={() => {
               setPrefilledMakerName('')
+              setSelectedParlor(null)
               setShowLogModal(true)
             }}
             className="px-3 py-1.5 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-xs font-bold flex items-center gap-1 shadow-xs"
@@ -351,6 +353,7 @@ export default function App() {
             <NearbyParlorsView
               onSelectParlor={(parlor) => {
                 setPrefilledMakerName(parlor.name)
+                setSelectedParlor(parlor)
                 setShowLogModal(true)
               }}
             />
@@ -419,9 +422,11 @@ export default function App() {
           <LogScoopModal
             userId={session.user.id}
             initialMakerName={prefilledMakerName}
+            selectedParlor={selectedParlor}
             onClose={() => {
               setShowLogModal(false)
               setPrefilledMakerName('')
+              setSelectedParlor(null)
             }}
             onSaved={fetchCheckIns}
           />
