@@ -8,6 +8,7 @@ const EditCheckInModal = lazy(() => import('./components/EditCheckInModal'))
 const FriendsModal = lazy(() => import('./components/FriendsModal'))
 const ProfileView = lazy(() => import('./components/ProfileView'))
 const NearbyParlorsView = lazy(() => import('./components/NearbyParlorsView'))
+const ParlorDetailModal = lazy(() => import('./components/ParlorDetailModal'))
 
 const FEED_PAGE_SIZE = 25
 
@@ -17,7 +18,8 @@ const CHECK_IN_SELECT = `
   flavors (
     name,
     base_style,
-    makers (name, type, city, country)
+    maker_id,
+    makers (id, name, address, type, city, country, lat, lng)
   ),
   reactions (id, user_id),
   comments (
@@ -38,6 +40,7 @@ export default function App() {
   const [showLogModal, setShowLogModal] = useState(false)
   const [showFriendsModal, setShowFriendsModal] = useState(false)
   const [editingCheckIn, setEditingCheckIn] = useState(null)
+  const [selectedCheckInForParlor, setSelectedCheckInForParlor] = useState(null)
 
   const [checkIns, setCheckIns] = useState([])
   const [loadingFeed, setLoadingFeed] = useState(false)
@@ -79,6 +82,7 @@ export default function App() {
         setCheckIns([])
         setHasMoreCheckIns(true)
         setViewedUserId(null)
+        setSelectedCheckInForParlor(null)
       }
     })
 
@@ -176,6 +180,7 @@ export default function App() {
   function handleOpenUserProfile(targetUserId) {
     if (!targetUserId || !session) return
     setShowFriendsModal(false)
+    setSelectedCheckInForParlor(null)
     if (targetUserId === session.user.id) {
       setViewedUserId(null)
     } else {
@@ -420,6 +425,7 @@ export default function App() {
                     onUpdated={refreshFeedFromTop}
                     onEdit={(target) => setEditingCheckIn(target)}
                     onSelectUser={handleOpenUserProfile}
+                    onSelectParlorDetail={(target) => setSelectedCheckInForParlor(target)}
                   />
                 ))}
 
@@ -539,6 +545,21 @@ export default function App() {
           </button>
         </div>
       </nav>
+
+      {selectedCheckInForParlor && (
+        <Suspense fallback={null}>
+          <ParlorDetailModal
+            checkIn={selectedCheckInForParlor}
+            onClose={() => setSelectedCheckInForParlor(null)}
+            onSelectUser={handleOpenUserProfile}
+            onLogAtParlor={(parlor) => {
+              setPrefilledMakerName(parlor.name || '')
+              setSelectedParlor(parlor)
+              setShowLogModal(true)
+            }}
+          />
+        </Suspense>
+      )}
 
       {showLogModal && (
         <Suspense fallback={null}>
