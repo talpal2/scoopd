@@ -16,9 +16,45 @@ function getVesselText(checkIn) {
   return normalizeStr(checkIn?.vessel || '')
 }
 
+function getFlavorBreakdownItems(checkIn) {
+  const breakdown = checkIn?.flavor_breakdown
+  const items = Array.isArray(breakdown?.items) ? breakdown.items : []
+  if (breakdown && items.length > 0) {
+    return {
+      mode: breakdown.mode || 'single',
+      items,
+    }
+  }
+
+  const fallbackName = String(checkIn?.flavors?.name || '').trim()
+  const isPlusCombo = fallbackName.includes(' + ')
+  return {
+    mode: isPlusCombo ? 'combo' : 'single',
+    items: fallbackName
+      ? [
+          {
+            name: fallbackName,
+            base_style: checkIn?.flavors?.base_style || '',
+            rating: Number(checkIn?.rating ?? 0),
+          },
+        ]
+      : [],
+  }
+}
+
 function isComboScoop(checkIn) {
-  const flavorName = String(checkIn?.flavors?.name || '')
-  return flavorName.includes(' + ')
+  const { mode, items } = getFlavorBreakdownItems(checkIn)
+  if (mode === 'combo') return true
+  if (mode === 'individual') return false
+  return String(checkIn?.flavors?.name || '').includes(' + ')
+}
+
+function getComboRating(checkIn) {
+  const { mode, items } = getFlavorBreakdownItems(checkIn)
+  if (mode === 'combo' && typeof items[0]?.rating === 'number') {
+    return Number(items[0].rating)
+  }
+  return Number(checkIn?.rating ?? 0)
 }
 
 function hasPhoto(checkIn) {
@@ -85,6 +121,25 @@ function countUnique(checkIns, extractor) {
   return set.size
 }
 
+function countUniqueFlavors(checkIns) {
+  const uniqueNames = new Set()
+
+  for (const item of checkIns) {
+    const { mode, items } = getFlavorBreakdownItems(item)
+    if (mode === 'individual' && items.length > 0) {
+      for (const entry of items) {
+        const norm = normalizeStr(entry?.name)
+        if (norm) uniqueNames.add(norm)
+      }
+    } else {
+      const norm = normalizeStr(items[0]?.name || item?.flavors?.name)
+      if (norm) uniqueNames.add(norm)
+    }
+  }
+
+  return uniqueNames.size
+}
+
 function maxVisitsToSameMaker(checkIns) {
   const counts = new Map()
   for (const item of checkIns) {
@@ -124,7 +179,6 @@ function makeTieredBadge({ id, category, getCurrent, tiers }) {
         highestUnlockedIdx >= 0 ? tiers[highestUnlockedIdx] : tiers[0]
       const nextTier = !isMaxTier ? tiers[highestUnlockedIdx + 1] : null
 
-      // Progress bar tracks progress toward nextTier once unlocked, or final target when maxed
       const prevTarget = highestUnlockedIdx >= 0 ? tiers[highestUnlockedIdx].target : 0
       const goalTarget = nextTier ? nextTier.target : tiers[tiers.length - 1].target
 
@@ -262,8 +316,7 @@ export const BADGE_DEFINITIONS = [
   makeTieredBadge({
     id: 'unique_flavors_track',
     category: 'Flavor & Combo Creativity',
-    getCurrent: ({ checkIns }) =>
-      countUnique(checkIns, (c) => normalizeStr(c?.flavors?.name)),
+    getCurrent: ({ checkIns }) => countUniqueFlavors(checkIns),
     tiers: [
       { name: 'Flavor Adventurer', description: 'Log 10 unique flavors.', emoji: '🧭', target: 10 },
       { name: 'Flavor Chemist', description: 'Log 25 unique flavors.', emoji: '🧪', target: 25 },
@@ -473,7 +526,7 @@ export const BADGE_DEFINITIONS = [
     emoji: '🎶',
     target: 1,
     getCurrent: ({ checkIns }) =>
-      countByPredicate(checkIns, (c) => isComboScoop(c) && Number(c?.rating) >= 4.5),
+      countByPredicate(checkIns, (c) => isComboScoop(c) && getComboRating(c) >= 4.5),
   }),
 
   // 7. Photos (Tiered Track)

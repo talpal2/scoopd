@@ -3,6 +3,8 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
+import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
+import { formatStoreAddress } from './LogScoopModal'
 import BadgesSection from './BadgesSection'
 import EditCheckInModal from './EditCheckInModal'
 import {
@@ -50,6 +52,15 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;')
 }
 
+function formatCheckInRating(value) {
+  const num = Number(value ?? 0)
+  if (!Number.isFinite(num)) return '0.0'
+  const roundedTwo = Math.round(num * 100) / 100
+  return Math.abs(roundedTwo * 10 - Math.round(roundedTwo * 10)) < 0.001
+    ? roundedTwo.toFixed(1)
+    : roundedTwo.toFixed(2)
+}
+
 function getScoopCoords(item) {
   const lat =
     typeof item.checkin_lat === 'number'
@@ -65,6 +76,52 @@ function getScoopCoords(item) {
         : null
   if (lat === null || lng === null) return null
   return { lat, lng }
+}
+
+function isComboCheckIn(item) {
+  if (item?.flavor_breakdown?.mode === 'combo') return true
+  if (item?.flavor_breakdown?.mode === 'individual') return false
+  return Boolean(item?.flavors?.name?.includes(' + '))
+}
+
+function getCheckInSummaryTitle(item) {
+  const entries = getCheckInFlavorEntries(item)
+  if (item?.flavor_breakdown?.mode === 'individual' && entries.length > 1) {
+    return entries.map((e) => e.name).join(' + ')
+  }
+  return item?.flavors?.name || entries[0]?.name || 'Scoop'
+}
+
+function buildScoopStackEntries(checkIns) {
+  const entries = []
+  for (const item of checkIns) {
+    const flavorEntries = getCheckInFlavorEntries(item)
+    const isIndividual =
+      item?.flavor_breakdown?.mode === 'individual' && flavorEntries.length > 1
+
+    if (isIndividual) {
+      flavorEntries.forEach((f, idx) => {
+        entries.push({
+          stackId: `${item.id}-${f.id || idx}`,
+          checkIn: item,
+          flavorName: f.name,
+          baseStyle: f.baseStyle || item.flavors?.base_style || '',
+          rating: Number(f.rating ?? item.rating ?? 0),
+          isCombo: false,
+        })
+      })
+    } else {
+      entries.push({
+        stackId: `${item.id}-single`,
+        checkIn: item,
+        flavorName: item.flavors?.name || flavorEntries[0]?.name || 'Scoop',
+        baseStyle: item.flavors?.base_style || flavorEntries[0]?.baseStyle || '',
+        rating: Number(item.rating ?? 0),
+        isCombo: isComboCheckIn(item),
+      })
+    }
+  }
+  return entries
 }
 
 function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
@@ -192,12 +249,7 @@ function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
         fillOpacity: 0.9,
       })
 
-      const locationParts = [
-        item.flavors?.makers?.city,
-        item.flavors?.makers?.country,
-      ]
-        .filter(Boolean)
-        .join(', ')
+      const locationText = formatStoreAddress(item)
 
       const dateLabel = item.created_at
         ? new Date(item.created_at).toLocaleDateString(undefined, {
@@ -207,12 +259,34 @@ function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
           })
         : ''
 
+      const entries = getCheckInFlavorEntries(item)
+      const isIndividual =
+        item?.flavor_breakdown?.mode === 'individual' && entries.length > 1
+      const avgVal = isIndividual
+        ? formatCheckInRating(
+            entries.reduce((sum, f) => sum + Number(f.rating || 0), 0) / entries.length
+          )
+        : formatCheckInRating(item.rating)
+
+      const flavorHtml = isIndividual
+        ? entries
+            .map(
+              (e) =>
+                `<div><strong>${escapeHtml(e.name)}</strong> <span style="color:#db2777;font-weight:700">${Number(e.rating).toFixed(1)}★</span></div>`
+            )
+            .join('')
+        : `<strong>${escapeHtml(getCheckInSummaryTitle(item))}</strong>`
+
+      const ratingLine = isIndividual
+        ? `<div style="margin-top:3px;font-weight:700;color:#db2777">Avg ${avgVal} / 5.0 🍦</div>`
+        : `<div style="margin-top:3px;font-weight:700;color:#db2777">${avgVal} / 5.0 🍦</div>`
+
       const popupHtml = [
         `<div style="min-width:150px">`,
-        `<strong>${escapeHtml(item.flavors?.name || 'Scoop')}</strong>`,
+        flavorHtml,
         `<div>${escapeHtml(item.flavors?.makers?.name || '')}</div>`,
-        locationParts ? `<div style="color:#6b7280;font-size:11px">${escapeHtml(locationParts)}</div>` : '',
-        `<div style="margin-top:3px;font-weight:700;color:#db2777">${Number(item.rating).toFixed(1)} / 5.0 🍦</div>`,
+        locationText ? `<div style="color:#6b7280;font-size:11px">${escapeHtml(locationText)}</div>` : '',
+        ratingLine,
         dateLabel ? `<div style="color:#9ca3af;font-size:10px">${escapeHtml(dateLabel)}</div>` : '',
         `</div>`,
       ]
@@ -458,6 +532,47 @@ function SearchableFilterSelect({ label, allLabel, options, value, onChange }) {
   )
 }
 
+function ScoopEntryHeader({ item }) {
+  const flavorEntries = getCheckInFlavorEntries(item)
+  const isIndividualBreakdown =
+    item?.flavor_breakdown?.mode === 'individual' && flavorEntries.length > 1
+  const isCombo = isComboCheckIn(item)
+  const formattedAddress = formatStoreAddress(item)
+
+  return (
+    <div className="min-w-0">
+      {isIndividualBreakdown ? (
+        <div className="flex flex-wrap gap-1 mb-0.5">
+          {flavorEntries.map((entry) => (
+            <span
+              key={entry.id}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-gray-800"
+            >
+              <span>{entry.name}</span>
+              <span className="text-pink-600">{Number(entry.rating).toFixed(1)}★</span>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <p className="text-xs font-extrabold text-gray-900 truncate">
+            {item.flavors?.name || flavorEntries[0]?.name}
+          </p>
+          {isCombo && (
+            <span className="px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700 shrink-0">
+              Combo Scoop
+            </span>
+          )}
+        </div>
+      )}
+      <p className="text-[11px] font-medium text-pink-600 truncate">
+        {item.flavors?.makers?.name}
+        {formattedAddress ? ` • ${formattedAddress}` : ''}
+      </p>
+    </div>
+  )
+}
+
 export default function ProfileView({
   userId,
   currentUserId,
@@ -600,7 +715,7 @@ export default function ProfileView({
         flavors (
           name,
           base_style,
-          makers (name, type, city, country, lat, lng)
+          makers (name, address, type, city, country, lat, lng)
         )
       `)
       .eq('user_id', userId)
@@ -640,10 +755,10 @@ export default function ProfileView({
     }
   }
 
-  async function handleDeleteScoop(scoopId, flavorName) {
+  async function handleDeleteScoop(scoopId, flavorLabel) {
     if (!isOwnProfile) return
     const confirmed = window.confirm(
-      `Delete your scoop of "${flavorName || 'this flavor'}"? This cannot be undone.`
+      `Delete your scoop of "${flavorLabel || 'this flavor'}"? This cannot be undone.`
     )
     if (!confirmed) return
 
@@ -712,9 +827,12 @@ export default function ProfileView({
   const filteredCheckIns = userCheckIns.filter((item) => {
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase()
+      const breakdownNames = getCheckInFlavorEntries(item).map((e) => e.name)
       const haystack = [
         item.flavors?.name,
+        ...breakdownNames,
         item.flavors?.makers?.name,
+        item.flavors?.makers?.address,
         item.flavors?.makers?.city,
         item.flavors?.makers?.country,
         item.comment,
@@ -749,7 +867,7 @@ export default function ProfileView({
       return false
     }
 
-    if (comboOnly && !item.flavors?.name?.includes(' + ')) {
+    if (comboOnly && !isComboCheckIn(item)) {
       return false
     }
 
@@ -770,10 +888,13 @@ export default function ProfileView({
     return new Date(b.created_at) - new Date(a.created_at)
   })
 
+  // Individual-rated multi-flavor check-ins expand into singular entries for the Scoop'd Stack
+  const stackEntries = buildScoopStackEntries(userCheckIns)
+
   const stackBucketScoops = selectedStackBucket
-    ? userCheckIns
-        .filter((item) => Number(item.rating).toFixed(1) === selectedStackBucket)
-        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    ? stackEntries
+        .filter((entry) => entry.rating.toFixed(1) === selectedStackBucket)
+        .sort((a, b) => new Date(b.checkIn.created_at) - new Date(a.checkIn.created_at))
     : []
 
   const avgRating =
@@ -798,8 +919,8 @@ export default function ProfileView({
   const countriesList = Array.from(countries).sort((a, b) => a.localeCompare(b))
 
   const ratingCounts = Object.fromEntries(RATING_BUCKETS.map((b) => [b, 0]))
-  for (const item of userCheckIns) {
-    const key = Number(item.rating).toFixed(1)
+  for (const entry of stackEntries) {
+    const key = entry.rating.toFixed(1)
     if (Object.prototype.hasOwnProperty.call(ratingCounts, key)) {
       ratingCounts[key] += 1
     }
@@ -1107,12 +1228,12 @@ export default function ProfileView({
                   Tap any scoop tier to see those rated ice creams
                 </p>
               </div>
-              <span className="text-xs font-bold text-pink-600">{userCheckIns.length} scoops</span>
+              <span className="text-xs font-bold text-pink-600">{stackEntries.length} scoops</span>
             </div>
 
             {loadingScoops && userCheckIns.length === 0 ? (
               <p className="text-xs text-gray-400">Loading scoops...</p>
-            ) : userCheckIns.length === 0 ? (
+            ) : stackEntries.length === 0 ? (
               <p className="text-xs text-gray-400">
                 {isOwnProfile
                   ? 'Log a scoop to start stacking your cone tower.'
@@ -1187,18 +1308,19 @@ export default function ProfileView({
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {stackBucketScoops.map((item) => {
-                      const isCombo = Boolean(item.flavors?.name?.includes(' + '))
+                    {stackBucketScoops.map((entry) => {
+                      const { checkIn: item, flavorName, baseStyle, rating, isCombo } = entry
+                      const formattedAddress = formatStoreAddress(item)
 
                       return (
                         <div
-                          key={item.id}
+                          key={entry.stackId}
                           className="rounded-xl border border-pink-100/80 bg-pink-50/20 p-3 flex items-start gap-3"
                         >
                           {item.photo_url ? (
                             <img
                               src={item.photo_url}
-                              alt={item.flavors?.name || 'Scoop photo'}
+                              alt={flavorName}
                               className="w-12 h-12 rounded-lg object-cover shrink-0 border border-pink-100"
                             />
                           ) : (
@@ -1212,7 +1334,7 @@ export default function ProfileView({
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <p className="text-xs font-extrabold text-gray-900 truncate">
-                                    {item.flavors?.name}
+                                    {flavorName}
                                   </p>
                                   {isCombo && (
                                     <span className="px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700 shrink-0">
@@ -1222,18 +1344,18 @@ export default function ProfileView({
                                 </div>
                                 <p className="text-[11px] font-medium text-pink-600 truncate">
                                   {item.flavors?.makers?.name}
-                                  {item.flavors?.makers?.city ? ` • ${item.flavors.makers.city}` : ''}
+                                  {formattedAddress ? ` • ${formattedAddress}` : ''}
                                 </p>
                               </div>
                               <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-700 font-extrabold text-[11px] shrink-0">
-                                {Number(item.rating).toFixed(1)} / 5.0
+                                {rating.toFixed(1)} / 5.0
                               </span>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-gray-500">
-                              {item.flavors?.base_style && (
+                              {baseStyle && (
                                 <span className="px-1.5 py-0.5 rounded bg-pink-50 border border-pink-200 text-pink-700 font-medium">
-                                  {item.flavors.base_style}
+                                  {baseStyle}
                                 </span>
                               )}
                               {item.vessel && (
@@ -1282,7 +1404,7 @@ export default function ProfileView({
                                 <button
                                   type="button"
                                   disabled={deletingId === item.id}
-                                  onClick={() => handleDeleteScoop(item.id, item.flavors?.name)}
+                                  onClick={() => handleDeleteScoop(item.id, flavorName)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-red-600 hover:bg-red-50 hover:border-red-200 transition disabled:opacity-50"
                                 >
                                   <Trash2 className="w-3 h-3" />
@@ -1521,7 +1643,17 @@ export default function ProfileView({
           ) : (
             <div className="space-y-2.5">
               {sortedCheckIns.map((item) => {
-                const isCombo = Boolean(item.flavors?.name?.includes(' + '))
+                const summaryTitle = getCheckInSummaryTitle(item)
+                const flavorEntries = getCheckInFlavorEntries(item)
+                const isIndividualBreakdown =
+                  item?.flavor_breakdown?.mode === 'individual' &&
+                  flavorEntries.length > 1
+                const displayedRating = isIndividualBreakdown
+                  ? formatCheckInRating(
+                      flavorEntries.reduce((sum, f) => sum + Number(f.rating || 0), 0) /
+                        flavorEntries.length
+                    )
+                  : formatCheckInRating(item.rating)
 
                 return (
                   <div
@@ -1531,7 +1663,7 @@ export default function ProfileView({
                     {item.photo_url ? (
                       <img
                         src={item.photo_url}
-                        alt={item.flavors?.name || 'Scoop photo'}
+                        alt={summaryTitle}
                         className="w-14 h-14 rounded-lg object-cover shrink-0 border border-pink-100"
                       />
                     ) : (
@@ -1542,24 +1674,9 @@ export default function ProfileView({
 
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <p className="text-xs font-extrabold text-gray-900 truncate">
-                              {item.flavors?.name}
-                            </p>
-                            {isCombo && (
-                              <span className="px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700 shrink-0">
-                                Combo Scoop
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] font-medium text-pink-600 truncate">
-                            {item.flavors?.makers?.name}
-                            {item.flavors?.makers?.city ? ` • ${item.flavors.makers.city}` : ''}
-                          </p>
-                        </div>
+                        <ScoopEntryHeader item={item} />
                         <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-700 font-extrabold text-[11px] shrink-0">
-                          {Number(item.rating).toFixed(1)} / 5.0
+                          {isIndividualBreakdown ? `Avg ${displayedRating}` : displayedRating} / 5.0
                         </span>
                       </div>
 
@@ -1616,7 +1733,7 @@ export default function ProfileView({
                           <button
                             type="button"
                             disabled={deletingId === item.id}
-                            onClick={() => handleDeleteScoop(item.id, item.flavors?.name)}
+                            onClick={() => handleDeleteScoop(item.id, summaryTitle)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-red-600 hover:bg-red-50 hover:border-red-200 transition disabled:opacity-50"
                           >
                             <Trash2 className="w-3 h-3" />

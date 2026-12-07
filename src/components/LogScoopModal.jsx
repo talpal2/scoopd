@@ -69,6 +69,8 @@ function extractStreetAddress(item, cleanName = '') {
     if (src?.street) return String(src.street).trim()
 
     const addr = src?.address || src?.addressdetails || {}
+    if (typeof addr === 'string' && addr.trim()) return addr.trim()
+
     const houseNumber = addr.house_number || addr.houseNumber || src?.house_number || ''
     const road = addr.road || addr.street || addr.pedestrian || src?.road || ''
     const combinedRoad = [houseNumber, road]
@@ -116,6 +118,48 @@ function extractStreetAddress(item, cleanName = '') {
   return ''
 }
 
+export function formatStoreAddress(storeOrCheckIn) {
+  const maker =
+    storeOrCheckIn?.makers ?? storeOrCheckIn?.flavors?.makers ?? storeOrCheckIn ?? {}
+  const item = storeOrCheckIn?.makers ? storeOrCheckIn : {}
+
+  const street =
+    maker.address ||
+    maker.street_address ||
+    maker.formatted_address ||
+    item.checkin_address ||
+    item.address ||
+    ''
+
+  const city = maker.city || item.city || ''
+  const region = maker.state || maker.region || ''
+  const postalCode = maker.postal_code || maker.zip || ''
+  const country = maker.country || item.country || ''
+
+  const cityRegionZip = [
+    city,
+    [region, postalCode].filter(Boolean).join(' '),
+  ]
+    .filter(Boolean)
+    .join(', ')
+
+  const parts = [street, cityRegionZip, country].filter(Boolean)
+
+  const deduped = []
+  for (const part of parts) {
+    const normalized = String(part).trim()
+    if (!normalized) continue
+    const alreadyIncluded = deduped.some((existing) =>
+      existing.toLowerCase().includes(normalized.toLowerCase())
+    )
+    if (!alreadyIncluded) {
+      deduped.push(normalized)
+    }
+  }
+
+  return deduped.join(', ')
+}
+
 function buildAddressPreview({ streetAddress, rawLabel, city, country, name }) {
   if (streetAddress) {
     const tail = [city, country].filter(Boolean).join(', ')
@@ -159,6 +203,7 @@ export default function LogScoopModal({
   const [showNewMaker, setShowNewMaker] = useState(false)
   const [newMakerName, setNewMakerName] = useState('')
   const [newMakerType, setNewMakerType] = useState('parlor')
+  const [newMakerAddress, setNewMakerAddress] = useState('')
   const [newMakerCity, setNewMakerCity] = useState('')
   const [newMakerCountry, setNewMakerCountry] = useState('')
   const [newMakerCoords, setNewMakerCoords] = useState(null)
@@ -350,7 +395,6 @@ export default function LogScoopModal({
         }
       }
 
-      // Search worldwide without anchoring to user's current GPS coordinates
       const query = [cleanName, cleanCity, cleanCountry].filter(Boolean).join(', ')
       const suggestions = await suggestParlorLocations({
         query,
@@ -431,6 +475,9 @@ export default function LogScoopModal({
     if (suggested) {
       setNewMakerName(suggested)
     }
+    if (match.streetAddress) {
+      setNewMakerAddress(match.streetAddress)
+    }
     if (match.city) {
       setNewMakerCity(match.city)
     }
@@ -478,11 +525,10 @@ export default function LogScoopModal({
 
   function mergeMakerList(prev, incoming) {
     const normalizedIncomingName = incoming.name.trim().toLowerCase()
-    const alreadyExists = prev.some(
-      (m) => m.id === incoming.id || m.name.trim().toLowerCase() === normalizedIncomingName
+    const filtered = prev.filter(
+      (m) => m.id !== incoming.id && m.name.trim().toLowerCase() !== normalizedIncomingName
     )
-    if (alreadyExists) return prev
-    return [...prev, incoming].sort((a, b) => a.name.localeCompare(b.name))
+    return [...filtered, incoming].sort((a, b) => a.name.localeCompare(b.name))
   }
 
   async function resolveCityLevelCoords(city, country) {
@@ -516,11 +562,29 @@ export default function LogScoopModal({
     const normalized = nameToMatch.trim().toLowerCase()
     if (!normalized) return null
 
+    const incomingAddress =
+      (
+        selectedParlor?.address ||
+        selectedParlor?.street ||
+        extractStreetAddress(selectedParlor, nameToMatch)
+      ).trim() || null
+
     const matched = currentMakers.find(
       (m) => m.name.trim().toLowerCase() === normalized
     )
     if (matched) {
       setSelectedMakerId(matched.id)
+      if (!matched.address && incomingAddress) {
+        const { data: updated } = await supabase
+          .from('makers')
+          .update({ address: incomingAddress })
+          .eq('id', matched.id)
+          .select()
+          .single()
+        if (updated) {
+          setMakers((prev) => mergeMakerList(prev, updated))
+        }
+      }
       return matched.id
     }
 
@@ -538,9 +602,19 @@ export default function LogScoopModal({
         .maybeSingle()
 
       if (existingDb) {
-        setMakers((prev) => mergeMakerList(prev, existingDb))
-        setSelectedMakerId(existingDb.id)
-        return existingDb.id
+        let resolvedMaker = existingDb
+        if (!existingDb.address && incomingAddress) {
+          const { data: updated } = await supabase
+            .from('makers')
+            .update({ address: incomingAddress })
+            .eq('id', existingDb.id)
+            .select()
+            .single()
+          if (updated) resolvedMaker = updated
+        }
+        setMakers((prev) => mergeMakerList(prev, resolvedMaker))
+        setSelectedMakerId(resolvedMaker.id)
+        return resolvedMaker.id
       }
 
       const parlorLat = selectedParlor?.lat
@@ -561,6 +635,7 @@ export default function LogScoopModal({
         .insert({
           name: nameToMatch.trim(),
           type: 'parlor',
+          address: incomingAddress,
           city: selectedParlor?.city || null,
           country: selectedParlor?.country || null,
           lat: resolvedCoords?.lat ?? null,
@@ -651,10 +726,24 @@ export default function LogScoopModal({
   async function handlePickNearbyParlor(spot) {
     setErrorMsg('')
     const normalized = spot.name.trim().toLowerCase()
+    const spotAddress =
+      (spot.street || spot.address || extractStreetAddress(spot, spot.name)).trim() || null
+
     const existing = makers.find(
       (m) => m.name.trim().toLowerCase() === normalized
     )
     if (existing) {
+      if (!existing.address && spotAddress) {
+        const { data: updated } = await supabase
+          .from('makers')
+          .update({ address: spotAddress })
+          .eq('id', existing.id)
+          .select()
+          .single()
+        if (updated) {
+          setMakers((prev) => mergeMakerList(prev, updated))
+        }
+      }
       setSelectedMakerId(existing.id)
       setShowNearbyPicker(false)
       return
@@ -672,8 +761,18 @@ export default function LogScoopModal({
         .maybeSingle()
 
       if (existingDb) {
-        setMakers((prev) => mergeMakerList(prev, existingDb))
-        setSelectedMakerId(existingDb.id)
+        let resolvedMaker = existingDb
+        if (!existingDb.address && spotAddress) {
+          const { data: updated } = await supabase
+            .from('makers')
+            .update({ address: spotAddress })
+            .eq('id', existingDb.id)
+            .select()
+            .single()
+          if (updated) resolvedMaker = updated
+        }
+        setMakers((prev) => mergeMakerList(prev, resolvedMaker))
+        setSelectedMakerId(resolvedMaker.id)
         setShowNearbyPicker(false)
         return
       }
@@ -693,6 +792,7 @@ export default function LogScoopModal({
         .insert({
           name: spot.name.trim(),
           type: 'parlor',
+          address: spotAddress,
           city: spot.city || null,
           country: spot.country || null,
           lat: resolvedCoords?.lat ?? null,
@@ -754,6 +854,7 @@ export default function LogScoopModal({
     e.preventDefault()
     setErrorMsg('')
     const cleanName = newMakerName.trim()
+    const cleanAddress = newMakerAddress.trim() || selectedMatchAddress.trim()
     const cleanCity = newMakerCity.trim()
     const cleanCountry = newMakerCountry.trim()
     if (!cleanName) return
@@ -762,8 +863,9 @@ export default function LogScoopModal({
       ? newMakerCoords
       : null
 
-    if (!resolvedCoords && (cleanName || cleanCity || cleanCountry)) {
-      resolvedCoords = await resolveCityLevelCoords(cleanCity || cleanName, cleanCountry)
+    if (!resolvedCoords && (cleanAddress || cleanName || cleanCity || cleanCountry)) {
+      const geoQuery = [cleanAddress, cleanCity, cleanCountry].filter(Boolean).join(', ')
+      resolvedCoords = await resolveCityLevelCoords(geoQuery || cleanName, cleanCountry)
     }
 
     const { data, error } = await supabase
@@ -771,6 +873,7 @@ export default function LogScoopModal({
       .insert({
         name: cleanName,
         type: newMakerType,
+        address: cleanAddress || null,
         city: cleanCity || null,
         country: cleanCountry || null,
         lat: resolvedCoords?.lat ?? null,
@@ -789,6 +892,7 @@ export default function LogScoopModal({
     setSelectedMakerId(data.id)
     setShowNewMaker(false)
     setNewMakerName('')
+    setNewMakerAddress('')
     setNewMakerCity('')
     setNewMakerCountry('')
     setNewMakerCoords(null)
@@ -910,31 +1014,73 @@ export default function LogScoopModal({
       }
 
       if (isMultiFlavor && ratingMode === 'individual') {
-        const rowsToInsert = []
+        const resolvedItems = []
         for (const entry of flavors) {
-          const flavorId = await resolveFlavorId(entry)
-          rowsToInsert.push({
-            ...baseCheckInPayload,
+          const cleanName = entry.name.trim()
+          const flavorId = await resolveFlavorId(entry, cleanName)
+          resolvedItems.push({
             flavor_id: flavorId,
+            name: cleanName,
+            base_style: entry.baseStyle,
             rating: entry.rating,
           })
         }
 
-        const { error: checkinError } = await supabase.from('check_ins').insert(rowsToInsert)
-        if (checkinError) throw checkinError
-      } else {
-        const comboName =
-          isMultiFlavor && ratingMode === 'combo'
-            ? flavors.map((f) => f.name.trim()).join(' + ')
-            : flavors[0].name.trim()
+        const avgRating =
+          resolvedItems.reduce((sum, item) => sum + Number(item.rating || 0), 0) /
+          resolvedItems.length
+        const exactAvg = Number(avgRating.toFixed(2))
 
-        const effectiveRating = isMultiFlavor && ratingMode === 'combo' ? comboRating : flavors[0].rating
+        const { error: checkinError } = await supabase.from('check_ins').insert({
+          ...baseCheckInPayload,
+          flavor_id: resolvedItems[0].flavor_id,
+          rating: exactAvg,
+          flavor_breakdown: {
+            mode: 'individual',
+            items: resolvedItems,
+          },
+        })
+        if (checkinError) throw checkinError
+      } else if (isMultiFlavor && ratingMode === 'combo') {
+        const comboName = flavors.map((f) => f.name.trim()).join(' + ')
         const flavorId = await resolveFlavorId(flavors[0], comboName)
 
         const { error: checkinError } = await supabase.from('check_ins').insert({
           ...baseCheckInPayload,
           flavor_id: flavorId,
-          rating: effectiveRating,
+          rating: comboRating,
+          flavor_breakdown: {
+            mode: 'combo',
+            items: [
+              {
+                flavor_id: flavorId,
+                name: comboName,
+                base_style: flavors[0].baseStyle,
+                rating: comboRating,
+              },
+            ],
+          },
+        })
+        if (checkinError) throw checkinError
+      } else {
+        const singleName = flavors[0].name.trim()
+        const flavorId = await resolveFlavorId(flavors[0], singleName)
+
+        const { error: checkinError } = await supabase.from('check_ins').insert({
+          ...baseCheckInPayload,
+          flavor_id: flavorId,
+          rating: flavors[0].rating,
+          flavor_breakdown: {
+            mode: 'single',
+            items: [
+              {
+                flavor_id: flavorId,
+                name: singleName,
+                base_style: flavors[0].baseStyle,
+                rating: flavors[0].rating,
+              },
+            ],
+          },
         })
         if (checkinError) throw checkinError
       }
@@ -950,6 +1096,7 @@ export default function LogScoopModal({
 
   const safeNearbyParlors = Array.isArray(nearbyParlors) ? nearbyParlors : []
   const activeMaker = makers.find((m) => m.id === selectedMakerId)
+  const activeMakerAddress = formatStoreAddress(activeMaker)
 
   return (
     <div className="fixed inset-0 z-[1200] isolate bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -1113,6 +1260,17 @@ export default function LogScoopModal({
                   </div>
                 )}
 
+                <input
+                  type="text"
+                  placeholder="Street address (Optional — auto-fills from Find Location)"
+                  value={newMakerAddress}
+                  onChange={(e) => {
+                    setNewMakerAddress(e.target.value)
+                    setSelectedMatchAddress('')
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs"
+                />
+
                 <div className="grid grid-cols-3 gap-2">
                   <select
                     value={newMakerType}
@@ -1211,26 +1369,41 @@ export default function LogScoopModal({
                 </button>
               </div>
             ) : (
-              <select
-                value={selectedMakerId}
-                onChange={(e) => setSelectedMakerId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm bg-white"
-              >
-                {makers.length === 0 && (
-                  <option value="">No parlors yet — tap Find Near Me or Add New</option>
+              <div className="space-y-1.5">
+                <select
+                  value={selectedMakerId}
+                  onChange={(e) => setSelectedMakerId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm bg-white"
+                >
+                  {makers.length === 0 && (
+                    <option value="">No parlors yet — tap Find Near Me or Add New</option>
+                  )}
+                  {makers.map((m) => {
+                    const typeLabel =
+                      m.type === 'parlor'
+                        ? 'Parlor'
+                        : m.type === 'packaged_brand'
+                          ? 'Brand'
+                          : 'Parlor & Brand'
+                    const storeAddr = formatStoreAddress(m)
+                    return (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({typeLabel}
+                        {storeAddr ? ` • ${storeAddr}` : ''})
+                      </option>
+                    )
+                  })}
+                </select>
+
+                {activeMaker && (
+                  <div className="px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-100 flex items-center gap-1.5 text-[11px] text-gray-600">
+                    <MapPin className="w-3.5 h-3.5 text-pink-500 shrink-0" />
+                    <span className="truncate">
+                      {activeMakerAddress || 'No address saved yet for this store'}
+                    </span>
+                  </div>
                 )}
-                {makers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} (
-                    {m.type === 'parlor'
-                      ? 'Parlor'
-                      : m.type === 'packaged_brand'
-                        ? 'Brand'
-                        : 'Parlor & Brand'}
-                    {m.city ? ` • ${m.city}` : ''})
-                  </option>
-                ))}
-              </select>
+              </div>
             )}
           </div>
 
@@ -1263,8 +1436,8 @@ export default function LogScoopModal({
               </div>
               <p className="text-[11px] text-gray-500">
                 {ratingMode === 'combo'
-                  ? 'Logs one combined check-in for the flavor pairing together.'
-                  : 'Logs a separate check-in and rating for each flavor.'}
+                  ? 'Logs one card with a single combined combo flavor.'
+                  : 'Logs one card with each flavor rated and counted individually.'}
               </p>
             </div>
           )}
@@ -1517,11 +1690,9 @@ export default function LogScoopModal({
               />
             </label>
 
-            <span className="text-[11px] text-gray-400 flex items-center gap-1">
-              <MapPin className="w-3.5 h-3.5" />
-              {activeMaker?.city || activeMaker?.country
-                ? [activeMaker?.city, activeMaker?.country].filter(Boolean).join(', ')
-                : 'Shop location'}
+            <span className="text-[11px] text-gray-400 flex items-center gap-1 max-w-[50%]">
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{activeMakerAddress || 'Shop location'}</span>
             </span>
           </div>
 
@@ -1530,11 +1701,7 @@ export default function LogScoopModal({
             disabled={saving}
             className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 text-white font-bold text-sm shadow-sm transition disabled:opacity-50"
           >
-            {saving
-              ? 'Saving Scoop...'
-              : isMultiFlavor && ratingMode === 'individual'
-                ? `Post ${flavors.length} Scoops! 🍦`
-                : 'Post Scoop! 🍦'}
+            {saving ? 'Saving Scoop...' : 'Post Scoop! 🍦'}
           </button>
         </form>
       </div>

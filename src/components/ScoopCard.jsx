@@ -1,6 +1,17 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
+import { formatStoreAddress } from './LogScoopModal'
 import { MessageCircle, Send, Pencil, Trash2 } from 'lucide-react'
+
+function formatCheckInRating(value) {
+  const num = Number(value ?? 0)
+  if (!Number.isFinite(num)) return '0.0'
+  const roundedTwo = Math.round(num * 100) / 100
+  return Math.abs(roundedTwo * 10 - Math.round(roundedTwo * 10)) < 0.001
+    ? roundedTwo.toFixed(1)
+    : roundedTwo.toFixed(2)
+}
 
 export default function ScoopCard({
   item,
@@ -9,6 +20,7 @@ export default function ScoopCard({
   onUpdated,
   onEdit,
   onSelectUser,
+  onSelectParlorDetail,
 }) {
   const [showComments, setShowComments] = useState(false)
   const [commentText, setCommentText] = useState('')
@@ -24,6 +36,27 @@ export default function ScoopCard({
 
   const flavorAvg =
     flavorStats && flavorStats.count > 0 ? flavorStats.avg : null
+
+  const flavorEntries = getCheckInFlavorEntries(item)
+  const isIndividualBreakdown =
+    item?.flavor_breakdown?.mode === 'individual' && flavorEntries.length > 1
+  const isCombo =
+    item?.flavor_breakdown?.mode === 'combo' ||
+    (!item?.flavor_breakdown?.mode && Boolean(item.flavors?.name?.includes(' + ')))
+  const formattedAddress = formatStoreAddress(item)
+
+  const displayedCheckInRating = isIndividualBreakdown
+    ? formatCheckInRating(
+        flavorEntries.reduce((sum, f) => sum + Number(f.rating || 0), 0) /
+          flavorEntries.length
+      )
+    : formatCheckInRating(item.rating)
+
+  function handleOpenParlor(e) {
+    if (!onSelectParlorDetail) return
+    if (e?.target?.closest('button, a, input, textarea, select, form')) return
+    onSelectParlorDetail(item)
+  }
 
   async function handleToggleScoop() {
     if (reacting) return
@@ -87,29 +120,76 @@ export default function ScoopCard({
   }
 
   return (
-    <article className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs space-y-2.5">
+    <article
+      onClick={handleOpenParlor}
+      className={`bg-white rounded-2xl border border-pink-100 p-4 shadow-xs space-y-2.5 ${
+        onSelectParlorDetail ? 'cursor-pointer hover:border-pink-200 transition' : ''
+      }`}
+    >
       <div className="flex items-start justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs text-gray-500">
             <button
               type="button"
-              onClick={() => onSelectUser && onSelectUser(item.user_id)}
+              onClick={(e) => {
+                e.stopPropagation()
+                onSelectUser && onSelectUser(item.user_id)
+              }}
               className="font-bold text-gray-800 hover:text-pink-600 hover:underline focus:outline-none"
             >
               @{item.profiles?.username || 'scooper'}
             </button>{' '}
-            logged <strong className="text-gray-900">{item.flavors?.name}</strong>
+            {isIndividualBreakdown ? (
+              <>
+                logged <strong className="text-gray-900">{flavorEntries.length} flavors</strong>
+              </>
+            ) : (
+              <>
+                logged{' '}
+                <strong className="text-gray-900">
+                  {item.flavors?.name || flavorEntries[0]?.name}
+                </strong>
+              </>
+            )}
           </p>
-          {item.flavors?.name?.includes(' + ') && (
-            <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700">
-              Combo Scoop
-            </span>
+
+          {isIndividualBreakdown ? (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {flavorEntries.map((entry) => (
+                <span
+                  key={entry.id}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-xs font-semibold text-gray-800"
+                >
+                  <span>{entry.name}</span>
+                  <span className="text-pink-600 font-extrabold">
+                    {Number(entry.rating).toFixed(1)}★
+                  </span>
+                </span>
+              ))}
+            </div>
+          ) : (
+            isCombo && (
+              <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700">
+                Combo Scoop
+              </span>
+            )
           )}
-          <p className="text-xs text-pink-600 font-medium">
-            {item.flavors?.makers?.name}
-            {item.flavors?.makers?.city ? ` • ${item.flavors.makers.city}` : ''}
-            {item.flavors?.makers?.country ? `, ${item.flavors.makers.country}` : ''}
+
+          <p className="text-xs text-pink-600 font-medium mt-1">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onSelectParlorDetail && onSelectParlorDetail(item)
+              }}
+              className="hover:underline text-left font-semibold"
+              title="View parlor map and all flavors logged here"
+            >
+              {item.flavors?.makers?.name}
+            </button>
+            {formattedAddress ? ` • ${formattedAddress}` : ''}
           </p>
+
           {flavorAvg && (
             <p className="text-[11px] text-amber-800 font-semibold mt-0.5">
               Flavor avg: {flavorAvg} ★ ({flavorStats.count}{' '}
@@ -117,12 +197,16 @@ export default function ScoopCard({
             </p>
           )}
         </div>
+
         <div className="flex items-center gap-1.5 shrink-0">
           {isOwner && !confirmingDelete && (
             <>
               <button
                 type="button"
-                onClick={() => onEdit(item)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onEdit(item)
+                }}
                 title="Edit review"
                 className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 flex items-center gap-1"
               >
@@ -130,7 +214,10 @@ export default function ScoopCard({
               </button>
               <button
                 type="button"
-                onClick={() => setConfirmingDelete(true)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setConfirmingDelete(true)
+                }}
                 title="Delete log"
                 className="px-2 py-1 rounded-lg border border-red-100 text-[11px] font-semibold text-red-600 hover:bg-red-50 flex items-center gap-1"
               >
@@ -142,7 +229,10 @@ export default function ScoopCard({
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={handleDeleteLog}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleDeleteLog()
+                }}
                 disabled={deleting}
                 className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold disabled:opacity-50"
               >
@@ -150,7 +240,10 @@ export default function ScoopCard({
               </button>
               <button
                 type="button"
-                onClick={() => setConfirmingDelete(false)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setConfirmingDelete(false)
+                }}
                 disabled={deleting}
                 className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50"
               >
@@ -159,7 +252,7 @@ export default function ScoopCard({
             </div>
           )}
           <span className="px-2.5 py-1 rounded-xl bg-pink-50 text-pink-600 font-extrabold text-xs">
-            {Number(item.rating).toFixed(1)} / 5.0 🍦
+            {isIndividualBreakdown ? `Avg ${displayedCheckInRating}` : displayedCheckInRating} / 5.0 🍦
           </span>
         </div>
       </div>
@@ -167,7 +260,7 @@ export default function ScoopCard({
       {item.photo_url && (
         <img
           src={item.photo_url}
-          alt={item.flavors?.name || 'Scoop photo'}
+          alt={item.flavors?.name || flavorEntries[0]?.name || 'Scoop photo'}
           className="w-full h-52 object-cover rounded-xl"
         />
       )}
@@ -190,7 +283,10 @@ export default function ScoopCard({
       <div className="flex items-center gap-2 pt-2 border-t border-gray-100">
         <button
           type="button"
-          onClick={handleToggleScoop}
+          onClick={(e) => {
+            e.stopPropagation()
+            handleToggleScoop()
+          }}
           disabled={reacting}
           className={`px-3 py-1.5 rounded-full text-xs font-bold border transition flex items-center gap-1.5 ${
             hasScooped
@@ -204,7 +300,10 @@ export default function ScoopCard({
 
         <button
           type="button"
-          onClick={() => setShowComments(!showComments)}
+          onClick={(e) => {
+            e.stopPropagation()
+            setShowComments(!showComments)
+          }}
           className="px-3 py-1.5 rounded-full text-xs font-semibold border border-gray-200 text-gray-600 hover:bg-gray-50 flex items-center gap-1.5"
         >
           <MessageCircle className="w-3.5 h-3.5" />
@@ -213,7 +312,10 @@ export default function ScoopCard({
       </div>
 
       {showComments && (
-        <div className="pt-2 space-y-2 border-t border-gray-100">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="pt-2 space-y-2 border-t border-gray-100"
+        >
           {comments.length === 0 ? (
             <p className="text-xs text-gray-400">No comments yet. Add the first note below.</p>
           ) : (
