@@ -8,9 +8,8 @@ function formatCheckInRating(value) {
   const num = Number(value ?? 0)
   if (!Number.isFinite(num)) return '0.0'
   const roundedTwo = Math.round(num * 100) / 100
-  return Math.abs(roundedTwo * 10 - Math.round(roundedTwo * 10)) < 0.001
-    ? roundedTwo.toFixed(1)
-    : roundedTwo.toFixed(2)
+  const hasHundredths = Math.round(roundedTwo * 100) % 10 !== 0
+  return hasHundredths ? roundedTwo.toFixed(2) : roundedTwo.toFixed(1)
 }
 
 export default function ScoopCard({
@@ -126,8 +125,9 @@ export default function ScoopCard({
         onSelectParlorDetail ? 'cursor-pointer hover:border-pink-200 transition' : ''
       }`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+      <div className="space-y-2">
+        {/* Top bar: user line on left, action/rating pills on right */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <p className="text-xs text-gray-500">
             <button
               type="button"
@@ -153,108 +153,109 @@ export default function ScoopCard({
             )}
           </p>
 
-          {isIndividualBreakdown ? (
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {flavorEntries.map((entry) => (
-                <span
-                  key={entry.id}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-xs font-semibold text-gray-800"
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+            {isOwner && !confirmingDelete && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onEdit(item)
+                  }}
+                  title="Edit review"
+                  className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 flex items-center gap-1"
                 >
-                  <span>{entry.name}</span>
-                  <span className="text-pink-600 font-extrabold">
-                    {Number(entry.rating).toFixed(1)}★
-                  </span>
+                  <Pencil className="w-3 h-3" /> Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setConfirmingDelete(true)
+                  }}
+                  title="Delete log"
+                  className="px-2 py-1 rounded-lg border border-red-100 text-[11px] font-semibold text-red-600 hover:bg-red-50 flex items-center gap-1"
+                >
+                  <Trash2 className="w-3 h-3" /> Delete
+                </button>
+              </>
+            )}
+            {isOwner && confirmingDelete && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    handleDeleteLog()
+                  }}
+                  disabled={deleting}
+                  className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold disabled:opacity-50"
+                >
+                  {deleting ? 'Deleting...' : 'Confirm'}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setConfirmingDelete(false)
+                  }}
+                  disabled={deleting}
+                  className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+            <span className="px-2.5 py-1 rounded-xl bg-pink-50 text-pink-600 font-extrabold text-xs">
+              {isIndividualBreakdown ? `Avg ${displayedCheckInRating}` : displayedCheckInRating} / 5.0 🍦
+            </span>
+          </div>
+        </div>
+
+        {/* Full-width flavor pills & parlor location */}
+        {isIndividualBreakdown ? (
+          <div className="flex flex-wrap gap-1.5">
+            {flavorEntries.map((entry) => (
+              <span
+                key={entry.id}
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-xs font-semibold text-gray-800"
+              >
+                <span>{entry.name}</span>
+                <span className="text-pink-600 font-extrabold shrink-0">
+                  {Number(entry.rating).toFixed(1)}★
                 </span>
-              ))}
-            </div>
-          ) : (
-            isCombo && (
-              <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700">
-                Combo Scoop
               </span>
-            )
-          )}
+            ))}
+          </div>
+        ) : (
+          isCombo && (
+            <span className="inline-block px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700">
+              Combo Scoop
+            </span>
+          )
+        )}
 
-          <p className="text-xs text-pink-600 font-medium mt-1">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onSelectParlorDetail && onSelectParlorDetail(item)
-              }}
-              className="hover:underline text-left font-semibold"
-              title="View parlor map and all flavors logged here"
-            >
-              {item.flavors?.makers?.name}
-            </button>
-            {formattedAddress ? ` • ${formattedAddress}` : ''}
+        <p className="text-xs text-pink-600 font-medium leading-relaxed">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onSelectParlorDetail && onSelectParlorDetail(item)
+            }}
+            className="hover:underline text-left font-semibold"
+            title="View parlor map and all flavors logged here"
+          >
+            {item.flavors?.makers?.name}
+          </button>
+          {formattedAddress ? ` • ${formattedAddress}` : ''}
+        </p>
+
+        {flavorAvg && (
+          <p className="text-[11px] text-amber-800 font-semibold">
+            Flavor avg: {flavorAvg} ★ ({flavorStats.count}{' '}
+            {flavorStats.count === 1 ? 'scoop' : 'scoops'})
           </p>
-
-          {flavorAvg && (
-            <p className="text-[11px] text-amber-800 font-semibold mt-0.5">
-              Flavor avg: {flavorAvg} ★ ({flavorStats.count}{' '}
-              {flavorStats.count === 1 ? 'scoop' : 'scoops'})
-            </p>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {isOwner && !confirmingDelete && (
-            <>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onEdit(item)
-                }}
-                title="Edit review"
-                className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 flex items-center gap-1"
-              >
-                <Pencil className="w-3 h-3" /> Edit
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setConfirmingDelete(true)
-                }}
-                title="Delete log"
-                className="px-2 py-1 rounded-lg border border-red-100 text-[11px] font-semibold text-red-600 hover:bg-red-50 flex items-center gap-1"
-              >
-                <Trash2 className="w-3 h-3" /> Delete
-              </button>
-            </>
-          )}
-          {isOwner && confirmingDelete && (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  handleDeleteLog()
-                }}
-                disabled={deleting}
-                className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold disabled:opacity-50"
-              >
-                {deleting ? 'Deleting...' : 'Confirm'}
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setConfirmingDelete(false)
-                }}
-                disabled={deleting}
-                className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] font-semibold text-gray-600 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-          <span className="px-2.5 py-1 rounded-xl bg-pink-50 text-pink-600 font-extrabold text-xs">
-            {isIndividualBreakdown ? `Avg ${displayedCheckInRating}` : displayedCheckInRating} / 5.0 🍦
-          </span>
-        </div>
+        )}
       </div>
 
       {item.photo_url && (
