@@ -18,7 +18,21 @@ import {
   Navigation,
   Loader2,
   Search,
+  Home,
+  ChefHat,
 } from 'lucide-react'
+
+export const SCOOPD_AT_HOME_LABEL = "Scoop'd at Home!"
+export const HOMEMADE_MAKER_NAME = 'Homemade'
+
+export function isCheckInAtHome(checkInOrMaker) {
+  if (!checkInOrMaker) return false
+  if (typeof checkInOrMaker.is_at_home === 'boolean') {
+    return checkInOrMaker.is_at_home
+  }
+  const label = String(checkInOrMaker.location_label || '').trim().toLowerCase()
+  return label === SCOOPD_AT_HOME_LABEL.toLowerCase()
+}
 
 const RATING_VALUES = Array.from({ length: 11 }, (_, idx) => idx * 0.5)
 
@@ -119,6 +133,10 @@ function extractStreetAddress(item, cleanName = '') {
 }
 
 export function formatStoreAddress(storeOrCheckIn) {
+  if (isCheckInAtHome(storeOrCheckIn)) {
+    return ''
+  }
+
   const maker =
     storeOrCheckIn?.makers ?? storeOrCheckIn?.flavors?.makers ?? storeOrCheckIn ?? {}
   const item = storeOrCheckIn?.makers ? storeOrCheckIn : {}
@@ -200,9 +218,10 @@ export default function LogScoopModal({
 }) {
   const [makers, setMakers] = useState([])
   const [selectedMakerId, setSelectedMakerId] = useState('')
+  const [isAtHome, setIsAtHome] = useState(() => Boolean(selectedParlor?.is_at_home))
   const [showNewMaker, setShowNewMaker] = useState(false)
   const [newMakerName, setNewMakerName] = useState('')
-  const [newMakerType, setNewMakerType] = useState('parlor')
+  const [newMakerType, setNewMakerType] = useState('packaged_brand')
   const [newMakerAddress, setNewMakerAddress] = useState('')
   const [newMakerCity, setNewMakerCity] = useState('')
   const [newMakerCountry, setNewMakerCountry] = useState('')
@@ -222,6 +241,7 @@ export default function LogScoopModal({
   const [loadingNearby, setLoadingNearby] = useState(false)
   const [nearbyError, setNearbyError] = useState('')
   const [selectingSpotId, setSelectingSpotId] = useState(null)
+  const [selectingHomemade, setSelectingHomemade] = useState(false)
 
   const [flavors, setFlavors] = useState(() => [createFlavorEntry()])
   const [ratingMode, setRatingMode] = useState('combo')
@@ -255,13 +275,17 @@ export default function LogScoopModal({
   }, [])
 
   useEffect(() => {
+    if (isAtHome) {
+      setShowNearbyPicker(false)
+      return
+    }
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => setGpsCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
         () => {}
       )
     }
-  }, [])
+  }, [isAtHome])
 
   useEffect(() => {
     if (initializedRef.current) return
@@ -278,7 +302,7 @@ export default function LogScoopModal({
   }, [targetMakerName])
 
   useEffect(() => {
-    if (!showNewMaker) return
+    if (!showNewMaker || isAtHome) return
     const query = newMakerCity.trim()
     if (query.length < 2) {
       setCitySuggestions([])
@@ -347,15 +371,68 @@ export default function LogScoopModal({
       controller.abort()
       clearTimeout(timer)
     }
-  }, [newMakerCity, showNewMaker, makers])
+  }, [newMakerCity, showNewMaker, isAtHome, makers])
+
+  async function handleSelectHomemade() {
+    setErrorMsg('')
+    setShowNewMaker(false)
+    setShowNearbyPicker(false)
+    setSelectingHomemade(true)
+
+    try {
+      const normalized = HOMEMADE_MAKER_NAME.toLowerCase()
+      const existing = makers.find((m) => m.name.trim().toLowerCase() === normalized)
+      if (existing) {
+        setSelectedMakerId(existing.id)
+        return
+      }
+
+      const { data: dbExisting } = await supabase
+        .from('makers')
+        .select('*')
+        .ilike('name', HOMEMADE_MAKER_NAME)
+        .limit(1)
+        .maybeSingle()
+
+      if (dbExisting) {
+        setMakers((prev) => mergeMakerList(prev, dbExisting))
+        setSelectedMakerId(dbExisting.id)
+        return
+      }
+
+      const { data: created, error } = await supabase
+        .from('makers')
+        .insert({
+          name: HOMEMADE_MAKER_NAME,
+          type: 'both',
+          address: null,
+          city: null,
+          country: null,
+          lat: null,
+          lng: null,
+          created_by: userId,
+        })
+        .select()
+        .single()
+
+      if (error) throw error
+      setMakers((prev) => mergeMakerList(prev, created))
+      setSelectedMakerId(created.id)
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not select Homemade.')
+    } finally {
+      setSelectingHomemade(false)
+    }
+  }
 
   async function handleSearchMatchingParlor() {
+    if (isAtHome) return
     const cleanName = newMakerName.trim()
     const cleanCity = newMakerCity.trim()
     const cleanCountry = newMakerCountry.trim()
 
     if (!cleanName && !cleanCity) {
-      setParlorSearchError('Enter a parlor/shop name or city first.')
+      setParlorSearchError('Enter a parlor/brand name or city first.')
       return
     }
 
@@ -574,7 +651,7 @@ export default function LogScoopModal({
     )
     if (matched) {
       setSelectedMakerId(matched.id)
-      if (!matched.address && incomingAddress) {
+      if (!isAtHome && !matched.address && incomingAddress) {
         const { data: updated } = await supabase
           .from('makers')
           .update({ address: incomingAddress })
@@ -603,7 +680,7 @@ export default function LogScoopModal({
 
       if (existingDb) {
         let resolvedMaker = existingDb
-        if (!existingDb.address && incomingAddress) {
+        if (!isAtHome && !existingDb.address && incomingAddress) {
           const { data: updated } = await supabase
             .from('makers')
             .update({ address: incomingAddress })
@@ -619,11 +696,12 @@ export default function LogScoopModal({
 
       const parlorLat = selectedParlor?.lat
       const parlorLng = selectedParlor?.lng ?? selectedParlor?.lon
-      let resolvedCoords = hasValidCoords(parlorLat, parlorLng)
-        ? { lat: parlorLat, lng: parlorLng }
-        : null
+      let resolvedCoords =
+        !isAtHome && hasValidCoords(parlorLat, parlorLng)
+          ? { lat: parlorLat, lng: parlorLng }
+          : null
 
-      if (!resolvedCoords && (selectedParlor?.city || selectedParlor?.country)) {
+      if (!isAtHome && !resolvedCoords && (selectedParlor?.city || selectedParlor?.country)) {
         resolvedCoords = await resolveCityLevelCoords(
           selectedParlor?.city,
           selectedParlor?.country
@@ -635,11 +713,11 @@ export default function LogScoopModal({
         .insert({
           name: nameToMatch.trim(),
           type: 'parlor',
-          address: incomingAddress,
-          city: selectedParlor?.city || null,
-          country: selectedParlor?.country || null,
-          lat: resolvedCoords?.lat ?? null,
-          lng: resolvedCoords?.lng ?? null,
+          address: isAtHome ? null : incomingAddress,
+          city: isAtHome ? null : selectedParlor?.city || null,
+          country: isAtHome ? null : selectedParlor?.country || null,
+          lat: isAtHome ? null : (resolvedCoords?.lat ?? null),
+          lng: isAtHome ? null : (resolvedCoords?.lng ?? null),
           created_by: userId,
         })
         .select()
@@ -679,6 +757,7 @@ export default function LogScoopModal({
   }
 
   async function handleFindNearMe() {
+    if (isAtHome) return
     if (showNearbyPicker && nearbyParlors.length > 0) {
       setShowNearbyPicker(false)
       return
@@ -854,16 +933,19 @@ export default function LogScoopModal({
     e.preventDefault()
     setErrorMsg('')
     const cleanName = newMakerName.trim()
-    const cleanAddress = newMakerAddress.trim() || selectedMatchAddress.trim()
-    const cleanCity = newMakerCity.trim()
-    const cleanCountry = newMakerCountry.trim()
+    const cleanAddress = isAtHome
+      ? ''
+      : newMakerAddress.trim() || selectedMatchAddress.trim()
+    const cleanCity = isAtHome ? '' : newMakerCity.trim()
+    const cleanCountry = isAtHome ? '' : newMakerCountry.trim()
     if (!cleanName) return
 
-    let resolvedCoords = hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
-      ? newMakerCoords
-      : null
+    let resolvedCoords =
+      !isAtHome && hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
+        ? newMakerCoords
+        : null
 
-    if (!resolvedCoords && (cleanAddress || cleanName || cleanCity || cleanCountry)) {
+    if (!isAtHome && !resolvedCoords && (cleanAddress || cleanName || cleanCity || cleanCountry)) {
       const geoQuery = [cleanAddress, cleanCity, cleanCountry].filter(Boolean).join(', ')
       resolvedCoords = await resolveCityLevelCoords(geoQuery || cleanName, cleanCountry)
     }
@@ -876,8 +958,8 @@ export default function LogScoopModal({
         address: cleanAddress || null,
         city: cleanCity || null,
         country: cleanCountry || null,
-        lat: resolvedCoords?.lat ?? null,
-        lng: resolvedCoords?.lng ?? null,
+        lat: isAtHome ? null : (resolvedCoords?.lat ?? null),
+        lng: isAtHome ? null : (resolvedCoords?.lng ?? null),
         created_by: userId,
       })
       .select()
@@ -935,9 +1017,13 @@ export default function LogScoopModal({
     return createdFlavor.id
   }
 
-  async function getShopLocationCoords() {
-    const maker = makers.find((m) => m.id === selectedMakerId)
-    if (maker && hasValidCoords(maker.lat, maker.lng)) {
+  async function getShopLocationCoords(maker) {
+    // Never geolocate or attach coordinates for "Scoop'd at Home" check-ins.
+    if (isAtHome || !maker) {
+      return null
+    }
+
+    if (hasValidCoords(maker.lat, maker.lng)) {
       return { lat: maker.lat, lng: maker.lng }
     }
 
@@ -970,7 +1056,7 @@ export default function LogScoopModal({
     setErrorMsg('')
 
     if (!selectedMakerId) {
-      setErrorMsg('Please select or add a Parlor or Packaged Brand first.')
+      setErrorMsg('Please select or add the Brand, Parlor, or Homemade maker.')
       return
     }
 
@@ -1001,7 +1087,8 @@ export default function LogScoopModal({
         photoUrl = publicUrlData.publicUrl
       }
 
-      const shopCoords = await getShopLocationCoords()
+      const currentMaker = makers.find((m) => m.id === selectedMakerId) || null
+      const shopCoords = isAtHome ? null : await getShopLocationCoords(currentMaker)
 
       const baseCheckInPayload = {
         user_id: userId,
@@ -1009,8 +1096,10 @@ export default function LogScoopModal({
         comment: comment.trim() || null,
         tasting_notes: selectedNotes,
         photo_url: photoUrl,
-        checkin_lat: shopCoords?.lat ?? null,
-        checkin_lng: shopCoords?.lng ?? null,
+        is_at_home: isAtHome,
+        location_label: isAtHome ? SCOOPD_AT_HOME_LABEL : null,
+        checkin_lat: isAtHome ? null : (shopCoords?.lat ?? null),
+        checkin_lng: isAtHome ? null : (shopCoords?.lng ?? null),
       }
 
       if (isMultiFlavor && ratingMode === 'individual') {
@@ -1096,7 +1185,7 @@ export default function LogScoopModal({
 
   const safeNearbyParlors = Array.isArray(nearbyParlors) ? nearbyParlors : []
   const activeMaker = makers.find((m) => m.id === selectedMakerId)
-  const activeMakerAddress = formatStoreAddress(activeMaker)
+  const activeMakerAddress = isAtHome ? '' : formatStoreAddress(activeMaker)
 
   return (
     <div className="fixed inset-0 z-[1200] isolate bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -1119,18 +1208,78 @@ export default function LogScoopModal({
         )}
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          {/* Where you're eating: Scoop'd at Home toggle (decoupled from Made By) */}
+          <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+                <Home className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span>{SCOOPD_AT_HOME_LABEL}</span>
+              </p>
+              <p className="text-[11px] text-amber-900/80 mt-0.5">
+                {isAtHome
+                  ? "Enjoy the Scoop'd at home!"
+                  : "Toggle on for pints, takeaways, or homemade scoops!"}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isAtHome}
+              onClick={() => {
+                const next = !isAtHome
+                setIsAtHome(next)
+                if (next) {
+                  setShowNearbyPicker(false)
+                  setParlorMatches([])
+                  setParlorSearchError('')
+                  setShowCityDropdown(false)
+                  setNewMakerAddress('')
+                  setNewMakerCity('')
+                  setNewMakerCountry('')
+                  setNewMakerCoords(null)
+                  setSelectedMatchAddress('')
+                }
+              }}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold border transition shrink-0 ${
+                isAtHome
+                  ? 'bg-pink-500 text-white border-pink-500 shadow-2xs'
+                  : 'bg-white text-gray-700 border-amber-300 hover:bg-amber-100/60'
+              }`}
+            >
+              {isAtHome ? 'At Home: ON' : 'At Home: OFF'}
+            </button>
+          </div>
+
+          {/* Made By: Brand, Parlor, or Homemade */}
           <div>
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <label className="text-xs font-semibold text-gray-700">Parlor or Brand</label>
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
+              <label className="text-xs font-semibold text-gray-700">
+                Made By (Brand, Parlor, or Homemade)
+              </label>
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
-                  onClick={handleFindNearMe}
-                  className="px-2.5 py-1 rounded-full bg-pink-50 border border-pink-200 text-[11px] font-bold text-pink-700 hover:bg-pink-100 flex items-center gap-1 transition"
+                  disabled={selectingHomemade}
+                  onClick={handleSelectHomemade}
+                  className="px-2.5 py-1 rounded-full bg-gray-50 border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-gray-100 flex items-center gap-1 transition disabled:opacity-50"
                 >
-                  <Navigation className="w-3 h-3" />
-                  <span>{showNearbyPicker ? 'Hide Nearby' : 'Find Near Me'}</span>
+                  {selectingHomemade ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <ChefHat className="w-3 h-3 text-pink-600" />
+                  )}
+                  <span>{HOMEMADE_MAKER_NAME}</span>
                 </button>
+                {!isAtHome && (
+                  <button
+                    type="button"
+                    onClick={handleFindNearMe}
+                    className="px-2.5 py-1 rounded-full bg-pink-50 border border-pink-200 text-[11px] font-bold text-pink-700 hover:bg-pink-100 flex items-center gap-1 transition"
+                  >
+                    <Navigation className="w-3 h-3" />
+                    <span>{showNearbyPicker ? 'Hide Nearby' : 'Find Near Me'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1144,7 +1293,7 @@ export default function LogScoopModal({
               </div>
             </div>
 
-            {showNearbyPicker && (
+            {!isAtHome && showNearbyPicker && (
               <div className="mb-2.5 p-3 rounded-2xl bg-pink-50/70 border border-pink-200 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-extrabold text-pink-900">
@@ -1209,7 +1358,11 @@ export default function LogScoopModal({
                 <div className="flex gap-1.5">
                   <input
                     type="text"
-                    placeholder="Shop or brand name (e.g., Salt & Straw, Jeni's)"
+                    placeholder={
+                      isAtHome
+                        ? "Brand name (e.g., Jeni's, Ben & Jerry's)"
+                        : "Brand or parlor name (e.g., Jeni's, Ben & Jerry's, Salt & Straw)"
+                    }
                     value={newMakerName}
                     onChange={(e) => {
                       setNewMakerName(e.target.value)
@@ -1218,28 +1371,30 @@ export default function LogScoopModal({
                     }}
                     className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
                   />
-                  <button
-                    type="button"
-                    disabled={searchingParlor}
-                    onClick={handleSearchMatchingParlor}
-                    className="px-3 py-2 rounded-xl bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center gap-1 shrink-0 disabled:opacity-50"
-                  >
-                    {searchingParlor ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Search className="w-3.5 h-3.5" />
-                    )}
-                    <span>Find Location</span>
-                  </button>
+                  {!isAtHome && (
+                    <button
+                      type="button"
+                      disabled={searchingParlor}
+                      onClick={handleSearchMatchingParlor}
+                      className="px-3 py-2 rounded-xl bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center gap-1 shrink-0 disabled:opacity-50"
+                    >
+                      {searchingParlor ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Search className="w-3.5 h-3.5" />
+                      )}
+                      <span>Find Location</span>
+                    </button>
+                  )}
                 </div>
 
-                {parlorSearchError && (
+                {!isAtHome && parlorSearchError && (
                   <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
                     {parlorSearchError}
                   </p>
                 )}
 
-                {parlorMatches.length > 0 && (
+                {!isAtHome && parlorMatches.length > 0 && (
                   <div className="rounded-xl border border-pink-200 bg-white divide-y divide-pink-100 max-h-48 overflow-y-auto">
                     {parlorMatches.map((match) => (
                       <button
@@ -1260,101 +1415,110 @@ export default function LogScoopModal({
                   </div>
                 )}
 
-                <input
-                  type="text"
-                  placeholder="Street address (Optional — auto-fills from Find Location)"
-                  value={newMakerAddress}
-                  onChange={(e) => {
-                    setNewMakerAddress(e.target.value)
-                    setSelectedMatchAddress('')
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs"
-                />
+                {!isAtHome && (
+                  <input
+                    type="text"
+                    placeholder="Street address (Optional for packaged brands or at-home pints)"
+                    value={newMakerAddress}
+                    onChange={(e) => {
+                      setNewMakerAddress(e.target.value)
+                      setSelectedMatchAddress('')
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs"
+                  />
+                )}
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className={isAtHome ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-3 gap-2'}>
                   <select
                     value={newMakerType}
                     onChange={(e) => setNewMakerType(e.target.value)}
                     className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
                   >
-                    <option value="parlor">Parlor</option>
                     <option value="packaged_brand">Packaged Brand</option>
+                    <option value="parlor">Parlor</option>
                     <option value="both">Both</option>
                   </select>
 
-                  <div ref={cityDropdownRef} className="relative">
-                    <input
-                      type="text"
-                      placeholder="City"
-                      value={newMakerCity}
-                      onFocus={() => setShowCityDropdown(true)}
-                      onChange={(e) => {
-                        setNewMakerCity(e.target.value)
-                        setNewMakerCoords(null)
-                        setSelectedMatchAddress('')
-                        setShowCityDropdown(true)
-                      }}
-                      className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
-                    />
+                  {!isAtHome && (
+                    <>
+                      <div ref={cityDropdownRef} className="relative">
+                        <input
+                          type="text"
+                          placeholder="City"
+                          value={newMakerCity}
+                          onFocus={() => setShowCityDropdown(true)}
+                          onChange={(e) => {
+                            setNewMakerCity(e.target.value)
+                            setNewMakerCoords(null)
+                            setSelectedMatchAddress('')
+                            setShowCityDropdown(true)
+                          }}
+                          className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
+                        />
 
-                    {showCityDropdown &&
-                      (loadingCitySuggestions || citySuggestions.length > 0) && (
-                        <div className="absolute left-0 right-0 sm:w-64 z-30 mt-1 max-h-44 overflow-y-auto rounded-xl border border-pink-200 bg-white shadow-lg py-1 text-xs">
-                          {loadingCitySuggestions && citySuggestions.length === 0 ? (
-                            <div className="px-3 py-2 text-[11px] text-gray-500 flex items-center gap-1.5">
-                              <Loader2 className="w-3 h-3 animate-spin text-pink-500" />
-                              <span>Finding cities...</span>
+                        {showCityDropdown &&
+                          (loadingCitySuggestions || citySuggestions.length > 0) && (
+                            <div className="absolute left-0 right-0 sm:w-64 z-30 mt-1 max-h-44 overflow-y-auto rounded-xl border border-pink-200 bg-white shadow-lg py-1 text-xs">
+                              {loadingCitySuggestions && citySuggestions.length === 0 ? (
+                                <div className="px-3 py-2 text-[11px] text-gray-500 flex items-center gap-1.5">
+                                  <Loader2 className="w-3 h-3 animate-spin text-pink-500" />
+                                  <span>Finding cities...</span>
+                                </div>
+                              ) : (
+                                citySuggestions.map((sug) => (
+                                  <button
+                                    key={sug.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setNewMakerCity(sug.city)
+                                      if (sug.country) {
+                                        setNewMakerCountry(sug.country)
+                                      }
+                                      setSelectedMatchAddress('')
+                                      if (hasValidCoords(sug.lat, sug.lng)) {
+                                        setNewMakerCoords({ lat: sug.lat, lng: sug.lng })
+                                      }
+                                      setShowCityDropdown(false)
+                                    }}
+                                    className="w-full text-left px-3 py-1.5 hover:bg-pink-50 transition"
+                                  >
+                                    <p className="font-bold text-gray-900 truncate">{sug.city}</p>
+                                    {sug.country && (
+                                      <p className="text-[10px] text-gray-500 truncate">
+                                        {sug.country}
+                                      </p>
+                                    )}
+                                  </button>
+                                ))
+                              )}
                             </div>
-                          ) : (
-                            citySuggestions.map((sug) => (
-                              <button
-                                key={sug.id}
-                                type="button"
-                                onClick={() => {
-                                  setNewMakerCity(sug.city)
-                                  if (sug.country) {
-                                    setNewMakerCountry(sug.country)
-                                  }
-                                  setSelectedMatchAddress('')
-                                  if (hasValidCoords(sug.lat, sug.lng)) {
-                                    setNewMakerCoords({ lat: sug.lat, lng: sug.lng })
-                                  }
-                                  setShowCityDropdown(false)
-                                }}
-                                className="w-full text-left px-3 py-1.5 hover:bg-pink-50 transition"
-                              >
-                                <p className="font-bold text-gray-900 truncate">{sug.city}</p>
-                                {sug.country && (
-                                  <p className="text-[10px] text-gray-500 truncate">
-                                    {sug.country}
-                                  </p>
-                                )}
-                              </button>
-                            ))
                           )}
-                        </div>
-                      )}
-                  </div>
+                      </div>
 
-                  <input
-                    type="text"
-                    placeholder="Country"
-                    value={newMakerCountry}
-                    onChange={(e) => {
-                      setNewMakerCountry(e.target.value)
-                      setNewMakerCoords(null)
-                      setSelectedMatchAddress('')
-                    }}
-                    className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
-                  />
+                      <input
+                        type="text"
+                        placeholder="Country"
+                        value={newMakerCountry}
+                        onChange={(e) => {
+                          setNewMakerCountry(e.target.value)
+                          setNewMakerCoords(null)
+                          setSelectedMatchAddress('')
+                        }}
+                        className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
+                      />
+                    </>
+                  )}
                 </div>
 
-                {(selectedMatchAddress || newMakerCoords) && (
+                {!isAtHome && (selectedMatchAddress || newMakerCoords) && (
                   <div className="text-[11px] font-semibold text-emerald-700 space-y-0.5">
-                    {selectedMatchAddress && <p className="truncate">Selected: {selectedMatchAddress}</p>}
+                    {selectedMatchAddress && (
+                      <p className="truncate">Selected: {selectedMatchAddress}</p>
+                    )}
                     {newMakerCoords && (
                       <p>
-                        Coordinates locked: {newMakerCoords.lat.toFixed(4)}, {newMakerCoords.lng.toFixed(4)}
+                        Coordinates locked: {newMakerCoords.lat.toFixed(4)},{' '}
+                        {newMakerCoords.lng.toFixed(4)}
                       </p>
                     )}
                   </div>
@@ -1365,7 +1529,7 @@ export default function LogScoopModal({
                   onClick={handleCreateMaker}
                   className="w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-semibold"
                 >
-                  Save Parlor / Brand
+                  Save Brand / Parlor
                 </button>
               </div>
             ) : (
@@ -1376,7 +1540,7 @@ export default function LogScoopModal({
                   className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm bg-white"
                 >
                   {makers.length === 0 && (
-                    <option value="">No parlors yet — tap Find Near Me or Add New</option>
+                    <option value="">No brands or parlors yet — tap Homemade or Add New</option>
                   )}
                   {makers.map((m) => {
                     const typeLabel =
@@ -1385,7 +1549,7 @@ export default function LogScoopModal({
                         : m.type === 'packaged_brand'
                           ? 'Brand'
                           : 'Parlor & Brand'
-                    const storeAddr = formatStoreAddress(m)
+                    const storeAddr = isAtHome ? '' : formatStoreAddress(m)
                     return (
                       <option key={m.id} value={m.id}>
                         {m.name} ({typeLabel}
@@ -1395,11 +1559,11 @@ export default function LogScoopModal({
                   })}
                 </select>
 
-                {activeMaker && (
+                {activeMaker && !isAtHome && (
                   <div className="px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-100 flex items-center gap-1.5 text-[11px] text-gray-600">
                     <MapPin className="w-3.5 h-3.5 text-pink-500 shrink-0" />
                     <span className="truncate">
-                      {activeMakerAddress || 'No address saved yet for this store'}
+                      {activeMakerAddress || 'No address saved yet for this maker'}
                     </span>
                   </div>
                 )}
@@ -1471,7 +1635,9 @@ export default function LogScoopModal({
                   type="text"
                   required
                   placeholder={
-                    isMultiFlavor ? `Flavor #${idx + 1} (e.g., Honey Lavender)` : 'e.g., Honey Lavender, Mint Chip'
+                    isMultiFlavor
+                      ? `Flavor #${idx + 1} (e.g., Honey Lavender)`
+                      : 'e.g., Honey Lavender, Mint Chip'
                   }
                   value={entry.name}
                   onChange={(e) =>
@@ -1593,7 +1759,9 @@ export default function LogScoopModal({
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Style (Optional)</label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Style (Optional)
+              </label>
               <select
                 value={flavors[0].baseStyle}
                 onChange={(e) => updateFlavorEntry(flavors[0].id, { baseStyle: e.target.value })}
@@ -1607,7 +1775,9 @@ export default function LogScoopModal({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Vessel (Optional)</label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Vessel (Optional)
+              </label>
               <select
                 value={vessel}
                 onChange={(e) => setVessel(e.target.value)}
@@ -1668,7 +1838,9 @@ export default function LogScoopModal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Comment (Optional)</label>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">
+              Comment (Optional)
+            </label>
             <textarea
               rows={2}
               placeholder="How did it taste?"
@@ -1691,8 +1863,17 @@ export default function LogScoopModal({
             </label>
 
             <span className="text-[11px] text-gray-400 flex items-center gap-1 max-w-[50%]">
-              <MapPin className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{activeMakerAddress || 'Shop location'}</span>
+              {isAtHome ? (
+                <>
+                  <Home className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                  <span className="truncate">{SCOOPD_AT_HOME_LABEL}</span>
+                </>
+              ) : (
+                <>
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{activeMakerAddress || 'Shop location'}</span>
+                </>
+              )}
             </span>
           </div>
 

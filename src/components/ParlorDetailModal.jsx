@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import { supabase } from '../lib/supabase'
 import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
 import { geocodeLocationQuery } from '../lib/parlorSearch'
-import { formatStoreAddress } from './LogScoopModal'
+import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from './LogScoopModal'
 import {
   X,
   MapPin,
@@ -13,6 +13,7 @@ import {
   Navigation,
   RotateCcw,
   Store,
+  Home,
   ChevronDown,
   ChevronUp,
 } from 'lucide-react'
@@ -61,6 +62,7 @@ export default function ParlorDetailModal({
   onLogAtParlor,
 }) {
   const makerFromProp = checkIn?.flavors?.makers || {}
+  const openedFromAtHomeCheckIn = isCheckInAtHome(checkIn)
   const initialMakerId =
     checkIn?.flavors?.maker_id ||
     makerFromProp?.id ||
@@ -74,16 +76,18 @@ export default function ParlorDetailModal({
     address: makerFromProp?.address || '',
     city: makerFromProp?.city || '',
     country: makerFromProp?.country || '',
-    lat: hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
-      ? makerFromProp.lat
-      : hasValidCoords(checkIn?.checkin_lat, checkIn?.checkin_lng)
-        ? checkIn.checkin_lat
-        : null,
-    lng: hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
-      ? makerFromProp.lng
-      : hasValidCoords(checkIn?.checkin_lat, checkIn?.checkin_lng)
-        ? checkIn.checkin_lng
-        : null,
+    lat:
+      !openedFromAtHomeCheckIn && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
+        ? makerFromProp.lat
+        : !openedFromAtHomeCheckIn && hasValidCoords(checkIn?.checkin_lat, checkIn?.checkin_lng)
+          ? checkIn.checkin_lat
+          : null,
+    lng:
+      !openedFromAtHomeCheckIn && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
+        ? makerFromProp.lng
+        : !openedFromAtHomeCheckIn && hasValidCoords(checkIn?.checkin_lat, checkIn?.checkin_lng)
+          ? checkIn.checkin_lng
+          : null,
   }))
 
   const [parlorCheckIns, setParlorCheckIns] = useState([])
@@ -128,12 +132,14 @@ export default function ParlorDetailModal({
           address: makerFromProp?.address || '',
           city: makerFromProp?.city || '',
           country: makerFromProp?.country || '',
-          lat: hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
-            ? makerFromProp.lat
-            : null,
-          lng: hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
-            ? makerFromProp.lng
-            : null,
+          lat:
+            !openedFromAtHomeCheckIn && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
+              ? makerFromProp.lat
+              : null,
+          lng:
+            !openedFromAtHomeCheckIn && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
+              ? makerFromProp.lng
+              : null,
         }
 
         if (resolvedMakerId) {
@@ -176,12 +182,12 @@ export default function ParlorDetailModal({
           }
 
           if (!hasValidCoords(latestMaker.lat, latestMaker.lng)) {
-            const rowWithCoords = list.find((r) =>
-              hasValidCoords(r.checkin_lat, r.checkin_lng)
+            const nonHomeRowWithCoords = list.find(
+              (r) => !isCheckInAtHome(r) && hasValidCoords(r.checkin_lat, r.checkin_lng)
             )
-            if (rowWithCoords) {
-              latestMaker.lat = rowWithCoords.checkin_lat
-              latestMaker.lng = rowWithCoords.checkin_lng
+            if (nonHomeRowWithCoords) {
+              latestMaker.lat = nonHomeRowWithCoords.checkin_lat
+              latestMaker.lng = nonHomeRowWithCoords.checkin_lng
             }
           }
         } else if (checkIn && active) {
@@ -226,7 +232,7 @@ export default function ParlorDetailModal({
     return () => {
       active = false
     }
-  }, [checkIn, initialMakerId])
+  }, [checkIn, initialMakerId, openedFromAtHomeCheckIn])
 
   const aggregatedFlavors = useMemo(() => {
     const map = new Map()
@@ -487,7 +493,7 @@ export default function ParlorDetailModal({
         {/* Map Section */}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-gray-800">Parlor Location</span>
+            <span className="text-xs font-bold text-gray-800">Location</span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -525,20 +531,20 @@ export default function ParlorDetailModal({
 
           {!loading && !hasCoords && (
             <p className="text-[11px] text-gray-400 text-center">
-              No map coordinates available for this location yet.
+              No map coordinates available for this maker yet.
             </p>
           )}
         </div>
 
-        {/* All Flavors Logged Here */}
+        {/* All Flavors Logged for This Maker */}
         <div className="space-y-2.5 pt-1">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h3 className="text-sm font-extrabold text-gray-900">
-                Flavors Logged Here ({aggregatedFlavors.length})
+                Flavors Logged ({aggregatedFlavors.length})
               </h3>
               <p className="text-[11px] text-gray-500">
-                Tap a flavor to filter check-ins at this parlor
+                Tap a flavor to filter check-ins for {makerDetails.name}
               </p>
             </div>
 
@@ -576,7 +582,7 @@ export default function ParlorDetailModal({
           {loading ? (
             <div className="py-5 flex items-center justify-center gap-2 text-xs text-gray-400">
               <Loader2 className="w-4 h-4 animate-spin text-pink-500" />
-              <span>Loading flavors logged at this spot...</span>
+              <span>Loading flavors logged...</span>
             </div>
           ) : aggregatedFlavors.length === 0 ? (
             <div className="p-4 rounded-2xl bg-pink-50/40 border border-pink-100 text-center text-xs text-gray-500">
@@ -645,7 +651,7 @@ export default function ParlorDetailModal({
           )}
         </div>
 
-        {/* Recent Check-Ins at This Spot */}
+        {/* Recent Check-Ins */}
         {!loading && visibleCheckIns.length > 0 && (
           <div className="space-y-2 pt-2 border-t border-gray-100">
             <div className="flex items-center justify-between">
@@ -684,6 +690,7 @@ export default function ParlorDetailModal({
                       .join(', ')
                   : row?.flavors?.name || entries[0]?.name || 'Scoop'
                 const rowRating = getRowRatingValue(row)
+                const rowAtHome = isCheckInAtHome(row)
 
                 return (
                   <div
@@ -691,7 +698,7 @@ export default function ParlorDetailModal({
                     className="rounded-xl bg-pink-50/30 border border-pink-100/80 px-3 py-2 text-xs space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex items-center gap-1 flex-wrap">
                         <button
                           type="button"
                           onClick={() => {
@@ -704,8 +711,14 @@ export default function ParlorDetailModal({
                         >
                           @{row.profiles?.username || 'scooper'}
                         </button>
-                        <span className="text-gray-600"> logged </span>
+                        <span className="text-gray-600">logged</span>
                         <strong className="text-gray-900">{labelText}</strong>
+                        {rowAtHome && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[10px]">
+                            <Home className="w-2.5 h-2.5 text-amber-700" />
+                            <span>{row.location_label || SCOOPD_AT_HOME_LABEL}</span>
+                          </span>
+                        )}
                       </div>
                       <span className="font-extrabold text-pink-600 shrink-0">
                         {isIndividual

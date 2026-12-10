@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
 import { VESSELS, DEFAULT_TASTING_NOTES } from '../constants/iceCreamOptions'
-import { X, Camera, Trash2 } from 'lucide-react'
+import { isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from './LogScoopModal'
+import { X, Camera, Trash2, Home } from 'lucide-react'
 
 const RATING_VALUES = Array.from({ length: 11 }, (_, idx) => idx * 0.5)
 
 export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [rating, setRating] = useState(Number(item.rating))
+  const [isAtHome, setIsAtHome] = useState(() => isCheckInAtHome(item))
   const [vessel, setVessel] = useState(item.vessel || '')
   const [selectedNotes, setSelectedNotes] = useState(
     Array.isArray(item.tasting_notes) ? item.tasting_notes : []
@@ -57,15 +59,24 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         nextPhotoUrl = publicUrlData.publicUrl
       }
 
+      const updatePayload = {
+        rating,
+        vessel: vessel || null,
+        comment: comment.trim() || null,
+        tasting_notes: selectedNotes,
+        photo_url: nextPhotoUrl,
+        is_at_home: isAtHome,
+        location_label: isAtHome ? SCOOPD_AT_HOME_LABEL : null,
+      }
+
+      if (isAtHome) {
+        updatePayload.checkin_lat = null
+        updatePayload.checkin_lng = null
+      }
+
       const { error: updateError } = await supabase
         .from('check_ins')
-        .update({
-          rating,
-          vessel: vessel || null,
-          comment: comment.trim() || null,
-          tasting_notes: selectedNotes,
-          photo_url: nextPhotoUrl,
-        })
+        .update(updatePayload)
         .eq('id', item.id)
         .eq('user_id', userId)
 
@@ -101,6 +112,33 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         )}
 
         <form onSubmit={handleSave} className="mt-4 space-y-4">
+          <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+                <Home className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span>{SCOOPD_AT_HOME_LABEL}</span>
+              </p>
+              <p className="text-[11px] text-amber-900/80 mt-0.5">
+                {isAtHome
+                  ? 'Marked as at home without location coordinates.'
+                  : 'Toggle on if you had this scoop at home.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isAtHome}
+              onClick={() => setIsAtHome((prev) => !prev)}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold border transition shrink-0 ${
+                isAtHome
+                  ? 'bg-pink-500 text-white border-pink-500 shadow-2xs'
+                  : 'bg-white text-gray-700 border-amber-300 hover:bg-amber-100/60'
+              }`}
+            >
+              {isAtHome ? 'At Home: ON' : 'At Home: OFF'}
+            </button>
+          </div>
+
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="text-xs font-semibold text-gray-700">Rating (Required)</label>

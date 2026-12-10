@@ -7,9 +7,17 @@ const OVERPASS_URLS = [
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 const PHOTON_URL = "https://photon.komoot.io/api/";
 
+const DEBUG_PARLOR_SEARCH = false;
+
 const ICE_CREAM_KEYWORDS = [
   "ice cream",
   "ice_cream",
+  "ice_cream_dessert",
+  "desserts",
+  "desserts_and_ice_cream",
+  "ice cream and dessert",
+  "sweet cow",
+  "ice_cream_and_desserts",
   "gelato",
   "gelateria",
   "frozen yogurt",
@@ -23,7 +31,12 @@ const ICE_CREAM_KEYWORDS = [
   "custard",
   "frozen custard",
   "paleta",
+  "paletas",
   "kulfi",
+  "dondurma",
+  "italian ice",
+  "snow cone",
+  "shaved ice",
   "rolled ice cream",
   "creamery",
   "parlor",
@@ -32,6 +45,9 @@ const ICE_CREAM_KEYWORDS = [
   "cone",
   "icecream",
 ];
+
+const NON_SCOOP_BLOCK_REGEX =
+  /\b(burger|burgers|chipotle|taco|tacos|burrito|burritos|quesadilla|mexican\s+restaurant|pizza|pizzeria|sushi|ramen|pho|bbq|barbecue|steak|steakhouse|wing|wings|sandwich|sandwiches|sub|subs|hoagie|deli|donut|donuts|doughnut|doughnuts|bagel|bagels|coffee|cafe|café|espresso|tea\s+house|brewery|brewpub|cocktail|bar\b|pub\b|tavern|winery|salad|poke|noodle|dumpling|thai\s+restaurant|indian\s+restaurant|chinese\s+restaurant|italian\s+restaurant|vegetarian\s+restaurant)\b/i;
 
 const STREET_SUFFIX_REGEX =
   /\b(st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|way|pl|place|ct|court|pkwy|parkway|cir|circle|ter|terrace|pde|parade|cres|crescent|esp|esplanade|qy|quay|hwy|highway|walk|grove|rise|mews|sq|square|alley|arcade|bnd|bend|cl|close|cct|circuit|pk|park|tce|trce)\b/i;
@@ -115,9 +131,22 @@ function looksLikeIceCreamSpot({
     .replaceAll("_", " ")
     .toLowerCase();
 
-  return ICE_CREAM_KEYWORDS.some((kw) =>
-    haystack.includes(kw.replaceAll("_", " "))
+  if (!haystack.trim()) return false;
+
+  if (NON_SCOOP_BLOCK_REGEX.test(haystack)) {
+    return false;
+  }
+
+  return (
+    ICE_CREAM_KEYWORDS.some((kw) =>
+      haystack.includes(kw.replaceAll("_", " "))
+    ) || /\b(dessert|bakery|pastry|confectionery|sweet)\b/i.test(haystack)
   );
+}
+
+function logSearchDiagnostics(payload) {
+  if (!DEBUG_PARLOR_SEARCH) return;
+  console.log("[Scoop'd Parlor Search]", payload);
 }
 
 function normalizeOvertureFeature(feature, originLat, originLng, index) {
@@ -130,13 +159,17 @@ function normalizeOvertureFeature(feature, originLat, originLng, index) {
   const lat = typeof coords?.[1] === "number" ? coords[1] : null;
 
   const props = feature?.properties || feature || {};
-  const taxonomy = props.taxonomy || {};
+  const taxonomy = props.taxonomy || props.categories || {};
   const primaryCategory =
     taxonomy.primary ||
     props.basic_category ||
     props.category ||
     "Ice Cream & Dessert";
-  const hierarchy = Array.isArray(taxonomy.hierarchy) ? taxonomy.hierarchy : [];
+  const hierarchy = Array.isArray(taxonomy.hierarchy)
+    ? taxonomy.hierarchy
+    : Array.isArray(taxonomy.alternate)
+      ? taxonomy.alternate
+      : [];
   const basicCategory = props.basic_category || props.category || "";
 
   const name =
@@ -164,13 +197,12 @@ function normalizeOvertureFeature(feature, originLat, originLng, index) {
       : null;
 
   return {
-    id: feature?.id || props.id || `overture-${index}-${lat}-${lng}`,
+    id: feature?.id || props.id || `spot-${index}-${lat}-${lng}`,
     name,
     category: String(primaryCategory).replaceAll("_", " "),
     basicCategory,
     hierarchy,
-    source: "overture",
-    sourceLabel: "Overture",
+    sourceLabel: "Parlor",
     lat,
     lng,
     street,
@@ -190,9 +222,9 @@ function normalizeOvertureFeature(feature, originLat, originLng, index) {
   };
 }
 
-async function queryOverturePlaces({ lat, lng, radiusMeters, query = "", signal }) {
+async function queryOverturePlaces({ lat, lng, radiusMeters, signal }) {
   if (!OVERTURE_API_KEY) {
-    return [];
+    return { rawNormalized: [], matched: [] };
   }
 
   const clampedRadius = Math.min(Math.max(Number(radiusMeters) || 3200, 100), 25000);
@@ -204,10 +236,6 @@ async function queryOverturePlaces({ lat, lng, radiusMeters, query = "", signal 
     format: "geojson",
     limit: "100",
   });
-
-  if (query && query.trim().length >= 2) {
-    params.set("name_prefix", query.trim());
-  }
 
   const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 12000);
 
@@ -222,7 +250,7 @@ async function queryOverturePlaces({ lat, lng, radiusMeters, query = "", signal 
     });
 
     if (!response.ok) {
-      throw new Error(`Overture Places request failed (${response.status})`);
+      throw new Error(`Places request failed (${response.status})`);
     }
 
     const data = await response.json();
@@ -238,12 +266,10 @@ async function queryOverturePlaces({ lat, lng, radiusMeters, query = "", signal 
       .map((feat, idx) => normalizeOvertureFeature(feat, lat, lng, idx))
       .filter((item) => item.lat !== null && item.lng !== null);
 
-    if (query && query.trim()) {
-      return normalized;
-    }
-
-    const matched = normalized.filter((item) => item._matchesParlor);
-    return matched.length > 0 ? matched : normalized.slice(0, 20);
+    return {
+      rawNormalized: normalized,
+      matched: normalized.filter((item) => item._matchesParlor),
+    };
   } finally {
     cleanup();
   }
@@ -268,13 +294,16 @@ function normalizeOverpassElement(el, originLat, originLng) {
 
   const dist = distanceMeters(originLat, originLng, lat, lng);
 
+  if (NON_SCOOP_BLOCK_REGEX.test(`${name} ${amenity}`)) {
+    return null;
+  }
+
   return {
-    id: `osm-${el.type}-${el.id}`,
+    id: `place-${el.type}-${el.id}`,
     name,
     category: amenity.replaceAll("_", " "),
     basicCategory: amenity,
-    source: "osm",
-    sourceLabel: "OSM",
+    sourceLabel: "Parlor",
     lat,
     lng,
     street,
@@ -285,6 +314,7 @@ function normalizeOverpassElement(el, originLat, originLng) {
     openingHours: tags.opening_hours || "",
     distanceMeters: dist,
     distanceLabel: dist !== null ? formatDistance(dist) : "",
+    _matchesParlor: true,
   };
 }
 
@@ -297,12 +327,8 @@ async function queryOverpassFallback({ lat, lng, radiusMeters, signal }) {
       way["amenity"="ice_cream"](around:${r},${lat},${lng});
       node["shop"="ice_cream"](around:${r},${lat},${lng});
       way["shop"="ice_cream"](around:${r},${lat},${lng});
-      node["shop"="pastry"](around:${r},${lat},${lng});
-      way["shop"="pastry"](around:${r},${lat},${lng});
-      node["shop"="confectionery"](around:${r},${lat},${lng});
-      way["shop"="confectionery"](around:${r},${lat},${lng});
-      node["name"~"(ice cream|gelato|gelateria|froyo|frozen yogurt|soft serve|sorbet|custard|creamery|parlor|parlour|scoop|dessert|bakery)",i](around:${r},${lat},${lng});
-      way["name"~"(ice cream|gelato|gelateria|froyo|frozen yogurt|soft serve|sorbet|custard|creamery|parlor|parlour|scoop|dessert|bakery)",i](around:${r},${lat},${lng});
+      node["name"~"(ice cream|gelato|gelateria|froyo|frozen yogurt|soft serve|sorbet|custard|creamery|parlor|parlour|scoop|paleta|kulfi|sweet cow)",i](around:${r},${lat},${lng});
+      way["name"~"(ice cream|gelato|gelateria|froyo|frozen yogurt|soft serve|sorbet|custard|creamery|parlor|parlour|scoop|paleta|kulfi|sweet cow)",i](around:${r},${lat},${lng});
     );
     out center 50;
   `;
@@ -324,7 +350,7 @@ async function queryOverpassFallback({ lat, lng, radiusMeters, signal }) {
       const rawText = await response.text();
       if (!response.ok) {
         lastError = new Error(
-          `Overpass fallback failed (${response.status}) at ${endpoint}`
+          `Fallback request failed (${response.status}) at ${endpoint}`
         );
         continue;
       }
@@ -345,7 +371,7 @@ async function queryOverpassFallback({ lat, lng, radiusMeters, signal }) {
     }
   }
 
-  throw lastError || new Error("All Overpass fallback endpoints failed");
+  throw lastError || new Error("All fallback endpoints failed");
 }
 
 async function queryNominatimFallback({ lat, lng, radiusMeters, query = "", signal }) {
@@ -358,40 +384,43 @@ async function queryNominatimFallback({ lat, lng, radiusMeters, query = "", sign
   const top = (lat + deltaDeg).toFixed(5);
   const bottom = (lat - deltaDeg).toFixed(5);
 
-  const searchTerm =
-    query && query.trim() ? `${query.trim()} ice cream` : "ice cream";
+  const terms =
+    query && query.trim()
+      ? [`${query.trim()} ice cream`, "Sweet Cow ice cream"]
+      : ["ice cream", "Sweet Cow ice cream"];
 
-  const params = new URLSearchParams({
-    q: searchTerm,
-    format: "jsonv2",
-    addressdetails: "1",
-    limit: "20",
-    viewbox: `${left},${top},${right},${bottom}`,
-    bounded: "1",
-  });
+  const allItems = [];
 
-  const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 8000);
-
-  try {
-    const response = await fetch(`${NOMINATIM_URL}?${params.toString()}`, {
-      headers: {
-        Accept: "application/json",
-      },
-      signal: reqSignal,
+  for (const searchTerm of terms) {
+    const params = new URLSearchParams({
+      q: searchTerm,
+      format: "jsonv2",
+      addressdetails: "1",
+      limit: "20",
+      viewbox: `${left},${top},${right},${bottom}`,
+      bounded: "1",
     });
 
-    if (!response.ok) {
-      return [];
-    }
+    const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 8000);
 
-    const items = await response.json();
-    if (!Array.isArray(items)) return [];
+    try {
+      const response = await fetch(`${NOMINATIM_URL}?${params.toString()}`, {
+        headers: {
+          Accept: "application/json",
+        },
+        signal: reqSignal,
+      });
 
-    return items
-      .map((item, idx) => {
+      if (!response.ok) continue;
+
+      const items = await response.json();
+      if (!Array.isArray(items)) continue;
+
+      for (let idx = 0; idx < items.length; idx += 1) {
+        const item = items[idx];
         const spotLat = Number(item.lat);
         const spotLng = Number(item.lon);
-        if (Number.isNaN(spotLat) || Number.isNaN(spotLng)) return null;
+        if (Number.isNaN(spotLat) || Number.isNaN(spotLng)) continue;
 
         const dist = distanceMeters(lat, lng, spotLat, spotLng);
         const addr = item.address || {};
@@ -403,13 +432,18 @@ async function queryNominatimFallback({ lat, lng, radiusMeters, query = "", sign
         const city = addr.city || addr.town || addr.village || addr.suburb || "";
         const region = addr.state || "";
 
-        return {
-          id: item.place_id ? `nom-${item.place_id}` : `nom-${idx}-${spotLat}`,
+        if (NON_SCOOP_BLOCK_REGEX.test(`${name} ${item.type || ""}`)) {
+          continue;
+        }
+
+        allItems.push({
+          id: item.place_id
+            ? `place-nom-${item.place_id}-${idx}`
+            : `place-nom-${idx}-${spotLat}`,
           name,
           category: (item.type || item.category || "Ice Cream").replaceAll("_", " "),
           basicCategory: item.type || "ice_cream",
-          source: "osm",
-          sourceLabel: "OSM",
+          sourceLabel: "Parlor",
           lat: spotLat,
           lng: spotLng,
           street,
@@ -423,15 +457,17 @@ async function queryNominatimFallback({ lat, lng, radiusMeters, query = "", sign
           openingHours: "",
           distanceMeters: dist,
           distanceLabel: dist !== null ? formatDistance(dist) : "",
-        };
-      })
-      .filter(Boolean);
-  } catch (err) {
-    if (err?.name === "AbortError" && signal?.aborted) throw err;
-    return [];
-  } finally {
-    cleanup();
+          _matchesParlor: true,
+        });
+      }
+    } catch (err) {
+      if (err?.name === "AbortError" && signal?.aborted) throw err;
+    } finally {
+      cleanup();
+    }
   }
+
+  return allItems;
 }
 
 function mergeAndSortResults(primaryList, fallbackList) {
@@ -466,72 +502,81 @@ export async function searchNearbyParlors({
   signal,
 }) {
   if (typeof lat !== "number" || typeof lng !== "number") {
-    return { results: [], sourceUsed: "none" };
+    return { results: [] };
   }
 
-  let overtureResults = [];
-  let overtureSucceeded = false;
+  let primaryResults = [];
+  let overtureRawNormalized = [];
+  let primarySucceeded = false;
 
   try {
-    overtureResults = await queryOverturePlaces({
+    const overturePayload = await queryOverturePlaces({
+      lat,
+      lng,
+      radiusMeters,
+      signal,
+    });
+    overtureRawNormalized = overturePayload.rawNormalized;
+    primaryResults = overturePayload.matched;
+    primarySucceeded = true;
+  } catch (err) {
+    if (err?.name === "AbortError" && signal?.aborted) throw err;
+  }
+
+  let overpassResults = [];
+  let nominatimResults = [];
+
+  // Always run Overpass for dedicated ice cream/parlor tags; if Overpass yields
+  // nothing or Overture had few parlor matches, also run Nominatim.
+  try {
+    overpassResults = await queryOverpassFallback({
+      lat,
+      lng,
+      radiusMeters,
+      signal,
+    });
+  } catch (err) {
+    if (err?.name === "AbortError" && signal?.aborted) throw err;
+  }
+
+  if (primaryResults.length + overpassResults.length < 8) {
+    nominatimResults = await queryNominatimFallback({
       lat,
       lng,
       radiusMeters,
       query,
       signal,
     });
-    overtureSucceeded = true;
-  } catch (err) {
-    if (err?.name === "AbortError" && signal?.aborted) throw err;
   }
 
-  let osmResults = [];
-  if (!overtureSucceeded || overtureResults.length < 3) {
-    try {
-      osmResults = await queryOverpassFallback({
-        lat,
-        lng,
-        radiusMeters,
-        signal,
-      });
-    } catch (err) {
-      if (err?.name === "AbortError" && signal?.aborted) throw err;
-    }
-
-    if (overtureResults.length + osmResults.length < 3) {
-      const nominatimResults = await queryNominatimFallback({
-        lat,
-        lng,
-        radiusMeters,
-        query,
-        signal,
-      });
-      osmResults = mergeAndSortResults(osmResults, nominatimResults);
-    }
-  }
-
+  const fallbackCombined = mergeAndSortResults(overpassResults, nominatimResults);
   const normalizedQuery = query.trim().toLowerCase();
-  const merged = mergeAndSortResults(overtureResults, osmResults).filter((item) => {
+
+  const merged = mergeAndSortResults(primaryResults, fallbackCombined).filter((item) => {
     if (!normalizedQuery) return true;
     const hierarchyText = Array.isArray(item.hierarchy)
       ? item.hierarchy.join(" ")
       : "";
-    return [item.name, item.category, hierarchyText, item.address]
+    return [item.name, item.category, hierarchyText, item.address, item.city]
       .join(" ")
       .toLowerCase()
       .includes(normalizedQuery);
   });
 
-  const sourceUsed =
-    overtureResults.length > 0 && osmResults.length > 0
-      ? "overture+osm"
-      : overtureResults.length > 0
-        ? "overture"
-        : osmResults.length > 0
-          ? "osm"
-          : "none";
+  logSearchDiagnostics({
+    lat,
+    lng,
+    radiusMeters,
+    query,
+    primarySucceeded,
+    overtureRawCount: overtureRawNormalized.length,
+    overtureMatchedCount: primaryResults.length,
+    overpassCount: overpassResults.length,
+    nominatimCount: nominatimResults.length,
+    mergedCount: merged.length,
+  });
 
-  return { results: merged, sourceUsed };
+  return { results: merged };
 }
 
 function isStreetLikeText(value = "") {
@@ -588,7 +633,7 @@ function buildPhotonFeatureResult(feature, index, fallbackQuery) {
       .join(", ") || fallbackQuery;
 
   return {
-    id: p.osm_id ? `photon-${p.osm_id}` : `photon-${index}`,
+    id: p.osm_id ? `loc-photon-${p.osm_id}-${index}` : `loc-photon-${index}`,
     name: placeName || streetAddress || city || fallbackQuery,
     placeName,
     label,
@@ -663,7 +708,9 @@ async function queryNominatimGeocode(trimmed, signal) {
             .join(", ") || String(item?.display_name || trimmed);
 
         return {
-          id: item?.place_id ? `nom-geo-${item.place_id}` : `nom-geo-${idx}`,
+          id: item?.place_id
+            ? `loc-nom-${item.place_id}-${idx}`
+            : `loc-nom-${idx}`,
           name: placeName || streetAddress || city || trimmed,
           placeName,
           label,
@@ -730,8 +777,6 @@ export async function suggestParlorLocations({
 }) {
   const trimmed = String(query || "").trim();
 
-  // Always search globally first so queries like "Duck Island Auckland"
-  // or "2/143 Hurstmere Road" are never locked to the user's current GPS.
   const geoResults = trimmed ? await geocodeLocationQuery(trimmed, signal) : [];
   const safeGeo = Array.isArray(geoResults) ? geoResults : [];
 
@@ -768,7 +813,7 @@ export async function suggestParlorLocations({
       .join(", ");
 
     return {
-      id: spot.id || `nearby-sug-${idx}`,
+      id: spot.id ? `${spot.id}-${idx}` : `nearby-sug-${idx}`,
       name: spotName || streetAddress || city || trimmed,
       placeName: spotName,
       label,

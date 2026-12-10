@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
-import { formatStoreAddress } from './LogScoopModal'
-import { MessageCircle, Send, Pencil, Trash2 } from 'lucide-react'
+import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from './LogScoopModal'
+import { MessageCircle, Send, Pencil, Trash2, Home } from 'lucide-react'
 
 function formatCheckInRating(value) {
   const num = Number(value ?? 0)
@@ -42,7 +42,9 @@ export default function ScoopCard({
   const isCombo =
     item?.flavor_breakdown?.mode === 'combo' ||
     (!item?.flavor_breakdown?.mode && Boolean(item.flavors?.name?.includes(' + ')))
-  const formattedAddress = formatStoreAddress(item)
+  const atHome = isCheckInAtHome(item)
+  const formattedAddress = atHome ? '' : formatStoreAddress(item)
+  const makerName = item.flavors?.makers?.name || ''
 
   const displayedCheckInRating = isIndividualBreakdown
     ? formatCheckInRating(
@@ -212,7 +214,7 @@ export default function ScoopCard({
           </div>
         </div>
 
-        {/* Full-width flavor pills & parlor location */}
+        {/* Full-width flavor pills & maker/home location */}
         {isIndividualBreakdown ? (
           <div className="flex flex-wrap gap-1.5">
             {flavorEntries.map((entry) => (
@@ -235,20 +237,29 @@ export default function ScoopCard({
           )
         )}
 
-        <p className="text-xs text-pink-600 font-medium leading-relaxed">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onSelectParlorDetail && onSelectParlorDetail(item)
-            }}
-            className="hover:underline text-left font-semibold"
-            title="View parlor map and all flavors logged here"
-          >
-            {item.flavors?.makers?.name}
-          </button>
-          {formattedAddress ? ` • ${formattedAddress}` : ''}
-        </p>
+        <div className="text-xs font-medium leading-relaxed flex items-center gap-1.5 flex-wrap">
+          {makerName && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onSelectParlorDetail && onSelectParlorDetail(item)
+              }}
+              className="text-pink-600 hover:underline text-left font-semibold"
+              title="View brand/parlor details and flavors"
+            >
+              {makerName}
+            </button>
+          )}
+          {atHome ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[11px]">
+              <Home className="w-3 h-3 text-amber-700" />
+              <span>{item.location_label || SCOOPD_AT_HOME_LABEL}</span>
+            </span>
+          ) : formattedAddress ? (
+            <span className="text-pink-600">• {formattedAddress}</span>
+          ) : null}
+        </div>
 
         {flavorAvg && (
           <p className="text-[11px] text-amber-800 font-semibold">

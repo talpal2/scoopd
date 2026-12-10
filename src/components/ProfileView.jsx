@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
 import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
-import { formatStoreAddress } from './LogScoopModal'
+import { geocodeLocationQuery } from '../lib/parlorSearch'
+import { formatStoreAddress, isCheckInAtHome } from './LogScoopModal'
 import BadgesSection from './BadgesSection'
 import EditCheckInModal from './EditCheckInModal'
 import {
@@ -61,21 +62,62 @@ function formatCheckInRating(value) {
     : roundedTwo.toFixed(2)
 }
 
+function hasValidCoords(lat, lng) {
+  return (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng)
+  )
+}
+
 function getScoopCoords(item) {
-  const lat =
-    typeof item.checkin_lat === 'number'
-      ? item.checkin_lat
-      : typeof item.flavors?.makers?.lat === 'number'
-        ? item.flavors.makers.lat
-        : null
-  const lng =
-    typeof item.checkin_lng === 'number'
-      ? item.checkin_lng
-      : typeof item.flavors?.makers?.lng === 'number'
-        ? item.flavors.makers.lng
-        : null
-  if (lat === null || lng === null) return null
+  if (isCheckInAtHome(item)) return null
+
+  const lat = hasValidCoords(item.checkin_lat, item.checkin_lng)
+    ? item.checkin_lat
+    : hasValidCoords(item.flavors?.makers?.lat, item.flavors?.makers?.lng)
+      ? item.flavors.makers.lat
+      : null
+  const lng = hasValidCoords(item.checkin_lat, item.checkin_lng)
+    ? item.checkin_lng
+    : hasValidCoords(item.flavors?.makers?.lat, item.flavors?.makers?.lng)
+      ? item.flavors.makers.lng
+      : null
+
+  if (!hasValidCoords(lat, lng)) return null
   return { lat, lng }
+}
+
+function getTopScoopCountry(scoops) {
+  const counts = new Map()
+
+  for (const item of Array.isArray(scoops) ? scoops : []) {
+    if (isCheckInAtHome(item)) continue
+    const rawCountry = String(item?.flavors?.makers?.country || '').trim()
+    if (!rawCountry) continue
+
+    const key = rawCountry.toLowerCase()
+    const current = counts.get(key) || {
+      country: rawCountry,
+      count: 0,
+      coordsList: [],
+    }
+    current.count += 1
+    const coords = getScoopCoords(item)
+    if (coords) {
+      current.coordsList.push([coords.lat, coords.lng])
+    }
+    counts.set(key, current)
+  }
+
+  let winner = null
+  for (const entry of counts.values()) {
+    if (!winner || entry.count > winner.count) {
+      winner = entry
+    }
+  }
+  return winner
 }
 
 function isComboCheckIn(item) {
@@ -129,33 +171,66 @@ function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
   const mapInstanceRef = useRef(null)
   const markersLayerRef = useRef(null)
   const currentLocLayerRef = useRef(null)
-  const pinnedBoundsRef = useRef(null)
+  const topCountryBoundsRef = useRef([])
+  const geocodedCountryCenterRef = useRef(null)
+  const hasCenteredOnOpenRef = useRef(false)
 
   const [selectedCountry, setSelectedCountry] = useState('all')
   const [locatingUser, setLocatingUser] = useState(false)
   const [mapNotice, setMapNotice] = useState('')
 
-  const pinnedScoops = scoops
-    .map((item) => ({ item, coords: getScoopCoords(item) }))
-    .filter(({ item, coords }) => {
-      if (!coords) return false
-      if (selectedCountry === 'all') return true
-      return (item.flavors?.makers?.country || '').trim() === selectedCountry
-    })
+  const topCountryInfo = useMemo(() => getTopScoopCountry(scoops), [scoops])
 
-  const applyDefaultMapView = useCallback(() => {
-    const map = mapInstanceRef.current
-    if (!map) return
+  const pinnedScoops = useMemo(() => {
+    return scoops
+      .map((item) => ({ item, coords: getScoopCoords(item) }))
+      .filter(({ item, coords }) => {
+        if (!coords) return false
+        if (selectedCountry === 'all') return true
+        return (item.flavors?.makers?.country || '').trim() === selectedCountry
+      })
+  }, [scoops, selectedCountry])
 
-    const bounds = pinnedBoundsRef.current
-    if (bounds && bounds.length === 1) {
-      map.setView(bounds[0], 11, { animate: true })
-    } else if (bounds && bounds.length > 1) {
-      map.fitBounds(L.latLngBounds(bounds), { padding: [36, 36], maxZoom: 12, animate: true })
-    } else {
-      map.setView([25, 10], 2, { animate: true })
-    }
-  }, [])
+  const applyDefaultMapView = useCallback(
+    (animate = true) => {
+      const map = mapInstanceRef.current
+      if (!map) return
+
+      if (selectedCountry === 'all') {
+        const countryCoords = topCountryBoundsRef.current
+        if (countryCoords && countryCoords.length === 1) {
+          map.setView(countryCoords[0], 6, { animate })
+          return
+        }
+        if (countryCoords && countryCoords.length > 1) {
+          map.fitBounds(L.latLngBounds(countryCoords), {
+            padding: [36, 36],
+            maxZoom: 8,
+            animate,
+          })
+          return
+        }
+        if (geocodedCountryCenterRef.current) {
+          map.setView(geocodedCountryCenterRef.current, 5, { animate })
+          return
+        }
+      }
+
+      const allPinnedLatLngs = pinnedScoops.map(({ coords }) => [coords.lat, coords.lng])
+      if (allPinnedLatLngs.length === 1) {
+        map.setView(allPinnedLatLngs[0], 9, { animate })
+      } else if (allPinnedLatLngs.length > 1) {
+        map.fitBounds(L.latLngBounds(allPinnedLatLngs), {
+          padding: [36, 36],
+          maxZoom: 12,
+          animate,
+        })
+      } else {
+        map.setView([25, 10], 2, { animate })
+      }
+    },
+    [pinnedScoops, selectedCountry]
+  )
 
   const handleGoToCurrentLocation = useCallback(() => {
     const map = mapInstanceRef.current
@@ -197,9 +272,13 @@ function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return
 
+    const initialCenter =
+      topCountryInfo?.coordsList?.[0] ?? [25, 10]
+    const initialZoom = topCountryInfo?.coordsList?.length ? 5 : 2
+
     const map = L.map(mapContainerRef.current, {
-      center: [25, 10],
-      zoom: 2,
+      center: initialCenter,
+      zoom: initialZoom,
       minZoom: 2,
       worldCopyJump: true,
     })
@@ -228,7 +307,36 @@ function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
       markersLayerRef.current = null
       currentLocLayerRef.current = null
     }
-  }, [])
+  }, [topCountryInfo])
+
+  useEffect(() => {
+    let active = true
+    geocodedCountryCenterRef.current = null
+
+    async function resolveTopCountryFallback() {
+      if (
+        !topCountryInfo?.country ||
+        (topCountryInfo.coordsList && topCountryInfo.coordsList.length > 0)
+      ) {
+        return
+      }
+      const results = await geocodeLocationQuery(topCountryInfo.country)
+      const match = Array.isArray(results)
+        ? results.find((r) => hasValidCoords(r.lat, r.lng))
+        : null
+      if (active && match && mapInstanceRef.current) {
+        geocodedCountryCenterRef.current = [match.lat, match.lng]
+        if (selectedCountry === 'all') {
+          mapInstanceRef.current.setView([match.lat, match.lng], 5, { animate: false })
+        }
+      }
+    }
+
+    resolveTopCountryFallback()
+    return () => {
+      active = false
+    }
+  }, [topCountryInfo, selectedCountry])
 
   useEffect(() => {
     const map = mapInstanceRef.current
@@ -236,10 +344,16 @@ function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
     if (!map || !markersLayer) return
 
     markersLayer.clearLayers()
-    const latLngs = []
+    const topCountryLatLngs = []
 
     pinnedScoops.forEach(({ item, coords }) => {
-      latLngs.push([coords.lat, coords.lng])
+      const itemCountry = String(item?.flavors?.makers?.country || '').trim()
+      if (
+        topCountryInfo?.country &&
+        itemCountry.toLowerCase() === topCountryInfo.country.toLowerCase()
+      ) {
+        topCountryLatLngs.push([coords.lat, coords.lng])
+      }
 
       const marker = L.circleMarker([coords.lat, coords.lng], {
         radius: 8,
@@ -297,9 +411,11 @@ function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
       marker.addTo(markersLayer)
     })
 
-    pinnedBoundsRef.current = latLngs
-    applyDefaultMapView()
-  }, [pinnedScoops, applyDefaultMapView])
+    topCountryBoundsRef.current = topCountryLatLngs
+    const shouldAnimate = hasCenteredOnOpenRef.current
+    hasCenteredOnOpenRef.current = true
+    applyDefaultMapView(shouldAnimate)
+  }, [pinnedScoops, topCountryInfo, applyDefaultMapView])
 
   return (
     <div className="fixed inset-0 z-[1200] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -313,6 +429,9 @@ function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
             <p className="text-[11px] text-gray-500">
               {pinnedScoops.length} pinned {pinnedScoops.length === 1 ? 'scoop' : 'scoops'} across{' '}
               {countriesList.length} {countriesList.length === 1 ? 'country' : 'countries'}
+              {topCountryInfo && selectedCountry === 'all'
+                ? ` • Centered on ${topCountryInfo.country} (${topCountryInfo.count})`
+                : ''}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -331,7 +450,7 @@ function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
             </button>
             <button
               type="button"
-              onClick={applyDefaultMapView}
+              onClick={() => applyDefaultMapView(true)}
               className="px-2.5 py-1.5 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 text-[11px] font-bold flex items-center gap-1 transition"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -888,7 +1007,6 @@ export default function ProfileView({
     return new Date(b.created_at) - new Date(a.created_at)
   })
 
-  // Individual-rated multi-flavor check-ins expand into singular entries for the Scoop'd Stack
   const stackEntries = buildScoopStackEntries(userCheckIns)
 
   const stackBucketScoops = selectedStackBucket
@@ -913,6 +1031,7 @@ export default function ProfileView({
 
   const countries = new Set(
     userCheckIns
+      .filter((c) => !isCheckInAtHome(c))
       .map((c) => (c.flavors?.makers?.country || '').trim())
       .filter(Boolean)
   )

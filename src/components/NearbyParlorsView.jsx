@@ -19,11 +19,44 @@ const RADIUS_OPTIONS = [
 const PARLOR_CACHE_TTL_MS = 1000 * 60 * 5;
 const MAX_DISPLAY_SPOTS = 30;
 
+const SCOOP_TREAT_REGEX =
+  /\b(ice\s*cream|gelato|gelateria|froyo|frozen\s*yogurt|frozen\s*custard|custard|sorbet|sherbet|sundae|soft\s*serve|creamery|parlor|parlour|italian\s*ice|snow\s*cone|shaved\s*ice|paleta|paletas|kulfi|dondurma|sweet\s*shop|dessert|bakery|pastry|confectionery|scoop)\b/i;
+
+const NON_SCOOP_BLOCK_REGEX =
+  /\b(burger|burgers|chipotle|taco|tacos|burrito|burritos|quesadilla|mexican\s+restaurant|pizza|pizzeria|sushi|ramen|pho|bbq|barbecue|steak|steakhouse|wing|wings|sandwich|sandwiches|sub|subs|hoagie|deli|bagel|bagels|brewery|brewpub|cocktail|bar\b|pub\b|tavern|winery|salad|poke|noodle|dumpling|thai\s+restaurant|indian\s+restaurant|chinese\s+restaurant|italian\s+restaurant|vegetarian\s+restaurant)\b/i;
+
 function normalizeName(value) {
   return String(value || "")
     .trim()
     .toLowerCase()
     .replace(/\s+/g, " ");
+}
+
+function formatSpotBadgeLabel(spot) {
+  const raw = String(spot?.sourceLabel || "").trim();
+  if (!raw || /\b(overture|osm|openstreetmap)\b/i.test(raw)) {
+    return "Parlor";
+  }
+  return raw;
+}
+
+function isRelevantScoopSpot(spot) {
+  if (!spot) return false;
+  const name = String(spot.name || "").trim();
+  const category = String(spot.category || "").trim();
+  const combined = `${name} ${category}`.trim();
+
+  if (!combined) return false;
+
+  if (SCOOP_TREAT_REGEX.test(combined)) {
+    return true;
+  }
+
+  if (NON_SCOOP_BLOCK_REGEX.test(combined)) {
+    return false;
+  }
+
+  return true;
 }
 
 function buildCacheKey(lat, lng, radiusMeters, query) {
@@ -33,31 +66,6 @@ function buildCacheKey(lat, lng, radiusMeters, query) {
     radiusMeters,
     (query || "").trim().toLowerCase(),
   ].join("|");
-}
-
-function sourceBadgeMeta(sourceUsed) {
-  switch (sourceUsed) {
-    case "overture":
-      return {
-        text: "Overture Places",
-        className: "bg-emerald-100 text-emerald-800 border-emerald-200",
-      };
-    case "overture+osm":
-      return {
-        text: "Overture + OSM",
-        className: "bg-teal-100 text-teal-800 border-teal-200",
-      };
-    case "osm":
-      return {
-        text: "OpenStreetMap Fallback",
-        className: "bg-amber-100 text-amber-800 border-amber-200",
-      };
-    default:
-      return {
-        text: "No Source Matches",
-        className: "bg-stone-100 text-stone-700 border-stone-200",
-      };
-  }
 }
 
 export default function NearbyParlorsView({
@@ -78,7 +86,6 @@ export default function NearbyParlorsView({
   const [locationSuggestions, setLocationSuggestions] = useState([]);
 
   const [spots, setSpots] = useState([]);
-  const [sourceUsed, setSourceUsed] = useState("none");
   const [selectedSpotId, setSelectedSpotId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
@@ -87,7 +94,6 @@ export default function NearbyParlorsView({
 
   const [friendCheckIns, setFriendCheckIns] = useState([]);
 
-  // Fetch recent scoops from followed users so we can match parlors they visited
   useEffect(() => {
     const cleanFollowing = Array.from(new Set((followingIds || []).filter(Boolean)));
     if (cleanFollowing.length === 0) {
@@ -187,7 +193,6 @@ export default function NearbyParlorsView({
         return friendVisitsByMaker.get(spotKey);
       }
 
-      // Fallback partial match for slight naming variations (e.g. "Salt & Straw" vs "Salt & Straw - Venice")
       for (const [makerKey, entry] of friendVisitsByMaker.entries()) {
         if (makerKey.length >= 4 && (spotKey.includes(makerKey) || makerKey.includes(spotKey))) {
           return entry;
@@ -201,15 +206,21 @@ export default function NearbyParlorsView({
 
   const visibleSpots = useMemo(() => {
     const safeSpots = Array.isArray(spots) ? spots : [];
-    return safeSpots.slice(0, MAX_DISPLAY_SPOTS);
+    const filtered = safeSpots.filter(isRelevantScoopSpot);
+    return filtered.slice(0, MAX_DISPLAY_SPOTS);
   }, [spots]);
+
+  useEffect(() => {
+    setSelectedSpotId((prev) =>
+      visibleSpots.some((item) => item.id === prev) ? prev : visibleSpots[0]?.id ?? null
+    );
+  }, [visibleSpots]);
 
   const selectedSpot = useMemo(
     () => visibleSpots.find((s) => s.id === selectedSpotId) || null,
     [visibleSpots, selectedSpotId]
   );
 
-  // Initialize Leaflet map with Carto Positron tiles
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
@@ -242,7 +253,6 @@ export default function NearbyParlorsView({
     };
   }, []);
 
-  // Sync map markers and recenter when visible spots or center change
   useEffect(() => {
     const map = mapInstanceRef.current;
     const markersLayer = markersLayerRef.current;
@@ -332,13 +342,17 @@ export default function NearbyParlorsView({
         cached &&
         Date.now() - cached.timestamp < PARLOR_CACHE_TTL_MS
       ) {
-        const safeCachedResults = Array.isArray(cached.results) ? cached.results : [];
-        setSpots(safeCachedResults);
-        setSourceUsed(cached.sourceUsed || "none");
-        setSelectedSpotId(safeCachedResults[0]?.id ?? null);
-        setErrorMessage("");
-        setStatusMessage("Showing cached results");
-        return;
+        const safeCachedResults = Array.isArray(cached.results)
+          ? cached.results.filter(isRelevantScoopSpot)
+          : [];
+        if (safeCachedResults.length > 0) {
+          setSpots(safeCachedResults);
+          setSelectedSpotId(safeCachedResults[0]?.id ?? null);
+          setErrorMessage("");
+          setStatusMessage("Showing cached results");
+          return;
+        }
+        cacheRef.current.delete(cacheKey);
       }
 
       const controller = new AbortController();
@@ -357,17 +371,17 @@ export default function NearbyParlorsView({
           signal: controller.signal,
         });
 
-        const nextResults = Array.isArray(payload?.results) ? payload.results : [];
-        const nextSource = payload?.sourceUsed || "none";
+        const rawResults = Array.isArray(payload?.results) ? payload.results : [];
+        const nextResults = rawResults.filter(isRelevantScoopSpot);
 
-        cacheRef.current.set(cacheKey, {
-          timestamp: Date.now(),
-          results: nextResults,
-          sourceUsed: nextSource,
-        });
+        if (nextResults.length > 0) {
+          cacheRef.current.set(cacheKey, {
+            timestamp: Date.now(),
+            results: nextResults,
+          });
+        }
 
         setSpots(nextResults);
-        setSourceUsed(nextSource);
         setSelectedSpotId((prev) =>
           nextResults.some((item) => item.id === prev)
             ? prev
@@ -376,7 +390,7 @@ export default function NearbyParlorsView({
         setStatusMessage(
           nextResults.length > 0
             ? `Found ${nextResults.length} spot${nextResults.length === 1 ? "" : "s"}`
-            : "No matching ice cream parlors found in this radius."
+            : "No matching ice cream parlors found in this radius. Try 5 mi or 10 mi."
         );
       } catch (err) {
         if (err?.name === "AbortError") {
@@ -385,7 +399,6 @@ export default function NearbyParlorsView({
           setErrorMessage(err?.message || "Could not load nearby parlors.");
         }
         setSpots([]);
-        setSourceUsed("none");
         setStatusMessage("");
       } finally {
         window.clearTimeout(timeoutId);
@@ -395,7 +408,6 @@ export default function NearbyParlorsView({
     []
   );
 
-  // Trigger initial search and re-run on center, radius, or keyword changes
   useEffect(() => {
     const timer = window.setTimeout(() => {
       runParlorSearch({
@@ -474,8 +486,6 @@ export default function NearbyParlorsView({
     }
   };
 
-  const badge = sourceBadgeMeta(sourceUsed);
-
   return (
     <section className="relative z-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
@@ -487,11 +497,6 @@ export default function NearbyParlorsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${badge.className}`}
-          >
-            {badge.text}
-          </span>
           <button
             type="button"
             onClick={handleUseCurrentLocation}
@@ -516,7 +521,6 @@ export default function NearbyParlorsView({
         </div>
       </div>
 
-      {/* Controls: Location lookup, parlor keyword filter, and radius */}
       <div className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs md:grid-cols-3">
         <form onSubmit={handleLocationLookup} className="flex gap-2">
           <input
@@ -567,9 +571,9 @@ export default function NearbyParlorsView({
 
         {locationSuggestions.length > 0 && (
           <div className="md:col-span-3 flex flex-wrap gap-2 border-t border-stone-100 pt-2">
-            {locationSuggestions.slice(0, 5).map((sug) => (
+            {locationSuggestions.slice(0, 5).map((sug, idx) => (
               <button
-                key={sug.id}
+                key={`${sug.id}-${idx}-${Number(sug.lat || 0).toFixed(4)}-${Number(sug.lng || 0).toFixed(4)}`}
                 type="button"
                 onClick={() => {
                   setCenter({
@@ -600,7 +604,6 @@ export default function NearbyParlorsView({
         </div>
       )}
 
-      {/* Map + Results Split View */}
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="relative z-0 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs lg:col-span-7">
           <div ref={mapContainerRef} className="h-[380px] w-full" />
@@ -637,7 +640,7 @@ export default function NearbyParlorsView({
                       </p>
                     </div>
                     <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">
-                      {spot.sourceLabel || "Place"}
+                      {formatSpotBadgeLabel(spot)}
                     </span>
                   </div>
 
