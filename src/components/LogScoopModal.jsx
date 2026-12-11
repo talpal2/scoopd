@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
 import {
@@ -20,6 +20,8 @@ import {
   Search,
   Home,
   ChefHat,
+  Check,
+  ChevronDown,
 } from 'lucide-react'
 
 export const SCOOPD_AT_HOME_LABEL = "Scoop'd at Home!"
@@ -178,6 +180,12 @@ export function formatStoreAddress(storeOrCheckIn) {
   return deduped.join(', ')
 }
 
+function formatMakerTypeLabel(type) {
+  if (type === 'parlor') return 'Parlor'
+  if (type === 'packaged_brand') return 'Brand'
+  return 'Parlor & Brand'
+}
+
 function buildAddressPreview({ streetAddress, rawLabel, city, country, name }) {
   if (streetAddress) {
     const tail = [city, country].filter(Boolean).join(', ')
@@ -218,10 +226,13 @@ export default function LogScoopModal({
 }) {
   const [makers, setMakers] = useState([])
   const [selectedMakerId, setSelectedMakerId] = useState('')
+  const [makerSearchQuery, setMakerSearchQuery] = useState('')
+  const [showMakerDropdown, setShowMakerDropdown] = useState(false)
+
   const [isAtHome, setIsAtHome] = useState(() => Boolean(selectedParlor?.is_at_home))
   const [showNewMaker, setShowNewMaker] = useState(false)
   const [newMakerName, setNewMakerName] = useState('')
-  const [newMakerType, setNewMakerType] = useState('packaged_brand')
+  const [newMakerType, setNewMakerType] = useState('parlor')
   const [newMakerAddress, setNewMakerAddress] = useState('')
   const [newMakerCity, setNewMakerCity] = useState('')
   const [newMakerCountry, setNewMakerCountry] = useState('')
@@ -260,6 +271,7 @@ export default function LogScoopModal({
   const creatingMakerRef = useRef(new Set())
   const initializedRef = useRef(false)
   const cityDropdownRef = useRef(null)
+  const makerComboboxRef = useRef(null)
 
   const isMultiFlavor = flavors.length > 1
   const targetMakerName = (selectedParlor?.name || initialMakerName || '').trim()
@@ -268,6 +280,9 @@ export default function LogScoopModal({
     function handleClickOutside(e) {
       if (cityDropdownRef.current && !cityDropdownRef.current.contains(e.target)) {
         setShowCityDropdown(false)
+      }
+      if (makerComboboxRef.current && !makerComboboxRef.current.contains(e.target)) {
+        setShowMakerDropdown(false)
       }
     }
     document.addEventListener('mousedown', handleClickOutside)
@@ -300,6 +315,54 @@ export default function LogScoopModal({
 
     initModal()
   }, [targetMakerName])
+
+  const filteredMakers = useMemo(() => {
+    const q = makerSearchQuery.trim().toLowerCase()
+    const activeObj = makers.find((m) => m.id === selectedMakerId)
+    const activeLabel = activeObj ? activeObj.name.trim().toLowerCase() : ''
+
+    if (!q || q === activeLabel) {
+      return makers
+    }
+
+    return makers.filter((m) => {
+      const haystack = [
+        m.name,
+        m.address,
+        m.city,
+        m.country,
+        formatMakerTypeLabel(m.type),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      return haystack.includes(q)
+    })
+  }, [makers, makerSearchQuery, selectedMakerId])
+
+  function handleSelectExistingMaker(maker) {
+    setSelectedMakerId(maker.id)
+    setMakerSearchQuery(maker.name)
+    setShowMakerDropdown(false)
+    setShowNewMaker(false)
+    setShowNearbyPicker(false)
+  }
+
+  function handleStartNewMakerWithName(prefillName = '') {
+    const clean = prefillName.trim()
+    setNewMakerName(clean)
+    setNewMakerType('parlor')
+    setNewMakerAddress('')
+    setNewMakerCity('')
+    setNewMakerCountry('')
+    setNewMakerCoords(null)
+    setSelectedMatchAddress('')
+    setParlorMatches([])
+    setParlorSearchError('')
+    setShowNewMaker(true)
+    setShowNearbyPicker(false)
+    setShowMakerDropdown(false)
+  }
 
   useEffect(() => {
     if (!showNewMaker || isAtHome) return
@@ -377,6 +440,7 @@ export default function LogScoopModal({
     setErrorMsg('')
     setShowNewMaker(false)
     setShowNearbyPicker(false)
+    setShowMakerDropdown(false)
     setSelectingHomemade(true)
 
     try {
@@ -384,6 +448,7 @@ export default function LogScoopModal({
       const existing = makers.find((m) => m.name.trim().toLowerCase() === normalized)
       if (existing) {
         setSelectedMakerId(existing.id)
+        setMakerSearchQuery(existing.name)
         return
       }
 
@@ -397,6 +462,7 @@ export default function LogScoopModal({
       if (dbExisting) {
         setMakers((prev) => mergeMakerList(prev, dbExisting))
         setSelectedMakerId(dbExisting.id)
+        setMakerSearchQuery(dbExisting.name)
         return
       }
 
@@ -418,6 +484,7 @@ export default function LogScoopModal({
       if (error) throw error
       setMakers((prev) => mergeMakerList(prev, created))
       setSelectedMakerId(created.id)
+      setMakerSearchQuery(created.name)
     } catch (err) {
       setErrorMsg(err.message || 'Could not select Homemade.')
     } finally {
@@ -651,6 +718,7 @@ export default function LogScoopModal({
     )
     if (matched) {
       setSelectedMakerId(matched.id)
+      setMakerSearchQuery(matched.name)
       if (!isAtHome && !matched.address && incomingAddress) {
         const { data: updated } = await supabase
           .from('makers')
@@ -691,6 +759,7 @@ export default function LogScoopModal({
         }
         setMakers((prev) => mergeMakerList(prev, resolvedMaker))
         setSelectedMakerId(resolvedMaker.id)
+        setMakerSearchQuery(resolvedMaker.name)
         return resolvedMaker.id
       }
 
@@ -726,6 +795,7 @@ export default function LogScoopModal({
       if (!error && data) {
         setMakers((prev) => mergeMakerList(prev, data))
         setSelectedMakerId(data.id)
+        setMakerSearchQuery(data.name)
         return data.id
       }
 
@@ -746,13 +816,11 @@ export default function LogScoopModal({
       )
       if (matched) {
         setSelectedMakerId(matched.id)
+        setMakerSearchQuery(matched.name)
         return list
       }
     }
 
-    if (list.length > 0) {
-      setSelectedMakerId((prev) => prev || list[0].id)
-    }
     return list
   }
 
@@ -765,6 +833,7 @@ export default function LogScoopModal({
 
     setShowNearbyPicker(true)
     setShowNewMaker(false)
+    setShowMakerDropdown(false)
     setNearbyError('')
     setLoadingNearby(true)
 
@@ -824,6 +893,7 @@ export default function LogScoopModal({
         }
       }
       setSelectedMakerId(existing.id)
+      setMakerSearchQuery(existing.name)
       setShowNearbyPicker(false)
       return
     }
@@ -852,6 +922,7 @@ export default function LogScoopModal({
         }
         setMakers((prev) => mergeMakerList(prev, resolvedMaker))
         setSelectedMakerId(resolvedMaker.id)
+        setMakerSearchQuery(resolvedMaker.name)
         setShowNearbyPicker(false)
         return
       }
@@ -885,6 +956,7 @@ export default function LogScoopModal({
 
       setMakers((prev) => mergeMakerList(prev, data))
       setSelectedMakerId(data.id)
+      setMakerSearchQuery(data.name)
       setShowNearbyPicker(false)
     } catch (err) {
       setErrorMsg(err.message)
@@ -972,8 +1044,10 @@ export default function LogScoopModal({
 
     setMakers((prev) => mergeMakerList(prev, data))
     setSelectedMakerId(data.id)
+    setMakerSearchQuery(data.name)
     setShowNewMaker(false)
     setNewMakerName('')
+    setNewMakerType('parlor')
     setNewMakerAddress('')
     setNewMakerCity('')
     setNewMakerCountry('')
@@ -1018,7 +1092,6 @@ export default function LogScoopModal({
   }
 
   async function getShopLocationCoords(maker) {
-    // Never geolocate or attach coordinates for "Scoop'd at Home" check-ins.
     if (isAtHome || !maker) {
       return null
     }
@@ -1283,8 +1356,11 @@ export default function LogScoopModal({
                 <button
                   type="button"
                   onClick={() => {
-                    setShowNewMaker(!showNewMaker)
-                    setShowNearbyPicker(false)
+                    if (showNewMaker) {
+                      setShowNewMaker(false)
+                    } else {
+                      handleStartNewMakerWithName(makerSearchQuery)
+                    }
                   }}
                   className="text-xs font-semibold text-pink-600 flex items-center gap-0.5"
                 >
@@ -1434,8 +1510,8 @@ export default function LogScoopModal({
                     onChange={(e) => setNewMakerType(e.target.value)}
                     className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
                   >
-                    <option value="packaged_brand">Packaged Brand</option>
                     <option value="parlor">Parlor</option>
+                    <option value="packaged_brand">Packaged Brand</option>
                     <option value="both">Both</option>
                   </select>
 
@@ -1534,36 +1610,127 @@ export default function LogScoopModal({
               </div>
             ) : (
               <div className="space-y-1.5">
-                <select
-                  value={selectedMakerId}
-                  onChange={(e) => setSelectedMakerId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm bg-white"
-                >
-                  {makers.length === 0 && (
-                    <option value="">No brands or parlors yet — tap Homemade or Add New</option>
+                <div ref={makerComboboxRef} className="relative">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={makerSearchQuery}
+                      placeholder="Search saved parlors, brands, cities, or addresses..."
+                      onFocus={() => setShowMakerDropdown(true)}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setMakerSearchQuery(val)
+                        setShowMakerDropdown(true)
+                        if (!val.trim()) {
+                          setSelectedMakerId('')
+                        } else {
+                          const exact = makers.find(
+                            (m) => m.name.trim().toLowerCase() === val.trim().toLowerCase()
+                          )
+                          if (exact) {
+                            setSelectedMakerId(exact.id)
+                          }
+                        }
+                      }}
+                      className="w-full pl-9 pr-14 py-2.5 rounded-xl border border-gray-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-400"
+                    />
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                      {makerSearchQuery && (
+                        <button
+                          type="button"
+                          title="Clear search"
+                          onClick={() => {
+                            setMakerSearchQuery('')
+                            setSelectedMakerId('')
+                            setShowMakerDropdown(true)
+                          }}
+                          className="p-1 text-gray-400 hover:text-gray-600"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onClick={() => setShowMakerDropdown((prev) => !prev)}
+                        className="p-1 text-gray-400 hover:text-gray-600"
+                      >
+                        <ChevronDown className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {showMakerDropdown && (
+                    <div className="absolute left-0 right-0 z-30 mt-1 max-h-56 overflow-y-auto rounded-2xl border border-pink-200 bg-white shadow-xl divide-y divide-pink-50 text-xs">
+                      {filteredMakers.length > 0 ? (
+                        filteredMakers.map((m) => {
+                          const isSelected = m.id === selectedMakerId
+                          const typeLabel = formatMakerTypeLabel(m.type)
+                          const storeAddr = isAtHome ? '' : formatStoreAddress(m)
+
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => handleSelectExistingMaker(m)}
+                              className={`w-full text-left px-3.5 py-2.5 hover:bg-pink-50/70 transition flex items-start justify-between gap-2 ${
+                                isSelected ? 'bg-pink-50/60' : ''
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-extrabold text-gray-900 truncate">
+                                    {m.name}
+                                  </span>
+                                  <span className="px-1.5 py-0.2 rounded-full bg-gray-100 text-[10px] font-bold text-gray-600 shrink-0">
+                                    {typeLabel}
+                                  </span>
+                                </div>
+                                {storeAddr && (
+                                  <p className="text-[11px] text-gray-500 truncate mt-0.5">
+                                    {storeAddr}
+                                  </p>
+                                )}
+                              </div>
+                              {isSelected && (
+                                <Check className="w-4 h-4 text-pink-600 shrink-0 mt-0.5" />
+                              )}
+                            </button>
+                          )
+                        })
+                      ) : (
+                        <div className="px-3.5 py-3 text-gray-500">
+                          No saved locations matching &ldquo;{makerSearchQuery.trim()}&rdquo;.
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleStartNewMakerWithName(makerSearchQuery)}
+                        className="w-full text-left px-3.5 py-2.5 bg-pink-50/40 hover:bg-pink-50 text-pink-700 font-bold flex items-center gap-1.5 transition"
+                      >
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">
+                          {makerSearchQuery.trim()
+                            ? `Add "${makerSearchQuery.trim()}" as a new Brand or Parlor`
+                            : 'Add a new Brand or Parlor'}
+                        </span>
+                      </button>
+                    </div>
                   )}
-                  {makers.map((m) => {
-                    const typeLabel =
-                      m.type === 'parlor'
-                        ? 'Parlor'
-                        : m.type === 'packaged_brand'
-                          ? 'Brand'
-                          : 'Parlor & Brand'
-                    const storeAddr = isAtHome ? '' : formatStoreAddress(m)
-                    return (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({typeLabel}
-                        {storeAddr ? ` • ${storeAddr}` : ''})
-                      </option>
-                    )
-                  })}
-                </select>
+                </div>
 
                 {activeMaker && !isAtHome && (
-                  <div className="px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-100 flex items-center gap-1.5 text-[11px] text-gray-600">
-                    <MapPin className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-                    <span className="truncate">
-                      {activeMakerAddress || 'No address saved yet for this maker'}
+                  <div className="px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-between gap-2 text-[11px] text-gray-600">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <MapPin className="w-3.5 h-3.5 text-pink-500 shrink-0" />
+                      <span className="truncate">
+                        {activeMakerAddress || 'No address saved yet for this maker'}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-bold text-pink-600 shrink-0">
+                      {formatMakerTypeLabel(activeMaker.type)}
                     </span>
                   </div>
                 )}

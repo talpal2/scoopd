@@ -1,5 +1,6 @@
 export const BADGE_CATEGORIES = [
   'Scoop Volume Milestones',
+  "Scoop'd at Home",
   'Vessel & Cone Badges',
   'Flavor & Combo Creativity',
   'Travel, Cities & Countries',
@@ -10,6 +11,15 @@ export const BADGE_CATEGORIES = [
 
 function normalizeStr(val) {
   return String(val || '').trim().toLowerCase()
+}
+
+function isAtHomeCheckIn(checkIn) {
+  if (!checkIn) return false
+  if (typeof checkIn.is_at_home === 'boolean') {
+    return checkIn.is_at_home
+  }
+  const label = normalizeStr(checkIn.location_label)
+  return label === "scoop'd at home!" || label === "scoop'd at home"
 }
 
 function getVesselText(checkIn) {
@@ -256,7 +266,46 @@ export const BADGE_DEFINITIONS = [
     ],
   }),
 
-  // 2. Vessel & Cone Badges
+  // 2. Scoop'd at Home (Tiered Track — +1 per at-home check-in regardless of flavor count)
+  makeTieredBadge({
+    id: 'scoopd_at_home_track',
+    category: "Scoop'd at Home",
+    getCurrent: ({ checkIns }) => countByPredicate(checkIns, isAtHomeCheckIn),
+    tiers: [
+      {
+        name: 'Just a taste',
+        description: "Log 1 check-in Scoop'd at Home.",
+        emoji: '🏠',
+        target: 1,
+      },
+      {
+        name: "They won't notice one scoop",
+        description: "Log 5 check-ins Scoop'd at Home.",
+        emoji: '🥄',
+        target: 5,
+      },
+      {
+        name: 'Just one scoop',
+        description: "Log 10 check-ins Scoop'd at Home.",
+        emoji: '🍨',
+        target: 10,
+      },
+      {
+        name: 'The whole pint',
+        description: "Log 20 check-ins Scoop'd at Home.",
+        emoji: '🫙',
+        target: 20,
+      },
+      {
+        name: 'A whole Gallon!?',
+        description: "Log 45+ check-ins Scoop'd at Home.",
+        emoji: '🫗',
+        target: 45,
+      },
+    ],
+  }),
+
+  // 3. Vessel & Cone Badges
   makeTieredBadge({
     id: 'waffle_cone_track',
     category: 'Vessel & Cone Badges',
@@ -312,7 +361,7 @@ export const BADGE_DEFINITIONS = [
       countByPredicate(checkIns, (c) => getVesselText(c).includes('pint')),
   }),
 
-  // 3. Flavor & Combo Creativity
+  // 4. Flavor & Combo Creativity
   makeTieredBadge({
     id: 'unique_flavors_track',
     category: 'Flavor & Combo Creativity',
@@ -383,12 +432,15 @@ export const BADGE_DEFINITIONS = [
     },
   },
 
-  // 4. Travel, Cities & Countries
+  // 5. Travel, Cities & Countries (Out-of-home check-ins only)
   makeTieredBadge({
     id: 'country_explorer_track',
     category: 'Travel, Cities & Countries',
     getCurrent: ({ checkIns }) =>
-      countUnique(checkIns, (c) => normalizeStr(c?.flavors?.makers?.country)),
+      countUnique(
+        checkIns.filter((c) => !isAtHomeCheckIn(c)),
+        (c) => normalizeStr(c?.flavors?.makers?.country)
+      ),
     tiers: [
       { name: 'Passport Scooper', description: 'Log scoops in 2+ countries.', emoji: '🛂', target: 2 },
       { name: 'Globe Trotter', description: 'Log scoops in 5+ countries.', emoji: '🌍', target: 5 },
@@ -398,7 +450,10 @@ export const BADGE_DEFINITIONS = [
     id: 'city_explorer_track',
     category: 'Travel, Cities & Countries',
     getCurrent: ({ checkIns }) =>
-      countUnique(checkIns, (c) => normalizeStr(c?.flavors?.makers?.city)),
+      countUnique(
+        checkIns.filter((c) => !isAtHomeCheckIn(c)),
+        (c) => normalizeStr(c?.flavors?.makers?.city)
+      ),
     tiers: [
       { name: 'City Hopper', description: 'Log scoops in 10 different cities.', emoji: '🏙️', target: 10 },
       { name: 'Rocky Road Warrior', description: 'Log scoops in 50 different cities.', emoji: '🗺️', target: 50 },
@@ -424,7 +479,7 @@ export const BADGE_DEFINITIONS = [
       countUnique(checkIns, (c) => normalizeStr(c?.flavors?.makers?.name)),
   }),
 
-  // 5. Social & Community Badges
+  // 6. Social & Community Badges
   makeTieredBadge({
     id: 'social_circle_track',
     category: 'Social & Community Badges',
@@ -453,7 +508,7 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ commentsGivenCount }) => commentsGivenCount || 0,
   }),
 
-  // 6. Secret Scoops
+  // 7. Secret Scoops
   makeStandaloneBadge({
     id: 'late_night_craving',
     name: 'Late Night Craving',
@@ -529,7 +584,7 @@ export const BADGE_DEFINITIONS = [
       countByPredicate(checkIns, (c) => isComboScoop(c) && getComboRating(c) >= 4.5),
   }),
 
-  // 7. Photos (Tiered Track)
+  // 8. Photos (Tiered Track)
   makeTieredBadge({
     id: 'scoop_photography_track',
     category: 'Photos',

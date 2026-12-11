@@ -272,8 +272,7 @@ function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return
 
-    const initialCenter =
-      topCountryInfo?.coordsList?.[0] ?? [25, 10]
+    const initialCenter = topCountryInfo?.coordsList?.[0] ?? [25, 10]
     const initialZoom = topCountryInfo?.coordsList?.length ? 5 : 2
 
     const map = L.map(mapContainerRef.current, {
@@ -712,6 +711,7 @@ export default function ProfileView({
   const [theirFollowingCount, setTheirFollowingCount] = useState(0)
   const [reactionsGivenCount, setReactionsGivenCount] = useState(0)
   const [commentsGivenCount, setCommentsGivenCount] = useState(0)
+  const [badgeRefreshVersion, setBadgeRefreshVersion] = useState(0)
 
   const [profileTab, setProfileTab] = useState('overview')
   const [selectedStackBucket, setSelectedStackBucket] = useState(null)
@@ -795,34 +795,31 @@ export default function ProfileView({
     }
   }, [userId, profile, isOwnProfile])
 
-  useEffect(() => {
+  const loadSocialCounts = useCallback(async () => {
     if (!userId) return
-    let active = true
+    const [reactionsRes, commentsRes] = await Promise.all([
+      supabase
+        .from('reactions')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId),
+      supabase
+        .from('comments')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId),
+    ])
 
-    supabase
-      .from('reactions')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId)
-      .then(({ count }) => {
-        if (active && typeof count === 'number') {
-          setReactionsGivenCount(count)
-        }
-      })
-
-    supabase
-      .from('comments')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId)
-      .then(({ count }) => {
-        if (active && typeof count === 'number') {
-          setCommentsGivenCount(count)
-        }
-      })
-
-    return () => {
-      active = false
+    if (typeof reactionsRes.count === 'number') {
+      setReactionsGivenCount(reactionsRes.count)
     }
-  }, [userId, checkIns])
+    if (typeof commentsRes.count === 'number') {
+      setCommentsGivenCount(commentsRes.count)
+    }
+    setBadgeRefreshVersion((v) => v + 1)
+  }, [userId])
+
+  useEffect(() => {
+    loadSocialCounts()
+  }, [loadSocialCounts, checkIns, followingIds])
 
   const loadAllUserCheckIns = useCallback(async () => {
     if (!userId) return
@@ -842,6 +839,7 @@ export default function ProfileView({
 
     if (!error && data) {
       setUserCheckIns(data)
+      setBadgeRefreshVersion((v) => v + 1)
     }
     setLoadingScoops(false)
   }, [userId])
@@ -862,12 +860,18 @@ export default function ProfileView({
           .delete()
           .eq('follower_id', currentUserId)
           .eq('following_id', userId)
-        if (!error && onFollowChange) onFollowChange()
+        if (!error) {
+          setBadgeRefreshVersion((v) => v + 1)
+          if (onFollowChange) onFollowChange()
+        }
       } else {
         const { error } = await supabase
           .from('follows')
           .insert({ follower_id: currentUserId, following_id: userId })
-        if (!error && onFollowChange) onFollowChange()
+        if (!error) {
+          setBadgeRefreshVersion((v) => v + 1)
+          if (onFollowChange) onFollowChange()
+        }
       }
     } finally {
       setFollowBusy(false)
@@ -896,6 +900,7 @@ export default function ProfileView({
     }
 
     setUserCheckIns((prev) => prev.filter((item) => item.id !== scoopId))
+    setBadgeRefreshVersion((v) => v + 1)
     if (onRefreshFeed) {
       onRefreshFeed()
     }
@@ -1547,6 +1552,7 @@ export default function ProfileView({
             followingCount={effectiveFollowingCount}
             reactionsGivenCount={reactionsGivenCount}
             commentsGivenCount={commentsGivenCount}
+            refreshVersion={badgeRefreshVersion}
           />
         </>
       ) : (
@@ -1886,6 +1892,7 @@ export default function ProfileView({
           onSaved={() => {
             setEditingScoop(null)
             loadAllUserCheckIns()
+            loadSocialCounts()
             if (onRefreshFeed) {
               onRefreshFeed()
             }

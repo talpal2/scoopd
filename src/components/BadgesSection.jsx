@@ -7,19 +7,19 @@ export default function BadgesSection({
   followingCount = 0,
   reactionsGivenCount = 0,
   commentsGivenCount = 0,
+  refreshVersion = 0,
 }) {
   const [selectedCategory, setSelectedCategory] = useState('All')
 
-  const evaluated = useMemo(
-    () =>
-      evaluateBadges({
-        checkIns,
-        followingCount,
-        reactionsGivenCount,
-        commentsGivenCount,
-      }),
-    [checkIns, followingCount, reactionsGivenCount, commentsGivenCount]
-  )
+  const evaluated = useMemo(() => {
+    void refreshVersion
+    return evaluateBadges({
+      checkIns,
+      followingCount,
+      reactionsGivenCount,
+      commentsGivenCount,
+    })
+  }, [checkIns, followingCount, reactionsGivenCount, commentsGivenCount, refreshVersion])
 
   const unlockedBadges = useMemo(
     () => evaluated.filter((b) => b.unlocked),
@@ -38,10 +38,13 @@ export default function BadgesSection({
         <div className="flex items-center gap-2">
           <Award className="w-4 h-4 text-pink-600" />
           <h3 className="text-sm font-extrabold text-gray-900">Award Badges</h3>
-          <span className="rounded-full bg-pink-100 px-2 py-0.5 text-[11px] font-bold text-pink-700">
+          <span className="rounded-full bg-pink-100 px-2 py-0.5 text-[11px] font-bold text-pink-700 tabular-nums">
             {unlockedBadges.length} Unlocked
           </span>
         </div>
+        <span className="text-[10px] font-semibold text-gray-400">
+          Updates with your scoops
+        </span>
       </div>
 
       {/* Category Filter Pills */}
@@ -75,7 +78,7 @@ export default function BadgesSection({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {filteredBadges.map((badge) => (
             <div
-              key={badge.id}
+              key={`${badge.id}-${badge.tierLevel}-${badge.rawProgress}`}
               className="rounded-xl border border-pink-200 bg-gradient-to-br from-pink-50/70 via-white to-amber-50/60 p-3 transition"
             >
               <div className="flex items-start justify-between gap-2">
@@ -89,7 +92,7 @@ export default function BadgesSection({
                         {badge.name}
                       </p>
                       {badge.isTiered && (
-                        <span className="rounded-full bg-pink-100 px-1.5 py-0.5 text-[10px] font-extrabold text-pink-700 shrink-0">
+                        <span className="rounded-full bg-pink-100 px-1.5 py-0.5 text-[10px] font-extrabold text-pink-700 shrink-0 tabular-nums">
                           {badge.isMaxTier
                             ? `Max Tier (${badge.tierLevel}/${badge.totalTiers})`
                             : `Tier ${badge.tierLevel}/${badge.totalTiers}`}
@@ -111,7 +114,7 @@ export default function BadgesSection({
                         ? 'All tiers completed!'
                         : `Next: ${badge.nextTierName}`}
                     </span>
-                    <span className="text-pink-600 shrink-0 ml-2">
+                    <span className="text-pink-600 shrink-0 ml-2 tabular-nums">
                       {badge.isMaxTier
                         ? `${badge.rawProgress} total`
                         : `${badge.rawProgress} / ${badge.target}`}
@@ -119,7 +122,7 @@ export default function BadgesSection({
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-gray-200/80 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-pink-500 transition-all"
+                      className="h-full rounded-full bg-pink-500 transition-all duration-300"
                       style={{ width: `${badge.barPercent}%` }}
                     />
                   </div>
