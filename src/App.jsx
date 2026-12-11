@@ -1,7 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 import ScoopCard from './components/ScoopCard'
-import { LogOut, Plus, Users, Flame, MapPin, User, Loader2 } from 'lucide-react'
+import {
+  detectNewBadgeUnlocks,
+  evaluateBadges,
+  getBadgeUnlockKey,
+} from './lib/badges'
+import { LogOut, Plus, Users, Flame, MapPin, User, Loader2, Award, X } from 'lucide-react'
 
 const LogScoopModal = lazy(() => import('./components/LogScoopModal'))
 const EditCheckInModal = lazy(() => import('./components/EditCheckInModal'))
@@ -31,6 +36,43 @@ const CHECK_IN_SELECT = `
   )
 `
 
+const OWN_BADGE_CHECK_IN_SELECT = `
+  *,
+  flavors (
+    name,
+    base_style,
+    maker_id,
+    makers (id, name, address, type, city, country, lat, lng)
+  )
+`
+
+function getSeenBadgesStorageKey(userId) {
+  return `scoopd_seen_badges_${userId}`
+}
+
+function readSeenBadgeKeys(userId) {
+  if (!userId) return []
+  try {
+    const raw = window.localStorage.getItem(getSeenBadgesStorageKey(userId))
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function writeSeenBadgeKeys(userId, keys) {
+  if (!userId) return
+  try {
+    window.localStorage.setItem(
+      getSeenBadgesStorageKey(userId),
+      JSON.stringify(Array.from(new Set(keys)))
+    )
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export default function App() {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
@@ -53,6 +95,15 @@ export default function App() {
   const [prefilledMakerName, setPrefilledMakerName] = useState('')
   const [selectedParlor, setSelectedParlor] = useState(null)
 
+  // Global badge-tracking state (active across Feed, Nearby, and Profile)
+  const [myCheckIns, setMyCheckIns] = useState([])
+  const [myReactionsGivenCount, setMyReactionsGivenCount] = useState(0)
+  const [myCommentsGivenCount, setMyCommentsGivenCount] = useState(0)
+  const [badgeContextHydrated, setBadgeContextHydrated] = useState(false)
+  const [seenBadgeKeys, setSeenBadgeKeys] = useState([])
+  const [badgeBannerQueue, setBadgeBannerQueue] = useState([])
+  const prevBadgesRef = useRef(null)
+
   const [isSignUp, setIsSignUp] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -60,21 +111,136 @@ export default function App() {
   const [authError, setAuthError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
+  // Account recovery & password reset state
+  const [showRecoveryForm, setShowRecoveryForm] = useState(false)
+  const [recoveryEmail, setRecoveryEmail] = useState('')
+  const [recoverySubmitting, setRecoverySubmitting] = useState(false)
+  const [recoveryError, setRecoveryError] = useState('')
+  const [recoveryStatus, setRecoveryStatus] = useState('')
+  const [recoveredUsername, setRecoveredUsername] = useState('')
+
+  const [isPasswordRecoveryMode, setIsPasswordRecoveryMode] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [passwordUpdateError, setPasswordUpdateError] = useState('')
+  const [passwordUpdateStatus, setPasswordUpdateStatus] = useState('')
+  const [updatingPassword, setUpdatingPassword] = useState(false)
+
+  const handleMarkBadgesSeen = useCallback(
+    (keysToMark) => {
+      if (!session?.user?.id || !Array.isArray(keysToMark) || keysToMark.length === 0) return
+      setSeenBadgeKeys((prev) => {
+        const next = Array.from(new Set([...prev, ...keysToMark]))
+        writeSeenBadgeKeys(session.user.id, next)
+        return next
+      })
+    },
+    [session?.user?.id]
+  )
+
+  const handleBadgesUnlocked = useCallback((unlockedList) => {
+    if (!Array.isArray(unlockedList) || unlockedList.length === 0) return
+    setBadgeBannerQueue((prev) => {
+      const existingKeys = new Set(prev.map((b) => getBadgeUnlockKey(b)))
+      const additions = unlockedList.filter((b) => !existingKeys.has(getBadgeUnlockKey(b)))
+      return [...prev, ...additions]
+    })
+  }, [])
+
+  const activeBadgeBanner = badgeBannerQueue[0] || null
+
+  const refreshBadgeContext = useCallback(async (userId) => {
+    if (!userId) return
+
+    const [ownScoopsRes, reactionsRes, commentsRes] = await Promise.all([
+      supabase
+        .from('check_ins')
+        .select(OWN_BADGE_CHECK_IN_SELECT)
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('reactions')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId),
+      supabase
+        .from('comments')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId),
+    ])
+
+    if (!ownScoopsRes.error && Array.isArray(ownScoopsRes.data)) {
+      setMyCheckIns(ownScoopsRes.data)
+    }
+    if (!reactionsRes.error && typeof reactionsRes.count === 'number') {
+      setMyReactionsGivenCount(reactionsRes.count)
+    }
+    if (!commentsRes.error && typeof commentsRes.count === 'number') {
+      setMyCommentsGivenCount(commentsRes.count)
+    }
+    setBadgeContextHydrated(true)
+  }, [])
+
+  const evaluatedMyBadges = useMemo(() => {
+    return evaluateBadges({
+      checkIns: myCheckIns,
+      followingCount: followingIds.length,
+      reactionsGivenCount: myReactionsGivenCount,
+      commentsGivenCount: myCommentsGivenCount,
+    })
+  }, [myCheckIns, followingIds.length, myReactionsGivenCount, myCommentsGivenCount])
+
+  const seenBadgeSet = useMemo(() => new Set(seenBadgeKeys), [seenBadgeKeys])
+
+  useEffect(() => {
+    if (!session?.user?.id || !badgeContextHydrated) return
+
+    if (!prevBadgesRef.current) {
+      prevBadgesRef.current = evaluatedMyBadges
+      return
+    }
+
+    const newlyUnlocked = detectNewBadgeUnlocks(
+      prevBadgesRef.current,
+      evaluatedMyBadges,
+      seenBadgeSet
+    )
+    prevBadgesRef.current = evaluatedMyBadges
+
+    if (newlyUnlocked.length > 0) {
+      handleBadgesUnlocked(newlyUnlocked)
+    }
+  }, [session?.user?.id, badgeContextHydrated, evaluatedMyBadges, seenBadgeSet, handleBadgesUnlocked])
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session)
       if (session) {
+        prevBadgesRef.current = null
+        setBadgeContextHydrated(false)
+        setSeenBadgeKeys(readSeenBadgeKeys(session.user.id))
         fetchProfile(session.user.id)
         fetchFollowing(session.user.id)
+        refreshBadgeContext(session.user.id)
       }
       setLoading(false)
     })
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecoveryMode(true)
+        setShowRecoveryForm(false)
+        setPasswordUpdateError('')
+        setPasswordUpdateStatus('')
+      }
+
       setSession(session)
       if (session) {
+        prevBadgesRef.current = null
+        setBadgeContextHydrated(false)
+        setSeenBadgeKeys(readSeenBadgeKeys(session.user.id))
         fetchProfile(session.user.id)
         fetchFollowing(session.user.id)
+        refreshBadgeContext(session.user.id)
       } else {
         setProfile(null)
         setFollowingIds([])
@@ -83,11 +249,18 @@ export default function App() {
         setHasMoreCheckIns(true)
         setViewedUserId(null)
         setSelectedCheckInForParlor(null)
+        setMyCheckIns([])
+        setMyReactionsGivenCount(0)
+        setMyCommentsGivenCount(0)
+        setBadgeContextHydrated(false)
+        setSeenBadgeKeys([])
+        setBadgeBannerQueue([])
+        prevBadgesRef.current = null
       }
     })
 
     return () => subscription.unsubscribe()
-  }, [])
+  }, [refreshBadgeContext])
 
   async function fetchProfile(userId) {
     const { data } = await supabase
@@ -159,6 +332,8 @@ export default function App() {
     const targetCount = Math.max(FEED_PAGE_SIZE, checkIns.length)
     if (!session?.user?.id) return
 
+    refreshBadgeContext(session.user.id)
+
     let query = supabase
       .from('check_ins')
       .select(CHECK_IN_SELECT)
@@ -175,7 +350,7 @@ export default function App() {
         setHasMoreCheckIns(data.length === targetCount)
       }
     })
-  }, [session?.user?.id, feedTab, followingIds, checkIns.length])
+  }, [session?.user?.id, feedTab, followingIds, checkIns.length, refreshBadgeContext])
 
   function handleOpenUserProfile(targetUserId) {
     if (!targetUserId || !session) return
@@ -222,10 +397,150 @@ export default function App() {
     }
   }
 
+  async function handleAccountRecovery(e) {
+    e.preventDefault()
+    const cleanEmail = recoveryEmail.trim().toLowerCase()
+    if (!cleanEmail) {
+      setRecoveryError('Please enter the email address associated with your account.')
+      return
+    }
+
+    setRecoverySubmitting(true)
+    setRecoveryError('')
+    setRecoveryStatus('')
+    setRecoveredUsername('')
+
+    try {
+      const { data: profileMatch } = await supabase
+        .from('profiles')
+        .select('username')
+        .ilike('email', cleanEmail)
+        .maybeSingle()
+
+      if (profileMatch?.username) {
+        setRecoveredUsername(profileMatch.username)
+      }
+
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: window.location.origin,
+      })
+      if (error) throw error
+
+      setEmail(cleanEmail)
+      setRecoveryStatus(
+        'If an account exists for that email, we sent a password recovery link. Check your inbox (and spam folder).'
+      )
+    } catch (err) {
+      setRecoveryError(err.message || 'Could not send recovery email.')
+    } finally {
+      setRecoverySubmitting(false)
+    }
+  }
+
+  async function handleUpdateRecoveredPassword(e) {
+    e.preventDefault()
+    setPasswordUpdateError('')
+    setPasswordUpdateStatus('')
+
+    if (newPassword.length < 6) {
+      setPasswordUpdateError('New password must be at least 6 characters.')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordUpdateError('Passwords do not match.')
+      return
+    }
+
+    setUpdatingPassword(true)
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword })
+      if (error) throw error
+
+      setPasswordUpdateStatus("Password updated! Redirecting you to Scoop'd!...")
+      setNewPassword('')
+      setConfirmPassword('')
+      setTimeout(() => {
+        setIsPasswordRecoveryMode(false)
+      }, 900)
+    } catch (err) {
+      setPasswordUpdateError(err.message || 'Could not update password.')
+    } finally {
+      setUpdatingPassword(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-amber-50 text-pink-600 font-semibold">
         Loading Scoop&apos;d!...
+      </div>
+    )
+  }
+
+  if (isPasswordRecoveryMode) {
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-pink-50 via-amber-50 to-white flex flex-col justify-center px-6 py-12">
+        <div className="max-w-sm w-full mx-auto bg-white rounded-3xl shadow-lg border border-pink-100 p-7">
+          <div className="flex flex-col items-center text-center mb-6">
+            <img
+              src="/apple-touch-icon.png"
+              alt="Scoop'd!"
+              className="w-16 h-16 rounded-full object-cover shadow-md border border-pink-100 mb-3"
+            />
+            <h1 className="text-2xl font-extrabold text-gray-900 tracking-tight">Reset Password</h1>
+            <p className="text-sm text-gray-500 mt-1">Choose a new password for your account.</p>
+          </div>
+
+          {passwordUpdateError && (
+            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+              {passwordUpdateError}
+            </div>
+          )}
+
+          {passwordUpdateStatus && (
+            <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
+              {passwordUpdateStatus}
+            </div>
+          )}
+
+          <form onSubmit={handleUpdateRecoveredPassword} className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">New Password</label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                placeholder="••••••••"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Confirm New Password
+              </label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                placeholder="••••••••"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={updatingPassword}
+              className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white font-semibold text-sm shadow-sm transition disabled:opacity-50"
+            >
+              {updatingPassword ? 'Updating...' : 'Save New Password'}
+            </button>
+          </form>
+        </div>
       </div>
     )
   }
@@ -244,74 +559,163 @@ export default function App() {
             <p className="text-sm text-gray-500 mt-1">Rate every cone, cup, and pint.</p>
           </div>
 
-          {authError && (
-            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-              {authError}
-            </div>
-          )}
-
-          <form onSubmit={handleEmailAuth} className="space-y-3">
-            {isSignUp && (
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Username</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="cone_enthusiast"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
-                />
+          {!isSignUp && showRecoveryForm ? (
+            <div>
+              <div className="mb-4">
+                <h2 className="text-base font-bold text-gray-900">Account Recovery</h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Enter your email address to recover your account and reset your password.
+                </p>
               </div>
-            )}
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Email</label>
-              <input
-                type="email"
-                required
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
-              />
+              {recoveryError && (
+                <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                  {recoveryError}
+                </div>
+              )}
+
+              {recoveryStatus && (
+                <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-1">
+                  <p>{recoveryStatus}</p>
+                  {recoveredUsername && (
+                    <p className="font-semibold">
+                      Username on file: @{recoveredUsername}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <form onSubmit={handleAccountRecovery} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Email Address
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="you@example.com"
+                    value={recoveryEmail}
+                    onChange={(e) => setRecoveryEmail(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={recoverySubmitting}
+                  className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white font-semibold text-sm shadow-sm transition disabled:opacity-50"
+                >
+                  {recoverySubmitting ? 'Sending...' : 'Send Recovery Email'}
+                </button>
+              </form>
+
+              <p className="text-center text-xs text-gray-500 mt-5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRecoveryForm(false)
+                    setRecoveryError('')
+                    setRecoveryStatus('')
+                    setRecoveredUsername('')
+                  }}
+                  className="text-pink-600 font-semibold hover:underline"
+                >
+                  Back to Log In
+                </button>
+              </p>
             </div>
+          ) : (
+            <>
+              {authError && (
+                <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                  {authError}
+                </div>
+              )}
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Password</label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
-              />
-            </div>
+              <form onSubmit={handleEmailAuth} className="space-y-3">
+                {isSignUp && (
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Username</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="cone_enthusiast"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
+                    />
+                  </div>
+                )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white font-semibold text-sm shadow-sm transition disabled:opacity-50"
-            >
-              {submitting ? 'Please wait...' : isSignUp ? 'Create Account' : 'Log In'}
-            </button>
-          </form>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Email</label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
+                  />
+                </div>
 
-          <p className="text-center text-xs text-gray-500 mt-5">
-            {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
-            <button
-              type="button"
-              onClick={() => {
-                setIsSignUp(!isSignUp)
-                setAuthError('')
-              }}
-              className="text-pink-600 font-semibold hover:underline"
-            >
-              {isSignUp ? 'Log In' : 'Sign Up'}
-            </button>
-          </p>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
+                  />
+                </div>
+
+                {!isSignUp && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowRecoveryForm(true)
+                        setRecoveryEmail(email)
+                        setRecoveryError('')
+                        setRecoveryStatus('')
+                        setRecoveredUsername('')
+                        setAuthError('')
+                      }}
+                      className="text-xs font-semibold text-pink-600 hover:underline"
+                    >
+                      Forgot your Username or Password?
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white font-semibold text-sm shadow-sm transition disabled:opacity-50"
+                >
+                  {submitting ? 'Please wait...' : isSignUp ? 'Create Account' : 'Log In'}
+                </button>
+              </form>
+
+              <p className="text-center text-xs text-gray-500 mt-5">
+                {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSignUp(!isSignUp)
+                    setShowRecoveryForm(false)
+                    setAuthError('')
+                  }}
+                  className="text-pink-600 font-semibold hover:underline"
+                >
+                  {isSignUp ? 'Log In' : 'Sign Up'}
+                </button>
+              </p>
+            </>
+          )}
         </div>
       </div>
     )
@@ -321,7 +725,7 @@ export default function App() {
   const isViewingOwnProfile = activeProfileId === session.user.id
 
   return (
-    <div className="min-h-screen bg-amber-50/40 pb-24">
+    <div className="min-h-screen bg-amber-50/40 pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
       <header className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b border-pink-100 px-4 py-2.5 flex items-center justify-between max-w-lg mx-auto">
         <button
           type="button"
@@ -369,7 +773,62 @@ export default function App() {
         </div>
       </header>
 
-      <main className="max-w-lg mx-auto p-4">
+      <main className="max-w-lg mx-auto p-4 space-y-3">
+        {activeBadgeBanner && (
+          <div className="rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 via-pink-50 to-white p-3.5 shadow-sm flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-white border border-amber-200 flex items-center justify-center text-xl shrink-0">
+                {activeBadgeBanner.emoji || '🏅'}
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-extrabold uppercase tracking-wide text-pink-600 flex items-center gap-1">
+                  <Award className="w-3 h-3" />
+                  <span>
+                    New Badge Unlocked
+                    {badgeBannerQueue.length > 1 ? ` (${badgeBannerQueue.length} more)` : ''}
+                  </span>
+                </p>
+                <p className="text-xs font-extrabold text-gray-900 truncate">
+                  {activeBadgeBanner.name}
+                  {activeBadgeBanner.isTiered
+                    ? ` • Tier ${activeBadgeBanner.tierLevel}/${activeBadgeBanner.totalTiers}`
+                    : ''}
+                </p>
+                <p className="text-[11px] text-gray-600 truncate">
+                  {activeBadgeBanner.description}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const key = getBadgeUnlockKey(activeBadgeBanner)
+                  handleMarkBadgesSeen([key])
+                  setBadgeBannerQueue((prev) => prev.slice(1))
+                  handleOpenUserProfile(session.user.id)
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white text-[11px] font-bold transition"
+              >
+                View
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss badge notification"
+                onClick={() => {
+                  const key = getBadgeUnlockKey(activeBadgeBanner)
+                  handleMarkBadgesSeen([key])
+                  setBadgeBannerQueue((prev) => prev.slice(1))
+                }}
+                className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-white/80"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {activeTab === 'feed' && (
           <div className="space-y-3">
             <div className="flex gap-2">
@@ -485,8 +944,15 @@ export default function App() {
               currentUserId={session.user.id}
               profile={isViewingOwnProfile ? profile : null}
               checkIns={checkIns}
+              ownCheckIns={isViewingOwnProfile ? myCheckIns : undefined}
+              reactionsGivenCount={isViewingOwnProfile ? myReactionsGivenCount : undefined}
+              commentsGivenCount={isViewingOwnProfile ? myCommentsGivenCount : undefined}
+              onRefreshBadgeContext={() => refreshBadgeContext(session.user.id)}
               followingIds={followingIds}
-              onFollowChange={() => fetchFollowing(session.user.id)}
+              onFollowChange={() => {
+                fetchFollowing(session.user.id)
+                refreshBadgeContext(session.user.id)
+              }}
               onBack={() => {
                 setViewedUserId(null)
                 setActiveTab('feed')
@@ -494,13 +960,16 @@ export default function App() {
               onProfileUpdated={() => fetchProfile(session.user.id)}
               onOpenFriends={() => setShowFriendsModal(true)}
               onRefreshFeed={refreshFeedFromTop}
+              seenBadgeKeys={seenBadgeKeys}
+              onBadgesUnlocked={handleBadgesUnlocked}
+              onMarkBadgesSeen={handleMarkBadgesSeen}
             />
           </Suspense>
         )}
       </main>
 
       {/* Bottom Navigation Bar */}
-      <nav className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-pink-100 z-20">
+      <nav className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-pink-100 z-20 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <div className="max-w-lg mx-auto grid grid-cols-3">
           <button
             type="button"
@@ -508,7 +977,7 @@ export default function App() {
               setViewedUserId(null)
               setActiveTab('feed')
             }}
-            className={`py-3 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
+            className={`pt-2.5 pb-1.5 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
               activeTab === 'feed' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
             }`}
           >
@@ -521,7 +990,7 @@ export default function App() {
               setViewedUserId(null)
               setActiveTab('nearby')
             }}
-            className={`py-3 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
+            className={`pt-2.5 pb-1.5 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
               activeTab === 'nearby' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
             }`}
           >
@@ -534,7 +1003,7 @@ export default function App() {
               setViewedUserId(null)
               setActiveTab('profile')
             }}
-            className={`py-3 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
+            className={`pt-2.5 pb-1.5 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
               activeTab === 'profile' && isViewingOwnProfile
                 ? 'text-pink-600'
                 : 'text-gray-400 hover:text-gray-600'
@@ -593,7 +1062,10 @@ export default function App() {
           <FriendsModal
             userId={session.user.id}
             followingIds={followingIds}
-            onFollowChange={() => fetchFollowing(session.user.id)}
+            onFollowChange={() => {
+              fetchFollowing(session.user.id)
+              refreshBadgeContext(session.user.id)
+            }}
             onSelectUser={handleOpenUserProfile}
             onClose={() => setShowFriendsModal(false)}
           />
