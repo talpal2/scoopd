@@ -1,6 +1,10 @@
-import { useMemo, useState } from 'react'
-import { Award } from 'lucide-react'
-import { BADGE_CATEGORIES, evaluateBadges } from '../lib/badges'
+import { useEffect, useMemo, useState } from 'react'
+import { Award, Sparkles } from 'lucide-react'
+import {
+  BADGE_CATEGORIES,
+  evaluateBadges,
+  getBadgeUnlockKey,
+} from '../lib/badges'
 
 export default function BadgesSection({
   checkIns = [],
@@ -8,6 +12,8 @@ export default function BadgesSection({
   reactionsGivenCount = 0,
   commentsGivenCount = 0,
   refreshVersion = 0,
+  unseenBadgeKeys = [],
+  onMarkBadgesSeen,
 }) {
   const [selectedCategory, setSelectedCategory] = useState('All')
 
@@ -26,11 +32,27 @@ export default function BadgesSection({
     [evaluated]
   )
 
+  const unseenSet = useMemo(
+    () => new Set(Array.isArray(unseenBadgeKeys) ? unseenBadgeKeys : []),
+    [unseenBadgeKeys]
+  )
+
   const filteredBadges = useMemo(() => {
     return unlockedBadges.filter(
       (badge) => selectedCategory === 'All' || badge.category === selectedCategory
     )
   }, [unlockedBadges, selectedCategory])
+
+  useEffect(() => {
+    if (!onMarkBadgesSeen || unseenSet.size === 0) return
+    const visibleUnseenKeys = unlockedBadges
+      .map((b) => getBadgeUnlockKey(b))
+      .filter((key) => unseenSet.has(key))
+
+    if (visibleUnseenKeys.length > 0) {
+      onMarkBadgesSeen(visibleUnseenKeys)
+    }
+  }, [unlockedBadges, unseenSet, onMarkBadgesSeen])
 
   return (
     <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs space-y-3">
@@ -76,60 +98,80 @@ export default function BadgesSection({
         </p>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {filteredBadges.map((badge) => (
-            <div
-              key={`${badge.id}-${badge.tierLevel}-${badge.rawProgress}`}
-              className="rounded-xl border border-pink-200 bg-gradient-to-br from-pink-50/70 via-white to-amber-50/60 p-3 transition"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-xl leading-none shrink-0" aria-hidden="true">
-                    {badge.emoji}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="text-xs font-extrabold text-gray-900 truncate">
-                        {badge.name}
-                      </p>
-                      {badge.isTiered && (
-                        <span className="rounded-full bg-pink-100 px-1.5 py-0.5 text-[10px] font-extrabold text-pink-700 shrink-0 tabular-nums">
-                          {badge.isMaxTier
-                            ? `Max Tier (${badge.tierLevel}/${badge.totalTiers})`
-                            : `Tier ${badge.tierLevel}/${badge.totalTiers}`}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
-                      {badge.description}
-                    </p>
-                  </div>
-                </div>
-              </div>
+          {filteredBadges.map((badge) => {
+            const unlockKey = getBadgeUnlockKey(badge)
+            const isNew = unseenSet.has(unlockKey)
 
-              {badge.isTiered && (
-                <div className="mt-2.5">
-                  <div className="flex items-center justify-between text-[10px] font-bold text-gray-500 mb-1">
-                    <span className="truncate">
-                      {badge.isMaxTier
-                        ? 'All tiers completed!'
-                        : `Next: ${badge.nextTierName}`}
+            return (
+              <div
+                key={`${badge.id}-${badge.tierLevel}-${badge.rawProgress}`}
+                onClick={() => {
+                  if (isNew && onMarkBadgesSeen) {
+                    onMarkBadgesSeen([unlockKey])
+                  }
+                }}
+                className={`rounded-xl border p-3 transition ${
+                  isNew
+                    ? 'border-amber-300 bg-gradient-to-br from-amber-50/90 via-pink-50/70 to-white ring-1 ring-amber-300/70'
+                    : 'border-pink-200 bg-gradient-to-br from-pink-50/70 via-white to-amber-50/60'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xl leading-none shrink-0" aria-hidden="true">
+                      {badge.emoji}
                     </span>
-                    <span className="text-pink-600 shrink-0 ml-2 tabular-nums">
-                      {badge.isMaxTier
-                        ? `${badge.rawProgress} total`
-                        : `${badge.rawProgress} / ${badge.target}`}
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-gray-200/80 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-pink-500 transition-all duration-300"
-                      style={{ width: `${badge.barPercent}%` }}
-                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="text-xs font-extrabold text-gray-900 truncate">
+                          {badge.name}
+                        </p>
+                        {isNew && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-400/35 border border-amber-400 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-950 shrink-0">
+                            <Sparkles className="w-2.5 h-2.5" />
+                            New
+                          </span>
+                        )}
+                        {badge.isTiered && (
+                          <span className="rounded-full bg-pink-100 px-1.5 py-0.5 text-[10px] font-extrabold text-pink-700 shrink-0 tabular-nums">
+                            {badge.isMaxTier
+                              ? `Max Tier (${badge.tierLevel}/${badge.totalTiers})`
+                              : `Tier ${badge.tierLevel}/${badge.totalTiers}`}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
+                        {badge.description}
+                      </p>
+                    </div>
                   </div>
                 </div>
-              )}
-            </div>
-          ))}
+
+                {badge.isTiered && (
+                  <div className="mt-2.5">
+                    <div className="flex items-center justify-between text-[10px] font-bold text-gray-500 mb-1">
+                      <span className="truncate">
+                        {badge.isMaxTier
+                          ? 'All tiers completed!'
+                          : `Next: ${badge.nextTierName}`}
+                      </span>
+                      <span className="text-pink-600 shrink-0 ml-2 tabular-nums">
+                        {badge.isMaxTier
+                          ? `${badge.rawProgress} total`
+                          : `${badge.rawProgress} / ${badge.target}`}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-gray-200/80 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-pink-500 transition-all duration-300"
+                        style={{ width: `${badge.barPercent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
     </div>

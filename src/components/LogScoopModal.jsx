@@ -225,6 +225,7 @@ export default function LogScoopModal({
   onSaved,
 }) {
   const [makers, setMakers] = useState([])
+  const [makerScoopCounts, setMakerScoopCounts] = useState({})
   const [selectedMakerId, setSelectedMakerId] = useState('')
   const [makerSearchQuery, setMakerSearchQuery] = useState('')
   const [showMakerDropdown, setShowMakerDropdown] = useState(false)
@@ -805,8 +806,32 @@ export default function LogScoopModal({
     }
   }
 
+  async function loadMakerScoopCounts() {
+    const { data, error } = await supabase
+      .from('check_ins')
+      .select(`
+        id,
+        flavors (
+          maker_id
+        )
+      `)
+
+    if (error || !Array.isArray(data)) return
+
+    const counts = {}
+    for (const row of data) {
+      const makerId = row.flavors?.maker_id
+      if (!makerId) continue
+      counts[makerId] = (counts[makerId] || 0) + 1
+    }
+    setMakerScoopCounts(counts)
+  }
+
   async function loadMakers() {
-    const { data } = await supabase.from('makers').select('*').order('name', { ascending: true })
+    const [{ data }] = await Promise.all([
+      supabase.from('makers').select('*').order('name', { ascending: true }),
+      loadMakerScoopCounts(),
+    ])
     const list = Array.isArray(data) ? data : []
     setMakers(list)
 
@@ -1668,6 +1693,7 @@ export default function LogScoopModal({
                           const isSelected = m.id === selectedMakerId
                           const typeLabel = formatMakerTypeLabel(m.type)
                           const storeAddr = isAtHome ? '' : formatStoreAddress(m)
+                          const scoopCount = makerScoopCounts[m.id] || 0
 
                           return (
                             <button
@@ -1685,6 +1711,9 @@ export default function LogScoopModal({
                                   </span>
                                   <span className="px-1.5 py-0.2 rounded-full bg-gray-100 text-[10px] font-bold text-gray-600 shrink-0">
                                     {typeLabel}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-extrabold text-pink-700 shrink-0">
+                                    🍦 {scoopCount} {scoopCount === 1 ? 'scoop' : 'scoops'}
                                   </span>
                                 </div>
                                 {storeAddr && (
@@ -1730,7 +1759,8 @@ export default function LogScoopModal({
                       </span>
                     </div>
                     <span className="text-[10px] font-bold text-pink-600 shrink-0">
-                      {formatMakerTypeLabel(activeMaker.type)}
+                      🍦 {makerScoopCounts[activeMaker.id] || 0}{' '}
+                      {(makerScoopCounts[activeMaker.id] || 0) === 1 ? 'scoop' : 'scoops'}
                     </span>
                   </div>
                 )}

@@ -614,3 +614,29 @@ export function evaluateBadges(context) {
     }
   })
 }
+
+export function getBadgeUnlockKey(badge) {
+  if (!badge) return ''
+  return badge.isTiered
+    ? `${badge.id}:tier:${badge.tierLevel}`
+    : `${badge.id}:unlocked`
+}
+
+export function detectNewBadgeUnlocks(previousBadges = [], nextBadges = [], seenKeys = new Set()) {
+  const prevMap = new Map()
+  for (const prev of previousBadges) {
+    if (prev?.unlocked) {
+      prevMap.set(prev.id, Number(prev.tierLevel || 1))
+    }
+  }
+
+  return nextBadges.filter((badge) => {
+    if (!badge?.unlocked) return false
+    const key = getBadgeUnlockKey(badge)
+    if (seenKeys.has(key)) return false
+
+    const prevTier = prevMap.get(badge.id) || 0
+    const nextTier = Number(badge.tierLevel || 1)
+    return nextTier > prevTier
+  })
+}

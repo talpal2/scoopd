@@ -78,6 +78,7 @@ export default function NearbyParlorsView({
   const mapInstanceRef = useRef(null);
   const markersLayerRef = useRef(null);
   const cacheRef = useRef(new Map());
+  const autoCenteredOnMountRef = useRef(false);
 
   const [center, setCenter] = useState(initialCenter || DEFAULT_CENTER);
   const [radiusMeters, setRadiusMeters] = useState(3219);
@@ -408,6 +409,49 @@ export default function NearbyParlorsView({
     []
   );
 
+  const handleUseCurrentLocation = useCallback(
+    ({ silentOnError = false } = {}) => {
+      if (!navigator.geolocation) {
+        if (!silentOnError) {
+          setErrorMessage("Geolocation is not supported by this browser.");
+        }
+        return;
+      }
+
+      setStatusMessage("Centering on your current location...");
+      if (!silentOnError) {
+        setErrorMessage("");
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setCenter({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            label: "Current Location",
+          });
+          setLocationSuggestions([]);
+        },
+        (err) => {
+          if (!silentOnError) {
+            setErrorMessage(
+              err?.message || "Location permission was denied. Enter a city or address instead."
+            );
+          }
+          setStatusMessage("");
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      );
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (initialCenter || autoCenteredOnMountRef.current) return;
+    autoCenteredOnMountRef.current = true;
+    handleUseCurrentLocation({ silentOnError: true });
+  }, [initialCenter, handleUseCurrentLocation]);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       runParlorSearch({
@@ -419,34 +463,6 @@ export default function NearbyParlorsView({
 
     return () => window.clearTimeout(timer);
   }, [center, radiusMeters, searchQuery, runParlorSearch]);
-
-  const handleUseCurrentLocation = () => {
-    if (!navigator.geolocation) {
-      setErrorMessage("Geolocation is not supported by this browser.");
-      return;
-    }
-
-    setStatusMessage("Getting your current location...");
-    setErrorMessage("");
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCenter({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          label: "Current Location",
-        });
-        setLocationSuggestions([]);
-      },
-      (err) => {
-        setErrorMessage(
-          err?.message || "Location permission was denied. Enter a city or address instead."
-        );
-        setStatusMessage("");
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    );
-  };
 
   const handleLocationLookup = async (e) => {
     e.preventDefault();
@@ -499,7 +515,7 @@ export default function NearbyParlorsView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleUseCurrentLocation}
+            onClick={() => handleUseCurrentLocation({ silentOnError: false })}
             className="rounded-lg bg-pink-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-pink-700"
           >
             Use My Location
