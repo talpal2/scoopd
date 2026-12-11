@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 import ScoopCard from './components/ScoopCard'
+import NotificationsMenu from './components/NotificationsMenu'
 import {
   detectNewBadgeUnlocks,
   evaluateBadges,
@@ -50,6 +51,10 @@ function getSeenBadgesStorageKey(userId) {
   return `scoopd_seen_badges_${userId}`
 }
 
+function getBadgeHistoryStorageKey(userId) {
+  return `scoopd_badge_history_${userId}`
+}
+
 function readSeenBadgeKeys(userId) {
   if (!userId) return []
   try {
@@ -67,6 +72,29 @@ function writeSeenBadgeKeys(userId, keys) {
     window.localStorage.setItem(
       getSeenBadgesStorageKey(userId),
       JSON.stringify(Array.from(new Set(keys)))
+    )
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readBadgeHistory(userId) {
+  if (!userId) return []
+  try {
+    const raw = window.localStorage.getItem(getBadgeHistoryStorageKey(userId))
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function writeBadgeHistory(userId, entries) {
+  if (!userId) return
+  try {
+    window.localStorage.setItem(
+      getBadgeHistoryStorageKey(userId),
+      JSON.stringify(entries.slice(-100))
     )
   } catch {
     // Ignore storage quota errors
@@ -102,6 +130,7 @@ export default function App() {
   const [badgeContextHydrated, setBadgeContextHydrated] = useState(false)
   const [seenBadgeKeys, setSeenBadgeKeys] = useState([])
   const [badgeBannerQueue, setBadgeBannerQueue] = useState([])
+  const [badgeNotificationHistory, setBadgeNotificationHistory] = useState([])
   const prevBadgesRef = useRef(null)
 
   const [isSignUp, setIsSignUp] = useState(false)
@@ -138,14 +167,36 @@ export default function App() {
     [session?.user?.id]
   )
 
-  const handleBadgesUnlocked = useCallback((unlockedList) => {
-    if (!Array.isArray(unlockedList) || unlockedList.length === 0) return
-    setBadgeBannerQueue((prev) => {
-      const existingKeys = new Set(prev.map((b) => getBadgeUnlockKey(b)))
-      const additions = unlockedList.filter((b) => !existingKeys.has(getBadgeUnlockKey(b)))
-      return [...prev, ...additions]
-    })
-  }, [])
+  const handleBadgesUnlocked = useCallback(
+    (unlockedList) => {
+      if (!Array.isArray(unlockedList) || unlockedList.length === 0) return
+      const nowIso = new Date().toISOString()
+      const stamped = unlockedList.map((entry, idx) => ({
+        ...entry,
+        unlockKey: getBadgeUnlockKey(entry),
+        unlockedAt:
+          entry?.unlockedAt || new Date(Date.now() + idx * 1000).toISOString() || nowIso,
+      }))
+
+      setBadgeBannerQueue((prev) => {
+        const existingKeys = new Set(prev.map((b) => getBadgeUnlockKey(b)))
+        const additions = stamped.filter((b) => !existingKeys.has(getBadgeUnlockKey(b)))
+        return [...prev, ...additions]
+      })
+
+      setBadgeNotificationHistory((prev) => {
+        const existingKeys = new Set(prev.map((b) => b.unlockKey || getBadgeUnlockKey(b)))
+        const additions = stamped.filter((b) => !existingKeys.has(b.unlockKey))
+        if (additions.length === 0) return prev
+        const merged = [...additions, ...prev]
+        if (session?.user?.id) {
+          writeBadgeHistory(session.user.id, merged)
+        }
+        return merged
+      })
+    },
+    [session?.user?.id]
+  )
 
   const activeBadgeBanner = badgeBannerQueue[0] || null
 
@@ -218,6 +269,7 @@ export default function App() {
         prevBadgesRef.current = null
         setBadgeContextHydrated(false)
         setSeenBadgeKeys(readSeenBadgeKeys(session.user.id))
+        setBadgeNotificationHistory(readBadgeHistory(session.user.id))
         fetchProfile(session.user.id)
         fetchFollowing(session.user.id)
         refreshBadgeContext(session.user.id)
@@ -238,6 +290,7 @@ export default function App() {
         prevBadgesRef.current = null
         setBadgeContextHydrated(false)
         setSeenBadgeKeys(readSeenBadgeKeys(session.user.id))
+        setBadgeNotificationHistory(readBadgeHistory(session.user.id))
         fetchProfile(session.user.id)
         fetchFollowing(session.user.id)
         refreshBadgeContext(session.user.id)
@@ -255,6 +308,7 @@ export default function App() {
         setBadgeContextHydrated(false)
         setSeenBadgeKeys([])
         setBadgeBannerQueue([])
+        setBadgeNotificationHistory([])
         prevBadgesRef.current = null
       }
     })
@@ -742,7 +796,13 @@ export default function App() {
             className="w-10 h-10 rounded-full object-cover shadow-xs border border-pink-100"
           />
         </button>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <NotificationsMenu
+            userId={session.user.id}
+            badgeUnlocks={badgeNotificationHistory}
+            onSelectUser={handleOpenUserProfile}
+            onOpenBadges={() => handleOpenUserProfile(session.user.id)}
+          />
           <button
             type="button"
             onClick={() => setShowFriendsModal(true)}
