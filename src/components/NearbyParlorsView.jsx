@@ -34,7 +34,7 @@ function normalizeName(value) {
 
 function formatSpotBadgeLabel(spot) {
   const raw = String(spot?.sourceLabel || "").trim();
-  if (!raw || /\b(overture|osm|openstreetmap)\b/i.test(raw)) {
+  if (!raw || /\b(overture|osm|openstreetmap|geoapify)\b/i.test(raw)) {
     return "Parlor";
   }
   return raw;
@@ -357,7 +357,7 @@ export default function NearbyParlorsView({
       }
 
       const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 250000);
+      const timeoutId = window.setTimeout(() => controller.abort(), 15000);
 
       setLoading(true);
       setErrorMessage("");

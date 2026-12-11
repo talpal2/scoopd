@@ -1306,7 +1306,6 @@ export default function LogScoopModal({
         )}
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          {/* Where you're eating: Scoop'd at Home toggle (decoupled from Made By) */}
           <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
@@ -1348,7 +1347,6 @@ export default function LogScoopModal({
             </button>
           </div>
 
-          {/* Made By: Brand, Parlor, or Homemade */}
           <div>
             <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
               <label className="text-xs font-semibold text-gray-700">
