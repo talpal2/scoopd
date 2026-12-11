@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, Award, UserPlus, Heart, MessageCircle, CheckCheck } from 'lucide-react'
+import { Bell, UserPlus, Heart, MessageCircle, CheckCheck, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+
+const MAX_VISIBLE_NOTIFICATIONS = 10
 
 function formatRelativeTime(isoString) {
   if (!isoString) return ''
@@ -17,6 +19,24 @@ function formatRelativeTime(isoString) {
   return new Date(ts).toLocaleDateString()
 }
 
+function readIdSetFromStorage(key) {
+  try {
+    const raw = window.localStorage.getItem(key)
+    const parsed = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(parsed) ? parsed : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function writeIdSetToStorage(key, set) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(Array.from(set).slice(-500)))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export default function NotificationsMenu({
   userId,
   badgeUnlocks = [],
@@ -27,47 +47,47 @@ export default function NotificationsMenu({
   const [open, setOpen] = useState(false)
   const [socialItems, setSocialItems] = useState([])
   const [loading, setLoading] = useState(false)
-  const [readIds, setReadIds] = useState(() => {
-    if (!userId) return new Set()
-    try {
-      const raw = window.localStorage.getItem(`scoopd_read_notifications_${userId}`)
-      const parsed = raw ? JSON.parse(raw) : []
-      return new Set(Array.isArray(parsed) ? parsed : [])
-    } catch {
-      return new Set()
-    }
-  })
+
+  const readStorageKey = userId ? `scoopd_read_notifications_${userId}` : null
+  const clearedStorageKey = userId ? `scoopd_cleared_notifications_${userId}` : null
+
+  const [readIds, setReadIds] = useState(() =>
+    readStorageKey ? readIdSetFromStorage(readStorageKey) : new Set()
+  )
+  const [clearedIds, setClearedIds] = useState(() =>
+    clearedStorageKey ? readIdSetFromStorage(clearedStorageKey) : new Set()
+  )
 
   const menuRef = useRef(null)
 
   useEffect(() => {
     if (!userId) {
       setReadIds(new Set())
+      setClearedIds(new Set())
       return
     }
-    try {
-      const raw = window.localStorage.getItem(`scoopd_read_notifications_${userId}`)
-      const parsed = raw ? JSON.parse(raw) : []
-      setReadIds(new Set(Array.isArray(parsed) ? parsed : []))
-    } catch {
-      setReadIds(new Set())
-    }
+    setReadIds(readIdSetFromStorage(`scoopd_read_notifications_${userId}`))
+    setClearedIds(readIdSetFromStorage(`scoopd_cleared_notifications_${userId}`))
   }, [userId])
 
   const persistReadIds = useCallback(
     (nextSet) => {
       setReadIds(nextSet)
-      if (!userId) return
-      try {
-        window.localStorage.setItem(
-          `scoopd_read_notifications_${userId}`,
-          JSON.stringify(Array.from(nextSet).slice(-400))
-        )
-      } catch {
-        // Ignore storage quota errors
+      if (readStorageKey) {
+        writeIdSetToStorage(readStorageKey, nextSet)
       }
     },
-    [userId]
+    [readStorageKey]
+  )
+
+  const persistClearedIds = useCallback(
+    (nextSet) => {
+      setClearedIds(nextSet)
+      if (clearedStorageKey) {
+        writeIdSetToStorage(clearedStorageKey, nextSet)
+      }
+    },
+    [clearedStorageKey]
   )
 
   useEffect(() => {
@@ -110,7 +130,7 @@ export default function NotificationsMenu({
           .select('follower_id, following_id, created_at')
           .eq('following_id', userId)
           .order('created_at', { ascending: false })
-          .limit(30),
+          .limit(20),
         myCheckInIds.length > 0
           ? supabase
               .from('reactions')
@@ -118,7 +138,7 @@ export default function NotificationsMenu({
               .in('checkin_id', myCheckInIds)
               .neq('user_id', userId)
               .order('created_at', { ascending: false })
-              .limit(40)
+              .limit(25)
           : Promise.resolve({ data: [] }),
         myCheckInIds.length > 0
           ? supabase
@@ -127,7 +147,7 @@ export default function NotificationsMenu({
               .in('checkin_id', myCheckInIds)
               .neq('user_id', userId)
               .order('created_at', { ascending: false })
-              .limit(40)
+              .limit(25)
           : Promise.resolve({ data: [] }),
       ])
 
@@ -236,7 +256,7 @@ export default function NotificationsMenu({
     }
   }, [userId, loadSocialNotifications])
 
-  // One distinct notification line per newly unlocked badge
+  // One distinct notification line per newly unlocked badge, carrying its badge emoji
   const badgeNotifications = useMemo(() => {
     if (!Array.isArray(badgeUnlocks)) return []
     return badgeUnlocks.map((entry, idx) => {
@@ -254,6 +274,7 @@ export default function NotificationsMenu({
       return {
         id: `badge-${unlockKey}`,
         type: 'badge',
+        emoji: entry?.emoji || '🏅',
         text: `Unlocked badge: ${title}${tierLabel}`,
         createdAt: entry?.unlockedAt || new Date().toISOString(),
         order: idx,
@@ -261,33 +282,48 @@ export default function NotificationsMenu({
     })
   }, [badgeUnlocks])
 
-  const allNotifications = useMemo(() => {
-    const combined = [...badgeNotifications, ...socialItems]
-    return combined.sort((a, b) => {
-      const ta = new Date(a.createdAt || 0).getTime()
-      const tb = new Date(b.createdAt || 0).getTime()
-      if (tb !== ta) return tb - ta
-      return (a.order || 0) - (b.order || 0)
-    })
-  }, [badgeNotifications, socialItems])
+  const visibleNotifications = useMemo(() => {
+    const combined = [...badgeNotifications, ...socialItems].filter(
+      (n) => !clearedIds.has(n.id)
+    )
+    return combined
+      .sort((a, b) => {
+        const ta = new Date(a.createdAt || 0).getTime()
+        const tb = new Date(b.createdAt || 0).getTime()
+        if (tb !== ta) return tb - ta
+        return (a.order || 0) - (b.order || 0)
+      })
+      .slice(0, MAX_VISIBLE_NOTIFICATIONS)
+  }, [badgeNotifications, socialItems, clearedIds])
 
   const unreadCount = useMemo(
-    () => allNotifications.filter((n) => !readIds.has(n.id)).length,
-    [allNotifications, readIds]
+    () => visibleNotifications.filter((n) => !readIds.has(n.id)).length,
+    [visibleNotifications, readIds]
   )
 
   function markAllRead() {
-    const next = new Set(readIds)
-    for (const n of allNotifications) {
-      next.add(n.id)
+    const nextRead = new Set(readIds)
+    for (const n of visibleNotifications) {
+      nextRead.add(n.id)
     }
-    persistReadIds(next)
+    persistReadIds(nextRead)
+  }
+
+  function clearNotifications() {
+    const nextCleared = new Set(clearedIds)
+    const nextRead = new Set(readIds)
+    for (const n of visibleNotifications) {
+      nextCleared.add(n.id)
+      nextRead.add(n.id)
+    }
+    persistClearedIds(nextCleared)
+    persistReadIds(nextRead)
   }
 
   function handleItemClick(notif) {
-    const next = new Set(readIds)
-    next.add(notif.id)
-    persistReadIds(next)
+    const nextRead = new Set(readIds)
+    nextRead.add(notif.id)
+    persistReadIds(nextRead)
 
     if (notif.type === 'badge' && typeof onOpenBadges === 'function') {
       onOpenBadges()
@@ -323,28 +359,41 @@ export default function NotificationsMenu({
 
       {open && (
         <div className="fixed sm:absolute right-2 sm:right-0 mt-2 w-[calc(100vw-1rem)] sm:w-88 max-w-sm z-[1300] rounded-2xl border border-pink-200 bg-white shadow-xl overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between bg-pink-50/40">
-            <span className="text-xs font-extrabold text-gray-900">Notifications</span>
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={markAllRead}
-                className="text-[11px] font-bold text-pink-600 hover:text-pink-700 flex items-center gap-1"
-              >
-                <CheckCheck className="w-3.5 h-3.5" /> Mark all read
-              </button>
-            )}
+          <div className="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between gap-2 bg-pink-50/40">
+            <span className="text-xs font-extrabold text-gray-900">
+              Notifications{visibleNotifications.length > 0 ? ` (${visibleNotifications.length})` : ''}
+            </span>
+            <div className="flex items-center gap-2.5">
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={markAllRead}
+                  className="text-[11px] font-bold text-pink-600 hover:text-pink-700 flex items-center gap-1"
+                >
+                  <CheckCheck className="w-3.5 h-3.5" /> Mark read
+                </button>
+              )}
+              {visibleNotifications.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearNotifications}
+                  className="text-[11px] font-bold text-gray-500 hover:text-red-600 flex items-center gap-1"
+                >
+                  <Trash2 className="w-3 h-3" /> Clear
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="max-h-80 overflow-y-auto divide-y divide-gray-100 text-xs">
-            {loading && allNotifications.length === 0 ? (
+            {loading && visibleNotifications.length === 0 ? (
               <div className="p-4 text-center text-gray-400">Loading activity...</div>
-            ) : allNotifications.length === 0 ? (
+            ) : visibleNotifications.length === 0 ? (
               <div className="p-5 text-center text-gray-400">
-                No notifications yet. New badges, follows, reactions, and comments will show up here.
+                No recent notifications. Your latest {MAX_VISIBLE_NOTIFICATIONS} badges, follows, reactions, and comments will appear here.
               </div>
             ) : (
-              allNotifications.map((notif) => {
+              visibleNotifications.map((notif) => {
                 const isUnread = !readIds.has(notif.id)
                 return (
                   <button
@@ -355,8 +404,10 @@ export default function NotificationsMenu({
                       isUnread ? 'bg-pink-50/35' : 'bg-white'
                     }`}
                   >
-                    <span className="mt-0.5 p-1.5 rounded-full bg-pink-100 text-pink-600 shrink-0">
-                      {notif.type === 'badge' && <Award className="w-3.5 h-3.5" />}
+                    <span className="mt-0.5 w-7 h-7 rounded-full bg-pink-100 text-pink-600 shrink-0 flex items-center justify-center text-sm">
+                      {notif.type === 'badge' && (
+                        <span aria-hidden="true">{notif.emoji || '🏅'}</span>
+                      )}
                       {notif.type === 'follow' && <UserPlus className="w-3.5 h-3.5" />}
                       {notif.type === 'reaction' && <Heart className="w-3.5 h-3.5" />}
                       {notif.type === 'comment' && <MessageCircle className="w-3.5 h-3.5" />}

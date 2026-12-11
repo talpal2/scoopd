@@ -173,6 +173,7 @@ export default function App() {
       const nowIso = new Date().toISOString()
       const stamped = unlockedList.map((entry, idx) => ({
         ...entry,
+        emoji: entry?.emoji || '🏅',
         unlockKey: getBadgeUnlockKey(entry),
         unlockedAt:
           entry?.unlockedAt || new Date(Date.now() + idx * 1000).toISOString() || nowIso,
