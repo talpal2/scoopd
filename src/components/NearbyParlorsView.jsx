@@ -12,8 +12,6 @@ const DEFAULT_CENTER = { lat: 40.1106, lng: -88.2073, label: "Champaign–Urbana
 const RADIUS_OPTIONS = [
   { label: "1 mi", meters: 1609 },
   { label: "2 mi", meters: 3219 },
-  { label: "5 mi", meters: 8047 },
-  { label: "10 mi", meters: 16093 },
 ];
 
 const PARLOR_CACHE_TTL_MS = 1000 * 60 * 5;
@@ -391,11 +389,11 @@ export default function NearbyParlorsView({
         setStatusMessage(
           nextResults.length > 0
             ? `Found ${nextResults.length} spot${nextResults.length === 1 ? "" : "s"}`
-            : "No matching ice cream parlors found in this radius. Try 5 mi or 10 mi."
+            : "No matching ice cream parlors found in this radius. Try switching between 1 mi and 2 mi."
         );
       } catch (err) {
         if (err?.name === "AbortError") {
-          setErrorMessage("Parlor search timed out. Try increasing the radius or searching again.");
+          setErrorMessage("Parlor search timed out. Try searching again.");
         } else {
           setErrorMessage(err?.message || "Could not load nearby parlors.");
         }
@@ -630,7 +628,7 @@ export default function NearbyParlorsView({
             <div className="flex h-full min-h-[240px] items-center justify-center p-6 text-center text-sm text-stone-500">
               {loading
                 ? "Loading nearby ice cream spots..."
-                : "No spots to display right now. Try expanding the radius or searching another area."}
+                : "No spots to display right now. Try switching between 1 mi and 2 mi or searching another area."}
             </div>
           ) : (
             visibleSpots.map((spot) => {
