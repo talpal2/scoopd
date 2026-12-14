@@ -1,34 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { compressScoopImage } from '../lib/imageUtils'
 import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
-import { geocodeLocationQuery } from '../lib/parlorSearch'
 import { evaluateBadges, getBadgeUnlockKey } from '../lib/badges'
 import { formatStoreAddress, isCheckInAtHome } from './LogScoopModal'
 import BadgesSection from './BadgesSection'
 import EditCheckInModal from './EditCheckInModal'
 import FollowingListModal from './FollowingListModal'
+import PastScoopSocialRow from './PastScoopSocialRow'
+import ProfileHeaderCard from './ProfileHeaderCard'
 import ScoopReactionsModal from './ScoopReactionsModal'
+import ScoopsWorldMapModal from './ScoopsWorldMapModal'
+import SearchableFilterSelect from './SearchableFilterSelect'
 import {
   ArrowLeft,
-  Camera,
-  Check,
-  ChevronDown,
-  Globe,
-  Loader2,
   MapPin,
-  MessageCircle,
-  Navigation,
   Pencil,
-  RotateCcw,
   Search,
-  Send,
   SlidersHorizontal,
   Trash2,
   UserCheck,
-  UserPlus,
   Users,
   X,
 } from 'lucide-react'
@@ -37,7 +27,7 @@ const RATING_BUCKETS = Array.from({ length: 11 }, (_, idx) => (idx * 0.5).toFixe
 
 const SCOOP_COLORS = [
   'bg-slate-200 text-slate-700 border-slate-300',
-  'bg-stone-200 text-stone-700 border-stone-300',
+  'bg-stone-200 text-stone-700 border-slate-300',
   'bg-amber-100 text-amber-800 border-amber-200',
   'bg-amber-200 text-amber-900 border-amber-300',
   'bg-orange-100 text-orange-900 border-orange-200',
@@ -49,15 +39,6 @@ const SCOOP_COLORS = [
   'bg-pink-500 text-white border-pink-600',
 ]
 
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-}
-
 function formatCheckInRating(value) {
   const num = Number(value ?? 0)
   if (!Number.isFinite(num)) return '0.0'
@@ -65,64 +46,6 @@ function formatCheckInRating(value) {
   return Math.abs(roundedTwo * 10 - Math.round(roundedTwo * 10)) < 0.001
     ? roundedTwo.toFixed(1)
     : roundedTwo.toFixed(2)
-}
-
-function hasValidCoords(lat, lng) {
-  return (
-    typeof lat === 'number' &&
-    typeof lng === 'number' &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng)
-  )
-}
-
-function getScoopCoords(item) {
-  if (isCheckInAtHome(item)) return null
-
-  const lat = hasValidCoords(item.checkin_lat, item.checkin_lng)
-    ? item.checkin_lat
-    : hasValidCoords(item.flavors?.makers?.lat, item.flavors?.makers?.lng)
-      ? item.flavors.makers.lat
-      : null
-  const lng = hasValidCoords(item.checkin_lat, item.checkin_lng)
-    ? item.checkin_lng
-    : hasValidCoords(item.flavors?.makers?.lat, item.flavors?.makers?.lng)
-      ? item.flavors.makers.lng
-      : null
-
-  if (!hasValidCoords(lat, lng)) return null
-  return { lat, lng }
-}
-
-function getTopScoopCountry(scoops) {
-  const counts = new Map()
-
-  for (const item of Array.isArray(scoops) ? scoops : []) {
-    if (isCheckInAtHome(item)) continue
-    const rawCountry = String(item?.flavors?.makers?.country || '').trim()
-    if (!rawCountry) continue
-
-    const key = rawCountry.toLowerCase()
-    const current = counts.get(key) || {
-      country: rawCountry,
-      count: 0,
-      coordsList: [],
-    }
-    current.count += 1
-    const coords = getScoopCoords(item)
-    if (coords) {
-      current.coordsList.push([coords.lat, coords.lng])
-    }
-    counts.set(key, current)
-  }
-
-  let winner = null
-  for (const entry of counts.values()) {
-    if (!winner || entry.count > winner.count) {
-      winner = entry
-    }
-  }
-  return winner
 }
 
 function isComboCheckIn(item) {
@@ -171,554 +94,6 @@ function buildScoopStackEntries(checkIns) {
   return entries
 }
 
-function PastScoopSocialRow({
-  item,
-  summaryTitle,
-  currentUserId,
-  onSelectUser,
-  onOpenReactions,
-  onMutated,
-}) {
-  const [showComments, setShowComments] = useState(false)
-  const [commentText, setCommentText] = useState('')
-  const [postingComment, setPostingComment] = useState(false)
-  const [reacting, setReacting] = useState(false)
-
-  const pressTimerRef = useRef(null)
-  const pressTriggeredRef = useRef(false)
-
-  useEffect(() => {
-    return () => {
-      if (pressTimerRef.current) clearTimeout(pressTimerRef.current)
-    }
-  }, [])
-
-  const reactions = Array.isArray(item.reactions) ? item.reactions : []
-  const comments = Array.isArray(item.comments) ? item.comments : []
-  const hasScooped = Boolean(currentUserId) && reactions.some((r) => r.user_id === currentUserId)
-
-  function clearPressTimer() {
-    if (pressTimerRef.current) {
-      clearTimeout(pressTimerRef.current)
-      pressTimerRef.current = null
-    }
-  }
-
-  function handlePillPointerDown(e) {
-    e.stopPropagation()
-    pressTriggeredRef.current = false
-    clearPressTimer()
-    pressTimerRef.current = setTimeout(() => {
-      pressTriggeredRef.current = true
-      onOpenReactions(item.id, summaryTitle)
-    }, 450)
-  }
-
-  async function handleToggleScoop() {
-    if (!currentUserId || reacting) return
-    setReacting(true)
-    try {
-      if (hasScooped) {
-        await supabase
-          .from('reactions')
-          .delete()
-          .eq('checkin_id', item.id)
-          .eq('user_id', currentUserId)
-      } else {
-        await supabase
-          .from('reactions')
-          .insert({ checkin_id: item.id, user_id: currentUserId })
-      }
-      if (onMutated) onMutated()
-    } finally {
-      setReacting(false)
-    }
-  }
-
-  async function handleAddComment(e) {
-    e.preventDefault()
-    const body = commentText.trim()
-    if (!body || !currentUserId || postingComment) return
-    setPostingComment(true)
-    try {
-      const { error } = await supabase.from('comments').insert({
-        checkin_id: item.id,
-        user_id: currentUserId,
-        body,
-      })
-      if (!error) {
-        setCommentText('')
-        setShowComments(true)
-        if (onMutated) onMutated()
-      }
-    } finally {
-      setPostingComment(false)
-    }
-  }
-
-  return (
-    <div className="pt-1.5 border-t border-pink-100/70 space-y-2">
-      <div className="flex items-center gap-2">
-        <div
-          onPointerDown={handlePillPointerDown}
-          onPointerUp={clearPressTimer}
-          onPointerLeave={clearPressTimer}
-          onPointerCancel={clearPressTimer}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            onOpenReactions(item.id, summaryTitle)
-          }}
-          className={`inline-flex items-center rounded-full text-[11px] font-bold border transition overflow-hidden select-none ${
-            hasScooped
-              ? 'bg-pink-500 text-white border-pink-500'
-              : 'bg-pink-50/70 text-pink-700 border-pink-200'
-          }`}
-        >
-          <button
-            type="button"
-            disabled={reacting || !currentUserId}
-            onClick={() => {
-              if (pressTriggeredRef.current) {
-                pressTriggeredRef.current = false
-                return
-              }
-              handleToggleScoop()
-            }}
-            className={`px-2.5 py-1 transition disabled:opacity-50 ${
-              hasScooped ? 'hover:bg-pink-600' : 'hover:bg-pink-100'
-            }`}
-          >
-            Scoop! 🍦
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (pressTriggeredRef.current) {
-                pressTriggeredRef.current = false
-                return
-              }
-              onOpenReactions(item.id, summaryTitle)
-            }}
-            title="See who clicked Scoop!"
-            className={`pr-2.5 pl-1.5 py-1 border-l transition ${
-              hasScooped
-                ? 'border-pink-400/70 hover:bg-pink-600'
-                : 'border-pink-200 hover:bg-pink-100'
-            }`}
-          >
-            {reactions.length}
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setShowComments((prev) => !prev)}
-          className="px-2.5 py-1 rounded-full text-[11px] font-semibold border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 flex items-center gap-1"
-        >
-          <MessageCircle className="w-3 h-3" />
-          <span>{comments.length}</span>
-        </button>
-      </div>
-
-      {showComments && (
-        <div className="space-y-1.5 pt-1">
-          {comments.length === 0 ? (
-            <p className="text-[11px] text-gray-400">No comments yet.</p>
-          ) : (
-            <ul className="space-y-1">
-              {comments.map((c) => (
-                <li
-                  key={c.id}
-                  className="text-[11px] bg-white rounded-xl px-2.5 py-1.5 border border-gray-100"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelectUser && onSelectUser(c.user_id)}
-                    className="font-bold text-gray-800 hover:text-pink-600 hover:underline focus:outline-none"
-                  >
-                    @{c.profiles?.username || 'scooper'}
-                  </button>
-                  <span className="font-bold text-gray-800">: </span>
-                  <span className="text-gray-700">{c.body}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {currentUserId && (
-            <form onSubmit={handleAddComment} className="flex gap-1.5">
-              <input
-                type="text"
-                placeholder="Write a comment..."
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                className="flex-1 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white text-[11px] focus:outline-none focus:ring-2 focus:ring-pink-400"
-              />
-              <button
-                type="submit"
-                disabled={postingComment || !commentText.trim()}
-                className="px-2.5 py-1.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white text-[11px] font-semibold disabled:opacity-40 flex items-center gap-1"
-              >
-                <Send className="w-3 h-3" />
-              </button>
-            </form>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function ScoopsWorldMapModal({ title, scoops, countriesList, onClose }) {
-  const mapContainerRef = useRef(null)
-  const mapInstanceRef = useRef(null)
-  const markersLayerRef = useRef(null)
-  const currentLocLayerRef = useRef(null)
-  const topCountryBoundsRef = useRef([])
-  const geocodedCountryCenterRef = useRef(null)
-  const hasCenteredOnOpenRef = useRef(false)
-
-  const [selectedCountry, setSelectedCountry] = useState('all')
-  const [locatingUser, setLocatingUser] = useState(false)
-  const [mapNotice, setMapNotice] = useState('')
-
-  const topCountryInfo = useMemo(() => getTopScoopCountry(scoops), [scoops])
-
-  const pinnedScoops = useMemo(() => {
-    return scoops
-      .map((item) => ({ item, coords: getScoopCoords(item) }))
-      .filter(({ item, coords }) => {
-        if (!coords) return false
-        if (selectedCountry === 'all') return true
-        return (item.flavors?.makers?.country || '').trim() === selectedCountry
-      })
-  }, [scoops, selectedCountry])
-
-  const applyDefaultMapView = useCallback(
-    (animate = true) => {
-      const map = mapInstanceRef.current
-      if (!map) return
-
-      if (selectedCountry === 'all') {
-        const countryCoords = topCountryBoundsRef.current
-        if (countryCoords && countryCoords.length === 1) {
-          map.setView(countryCoords[0], 6, { animate })
-          return
-        }
-        if (countryCoords && countryCoords.length > 1) {
-          map.fitBounds(L.latLngBounds(countryCoords), {
-            padding: [36, 36],
-            maxZoom: 8,
-            animate,
-          })
-          return
-        }
-        if (geocodedCountryCenterRef.current) {
-          map.setView(geocodedCountryCenterRef.current, 5, { animate })
-          return
-        }
-      }
-
-      const allPinnedLatLngs = pinnedScoops.map(({ coords }) => [coords.lat, coords.lng])
-      if (allPinnedLatLngs.length === 1) {
-        map.setView(allPinnedLatLngs[0], 9, { animate })
-      } else if (allPinnedLatLngs.length > 1) {
-        map.fitBounds(L.latLngBounds(allPinnedLatLngs), {
-          padding: [36, 36],
-          maxZoom: 12,
-          animate,
-        })
-      } else {
-        map.setView([25, 10], 2, { animate })
-      }
-    },
-    [pinnedScoops, selectedCountry]
-  )
-
-  const handleGoToCurrentLocation = useCallback(() => {
-    const map = mapInstanceRef.current
-    if (!map) return
-
-    if (!navigator.geolocation) {
-      setMapNotice('Geolocation is not supported in this browser.')
-      return
-    }
-
-    setMapNotice('')
-    setLocatingUser(true)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords
-        setLocatingUser(false)
-        if (currentLocLayerRef.current) {
-          currentLocLayerRef.current.clearLayers()
-          L.circleMarker([latitude, longitude], {
-            radius: 8,
-            color: '#1d4ed8',
-            weight: 2.5,
-            fillColor: '#3b82f6',
-            fillOpacity: 0.95,
-          })
-            .bindPopup('<strong>Your Current Location</strong>')
-            .addTo(currentLocLayerRef.current)
-        }
-        map.setView([latitude, longitude], 12, { animate: true })
-      },
-      () => {
-        setLocatingUser(false)
-        setMapNotice('Could not access your current location.')
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    )
-  }, [])
-
-  useEffect(() => {
-    if (!mapContainerRef.current || mapInstanceRef.current) return
-
-    const initialCenter = topCountryInfo?.coordsList?.[0] ?? [25, 10]
-    const initialZoom = topCountryInfo?.coordsList?.length ? 5 : 2
-
-    const map = L.map(mapContainerRef.current, {
-      center: initialCenter,
-      zoom: initialZoom,
-      minZoom: 2,
-      worldCopyJump: true,
-    })
-
-    const cartoApiKey = (import.meta.env.VITE_CARTO_API_KEY || '').trim()
-    const cartoTileUrl = cartoApiKey
-      ? `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(cartoApiKey)}`
-      : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png'
-
-    L.tileLayer(cartoTileUrl, {
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      subdomains: 'abcd',
-      maxZoom: 19,
-    }).addTo(map)
-
-    const markersLayer = L.layerGroup().addTo(map)
-    const currentLocLayer = L.layerGroup().addTo(map)
-    mapInstanceRef.current = map
-    markersLayerRef.current = markersLayer
-    currentLocLayerRef.current = currentLocLayer
-
-    return () => {
-      map.remove()
-      mapInstanceRef.current = null
-      markersLayerRef.current = null
-      currentLocLayerRef.current = null
-    }
-  }, [topCountryInfo])
-
-  useEffect(() => {
-    let active = true
-    geocodedCountryCenterRef.current = null
-
-    async function resolveTopCountryFallback() {
-      if (
-        !topCountryInfo?.country ||
-        (topCountryInfo.coordsList && topCountryInfo.coordsList.length > 0)
-      ) {
-        return
-      }
-      const results = await geocodeLocationQuery(topCountryInfo.country)
-      const match = Array.isArray(results)
-        ? results.find((r) => hasValidCoords(r.lat, r.lng))
-        : null
-      if (active && match && mapInstanceRef.current) {
-        geocodedCountryCenterRef.current = [match.lat, match.lng]
-        if (selectedCountry === 'all') {
-          mapInstanceRef.current.setView([match.lat, match.lng], 5, { animate: false })
-        }
-      }
-    }
-
-    resolveTopCountryFallback()
-    return () => {
-      active = false
-    }
-  }, [topCountryInfo, selectedCountry])
-
-  useEffect(() => {
-    const map = mapInstanceRef.current
-    const markersLayer = markersLayerRef.current
-    if (!map || !markersLayer) return
-
-    markersLayer.clearLayers()
-    const topCountryLatLngs = []
-
-    pinnedScoops.forEach(({ item, coords }) => {
-      const itemCountry = String(item?.flavors?.makers?.country || '').trim()
-      if (
-        topCountryInfo?.country &&
-        itemCountry.toLowerCase() === topCountryInfo.country.toLowerCase()
-      ) {
-        topCountryLatLngs.push([coords.lat, coords.lng])
-      }
-
-      const marker = L.circleMarker([coords.lat, coords.lng], {
-        radius: 8,
-        color: '#9d174d',
-        weight: 2,
-        fillColor: '#ec4899',
-        fillOpacity: 0.9,
-      })
-
-      const locationText = formatStoreAddress(item)
-
-      const dateLabel = item.created_at
-        ? new Date(item.created_at).toLocaleDateString(undefined, {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-          })
-        : ''
-
-      const entries = getCheckInFlavorEntries(item)
-      const isIndividual =
-        item?.flavor_breakdown?.mode === 'individual' && entries.length > 1
-      const avgVal = isIndividual
-        ? formatCheckInRating(
-            entries.reduce((sum, f) => sum + Number(f.rating || 0), 0) / entries.length
-          )
-        : formatCheckInRating(item.rating)
-
-      const flavorHtml = isIndividual
-        ? entries
-            .map(
-              (e) =>
-                `<div><strong>${escapeHtml(e.name)}</strong> <span style="color:#db2777;font-weight:700">${Number(e.rating).toFixed(1)}★</span></div>`
-            )
-            .join('')
-        : `<strong>${escapeHtml(getCheckInSummaryTitle(item))}</strong>`
-
-      const ratingLine = isIndividual
-        ? `<div style="margin-top:3px;font-weight:700;color:#db2777">Avg ${avgVal} / 5.0 🍦</div>`
-        : `<div style="margin-top:3px;font-weight:700;color:#db2777">${avgVal} / 5.0 🍦</div>`
-
-      const popupHtml = [
-        `<div style="min-width:150px">`,
-        flavorHtml,
-        `<div>${escapeHtml(item.flavors?.makers?.name || '')}</div>`,
-        locationText ? `<div style="color:#6b7280;font-size:11px">${escapeHtml(locationText)}</div>` : '',
-        ratingLine,
-        dateLabel ? `<div style="color:#9ca3af;font-size:10px">${escapeHtml(dateLabel)}</div>` : '',
-        `</div>`,
-      ]
-        .filter(Boolean)
-        .join('')
-
-      marker.bindPopup(popupHtml)
-      marker.addTo(markersLayer)
-    })
-
-    topCountryBoundsRef.current = topCountryLatLngs
-    const shouldAnimate = hasCenteredOnOpenRef.current
-    hasCenteredOnOpenRef.current = true
-    applyDefaultMapView(shouldAnimate)
-  }, [pinnedScoops, topCountryInfo, applyDefaultMapView])
-
-  return (
-    <div className="fixed inset-0 z-[1200] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="relative z-10 bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-3xl p-5 shadow-xl space-y-3.5">
-        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
-          <div>
-            <h3 className="text-base font-extrabold text-gray-900 flex items-center gap-1.5">
-              <Globe className="w-4 h-4 text-pink-500" />
-              <span>{title}</span>
-            </h3>
-            <p className="text-[11px] text-gray-500">
-              {pinnedScoops.length} pinned {pinnedScoops.length === 1 ? 'scoop' : 'scoops'} across{' '}
-              {countriesList.length} {countriesList.length === 1 ? 'country' : 'countries'}
-              {topCountryInfo && selectedCountry === 'all'
-                ? ` • Centered on ${topCountryInfo.country} (${topCountryInfo.count})`
-                : ''}
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleGoToCurrentLocation}
-              disabled={locatingUser}
-              className="px-2.5 py-1.5 rounded-xl border border-pink-200 bg-pink-50 hover:bg-pink-100 text-pink-700 text-[11px] font-bold flex items-center gap-1 transition disabled:opacity-50"
-            >
-              {locatingUser ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Navigation className="w-3.5 h-3.5" />
-              )}
-              <span>My Location</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => applyDefaultMapView(true)}
-              className="px-2.5 py-1.5 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 text-[11px] font-bold flex items-center gap-1 transition"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset View</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-full hover:bg-gray-100 text-gray-500"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-
-        {mapNotice && (
-          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5">
-            {mapNotice}
-          </p>
-        )}
-
-        {countriesList.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={() => setSelectedCountry('all')}
-              className={`px-3 py-1 rounded-full text-xs font-bold border shrink-0 transition ${
-                selectedCountry === 'all'
-                  ? 'bg-pink-500 text-white border-pink-500'
-                  : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-pink-50'
-              }`}
-            >
-              All Countries ({countriesList.length})
-            </button>
-            {countriesList.map((country) => (
-              <button
-                key={country}
-                type="button"
-                onClick={() => setSelectedCountry(country)}
-                className={`px-3 py-1 rounded-full text-xs font-bold border shrink-0 transition ${
-                  selectedCountry === country
-                    ? 'bg-pink-500 text-white border-pink-500'
-                    : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-pink-50'
-                }`}
-              >
-                {country}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="relative z-0 overflow-hidden rounded-2xl border border-pink-100">
-          <div ref={mapContainerRef} className="h-[380px] w-full" />
-        </div>
-
-        {pinnedScoops.length === 0 && (
-          <p className="text-xs text-center text-gray-500">
-            No coordinates saved for these scoops yet.
-          </p>
-        )}
-      </div>
-    </div>
-  )
-}
-
 function getTopValue(items, keyFn) {
   const counts = {}
   for (const item of items) {
@@ -730,128 +105,6 @@ function getTopValue(items, keyFn) {
   if (entries.length === 0) return null
   entries.sort((a, b) => b[1] - a[1])
   return { label: entries[0][0], count: entries[0][1] }
-}
-
-function SearchableFilterSelect({ label, allLabel, options, value, onChange }) {
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const containerRef = useRef(null)
-
-  useEffect(() => {
-    function handleClickOutside(e) {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
-        setOpen(false)
-        setQuery('')
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
-  const filteredOptions = options.filter((opt) =>
-    opt.toLowerCase().includes(query.trim().toLowerCase())
-  )
-
-  const displayValue = value === 'all' ? '' : value
-
-  return (
-    <div ref={containerRef} className="relative">
-      <label className="block text-[10px] font-bold uppercase tracking-wide text-gray-500 mb-1">
-        {label}
-      </label>
-      <div className="relative">
-        <input
-          type="text"
-          value={open ? query : displayValue}
-          placeholder={allLabel}
-          onFocus={() => {
-            setOpen(true)
-            setQuery('')
-          }}
-          onChange={(e) => {
-            setQuery(e.target.value)
-            if (!open) setOpen(true)
-          }}
-          className={`w-full pl-2.5 pr-12 py-1.5 rounded-lg border bg-white text-xs focus:outline-none focus:ring-2 focus:ring-pink-400 ${
-            value !== 'all'
-              ? 'border-pink-300 font-semibold text-gray-900'
-              : 'border-gray-200 text-gray-700'
-          }`}
-        />
-        <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
-          {value !== 'all' && (
-            <button
-              type="button"
-              title="Clear filter"
-              onClick={() => {
-                onChange('all')
-                setQuery('')
-                setOpen(false)
-              }}
-              className="p-0.5 text-gray-400 hover:text-gray-600"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={() => {
-              setOpen((prev) => !prev)
-              setQuery('')
-            }}
-            className="p-0.5 text-gray-400 hover:text-gray-600"
-          >
-            <ChevronDown className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {open && (
-        <ul className="absolute z-20 mt-1 w-full max-h-44 overflow-y-auto rounded-xl border border-pink-100 bg-white shadow-lg py-1 text-xs">
-          <li>
-            <button
-              type="button"
-              onClick={() => {
-                onChange('all')
-                setQuery('')
-                setOpen(false)
-              }}
-              className={`w-full text-left px-3 py-1.5 hover:bg-pink-50 flex items-center justify-between ${
-                value === 'all' ? 'font-bold text-pink-600 bg-pink-50/60' : 'text-gray-600'
-              }`}
-            >
-              <span>{allLabel}</span>
-              {value === 'all' && <Check className="w-3 h-3" />}
-            </button>
-          </li>
-
-          {filteredOptions.length === 0 ? (
-            <li className="px-3 py-2 text-[11px] text-gray-400">No matches</li>
-          ) : (
-            filteredOptions.map((opt) => (
-              <li key={opt}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange(opt)
-                    setQuery('')
-                    setOpen(false)
-                  }}
-                  className={`w-full text-left px-3 py-1.5 hover:bg-pink-50 flex items-center justify-between ${
-                    value === opt ? 'font-bold text-pink-600 bg-pink-50/60' : 'text-gray-800'
-                  }`}
-                >
-                  <span className="truncate">{opt}</span>
-                  {value === opt && <Check className="w-3 h-3 shrink-0" />}
-                </button>
-              </li>
-            ))
-          )}
-        </ul>
-      )}
-    </div>
-  )
 }
 
 function ScoopEntryHeader({ item }) {
@@ -909,7 +162,6 @@ export default function ProfileView({
   onSelectUser,
   onBack,
   onProfileUpdated,
-  onOpenFriends,
   onRefreshFeed,
   seenBadgeKeys = [],
   onMarkBadgesSeen,
@@ -918,9 +170,9 @@ export default function ProfileView({
 
   const [viewedProfile, setViewedProfile] = useState(profile || null)
   const [loadingProfile, setLoadingProfile] = useState(!profile)
-  const [followBusy, setFollowBusy] = useState(false)
   const [theirFollowingCount, setTheirFollowingCount] = useState(0)
-  const [showFollowingModal, setShowFollowingModal] = useState(false)
+  const [followersCount, setFollowersCount] = useState(0)
+  const [followModalMode, setFollowModalMode] = useState(null) // null | 'following' | 'followers'
   const [reactionsTarget, setReactionsTarget] = useState(null)
   const [localReactionsGivenCount, setLocalReactionsGivenCount] = useState(0)
   const [localCommentsGivenCount, setLocalCommentsGivenCount] = useState(0)
@@ -945,17 +197,10 @@ export default function ProfileView({
   const [editingScoop, setEditingScoop] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
 
-  const [displayName, setDisplayName] = useState('')
-  const [avatarUrl, setAvatarUrl] = useState('')
-  const [avatarFile, setAvatarFile] = useState(null)
-  const [saving, setSaving] = useState(false)
-  const [savedBanner, setSavedBanner] = useState(false)
-  const [errorMsg, setErrorMsg] = useState('')
-
   useEffect(() => {
     setSelectedStackBucket(null)
     setProfileTab('overview')
-    setShowFollowingModal(false)
+    setFollowModalMode(null)
     setReactionsTarget(null)
     setSearchQuery('')
     setMinRating('all')
@@ -967,48 +212,64 @@ export default function ProfileView({
     setOnlyWithPhotos(false)
   }, [userId])
 
+  const loadFollowCounts = useCallback(async () => {
+    if (!userId) return
+
+    const [followingRes, followersRes] = await Promise.all([
+      supabase
+        .from('follows')
+        .select('following_id', { count: 'exact', head: true })
+        .eq('follower_id', userId),
+      supabase
+        .from('follows')
+        .select('follower_id', { count: 'exact', head: true })
+        .eq('following_id', userId),
+    ])
+
+    if (typeof followingRes.count === 'number') {
+      setTheirFollowingCount(followingRes.count)
+    }
+    if (typeof followersRes.count === 'number') {
+      setFollowersCount(followersRes.count)
+    }
+  }, [userId])
+
   useEffect(() => {
+    loadFollowCounts()
+  }, [loadFollowCounts, followingIds])
+
+  const loadViewedProfile = useCallback(async () => {
     if (profile && isOwnProfile) {
       setViewedProfile(profile)
-      setDisplayName(profile.display_name || '')
-      setAvatarUrl(profile.avatar_url || '')
       setLoadingProfile(false)
-    } else if (userId) {
-      let active = true
-      setLoadingProfile(true)
-
-      supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single()
-        .then(({ data }) => {
-          if (!active) return
-          if (data) {
-            setViewedProfile(data)
-            setDisplayName(data.display_name || '')
-            setAvatarUrl(data.avatar_url || '')
-          }
-          setLoadingProfile(false)
-        })
-
-      if (!isOwnProfile) {
-        supabase
-          .from('follows')
-          .select('following_id', { count: 'exact', head: true })
-          .eq('follower_id', userId)
-          .then(({ count }) => {
-            if (active && typeof count === 'number') {
-              setTheirFollowingCount(count)
-            }
-          })
-      }
-
-      return () => {
-        active = false
-      }
+      return
     }
+    if (!userId) return
+
+    setLoadingProfile(true)
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .single()
+
+    if (!isOwnProfile) {
+      console.log('Loading other user profile:', {
+        requestedUserId: userId,
+        data,
+        error,
+      })
+    }
+
+    if (data) {
+      setViewedProfile(data)
+    }
+    setLoadingProfile(false)
   }, [userId, profile, isOwnProfile])
+
+  useEffect(() => {
+    loadViewedProfile()
+  }, [loadViewedProfile])
 
   const loadSocialCounts = useCallback(async () => {
     if (!userId) return
@@ -1172,36 +433,6 @@ export default function ProfileView({
         .map((b) => getBadgeUnlockKey(b)),
     [evaluatedBadges, seenBadgeSet]
   )
-
-  async function handleToggleFollow() {
-    if (isOwnProfile || !currentUserId || !userId || followBusy) return
-    setFollowBusy(true)
-    const isFollowing = followingIds.includes(userId)
-
-    try {
-      if (isFollowing) {
-        const { error } = await supabase
-          .from('follows')
-          .delete()
-          .eq('follower_id', currentUserId)
-          .eq('following_id', userId)
-        if (!error) {
-          setBadgeRefreshVersion((v) => v + 1)
-          if (onFollowChange) onFollowChange()
-        }
-      } else {
-        const { error } = await supabase
-          .from('follows')
-          .insert({ follower_id: currentUserId, following_id: userId })
-        if (!error) {
-          setBadgeRefreshVersion((v) => v + 1)
-          if (onFollowChange) onFollowChange()
-        }
-      }
-    } finally {
-      setFollowBusy(false)
-    }
-  }
 
   async function handleDeleteScoop(scoopId, flavorLabel) {
     if (!isOwnProfile) return
@@ -1380,53 +611,7 @@ export default function ProfileView({
   const maxBucketCount = Math.max(1, ...Object.values(ratingCounts))
   const towerScoops = [...RATING_BUCKETS].reverse()
 
-  async function handleSaveProfile(e) {
-    e.preventDefault()
-    if (!isOwnProfile) return
-    setErrorMsg('')
-    setSavedBanner(false)
-    setSaving(true)
-
-    try {
-      let nextAvatarUrl = avatarUrl || null
-
-      if (avatarFile) {
-        const compressed = await compressScoopImage(avatarFile, 512, 0.8)
-        const filePath = `avatars/${currentUserId}-${Date.now()}.jpg`
-        const { error: uploadError } = await supabase.storage
-          .from('scoop-photos')
-          .upload(filePath, compressed)
-        if (uploadError) throw uploadError
-
-        const { data: urlData } = supabase.storage
-          .from('scoop-photos')
-          .getPublicUrl(filePath)
-        nextAvatarUrl = urlData.publicUrl
-      }
-
-      const { error: updateError } = await supabase
-        .from('profiles')
-        .update({
-          display_name: displayName.trim() || null,
-          avatar_url: nextAvatarUrl,
-        })
-        .eq('id', currentUserId)
-
-      if (updateError) throw updateError
-
-      setAvatarUrl(nextAvatarUrl || '')
-      setAvatarFile(null)
-      setSavedBanner(true)
-      if (onProfileUpdated) onProfileUpdated()
-    } catch (err) {
-      setErrorMsg(err.message)
-    } finally {
-      setSaving(false)
-    }
-  }
-
   const activeName =
-    displayName ||
     viewedProfile?.display_name ||
     (viewedProfile?.username ? `@${viewedProfile.username}` : 'Scooper')
   const firstPossessive = isOwnProfile
@@ -1435,7 +620,6 @@ export default function ProfileView({
   const historyTabLabel = isOwnProfile
     ? `My Past Scoops (${userCheckIns.length})`
     : `Past Scoops (${userCheckIns.length})`
-  const isFollowingViewedUser = !isOwnProfile && followingIds.includes(userId)
 
   if (loadingProfile && !viewedProfile) {
     return (
@@ -1488,116 +672,22 @@ export default function ProfileView({
 
       {profileTab === 'overview' ? (
         <>
-          {/* Profile Header */}
-          <section className="bg-white rounded-2xl border border-pink-100 p-5 shadow-xs space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-4 min-w-0">
-                <div className="relative shrink-0">
-                  {avatarUrl ? (
-                    <img
-                      src={avatarUrl}
-                      alt={activeName}
-                      className="w-16 h-16 rounded-2xl object-cover border border-pink-200"
-                    />
-                  ) : (
-                    <div className="w-16 h-16 rounded-2xl bg-pink-100 text-pink-600 font-extrabold text-xl flex items-center justify-center">
-                      {(viewedProfile?.display_name || viewedProfile?.username || 'S')[0].toUpperCase()}
-                    </div>
-                  )}
-
-                  {isOwnProfile && (
-                    <label
-                      title="Upload profile photo"
-                      className="absolute -bottom-1.5 -right-1.5 p-1.5 rounded-full bg-pink-500 text-white shadow-xs cursor-pointer hover:bg-pink-600"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0]
-                          if (f) {
-                            setAvatarFile(f)
-                            setAvatarUrl(URL.createObjectURL(f))
-                          }
-                        }}
-                      />
-                    </label>
-                  )}
-                </div>
-
-                <div className="min-w-0">
-                  <h2 className="text-lg font-extrabold text-gray-900 truncate">{activeName}</h2>
-                  {viewedProfile?.username && (
-                    <p className="text-xs text-gray-500 truncate">@{viewedProfile.username}</p>
-                  )}
-                </div>
-              </div>
-
-              {!isOwnProfile && (
-                <button
-                  type="button"
-                  disabled={followBusy}
-                  onClick={handleToggleFollow}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition disabled:opacity-50 ${
-                    isFollowingViewedUser
-                      ? 'bg-pink-100 text-pink-700 hover:bg-pink-200'
-                      : 'bg-pink-500 text-white hover:bg-pink-600 shadow-2xs'
-                  }`}
-                >
-                  {isFollowingViewedUser ? (
-                    <>
-                      <UserCheck className="w-3.5 h-3.5" /> Following
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus className="w-3.5 h-3.5" /> Follow
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
-
-            {isOwnProfile && (
-              <>
-                {errorMsg && (
-                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                    {errorMsg}
-                  </div>
-                )}
-
-                {savedBanner && (
-                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
-                    <Check className="w-4 h-4" /> Profile updated!
-                  </div>
-                )}
-
-                <form onSubmit={handleSaveProfile} className="space-y-3 pt-1">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">
-                      Real Name (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Your real name"
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white font-bold text-xs shadow-xs transition disabled:opacity-50"
-                  >
-                    {saving ? 'Saving Profile...' : 'Save Profile'}
-                  </button>
-                </form>
-              </>
-            )}
-          </section>
+          <ProfileHeaderCard
+            userId={userId}
+            currentUserId={currentUserId}
+            profile={viewedProfile}
+            isOwnProfile={isOwnProfile}
+            followingIds={followingIds}
+            onFollowChange={() => {
+              loadFollowCounts()
+              setBadgeRefreshVersion((v) => v + 1)
+              if (onFollowChange) onFollowChange()
+            }}
+            onProfileUpdated={() => {
+              loadViewedProfile()
+              if (onProfileUpdated) onProfileUpdated()
+            }}
+          />
 
           {/* Scoop Stats Grid */}
           <section className="grid grid-cols-2 gap-2.5">
@@ -1608,34 +698,40 @@ export default function ProfileView({
               </p>
             </div>
 
-            {isOwnProfile ? (
+            {/* Split Following / Followers Button */}
+            <div className="bg-white rounded-2xl border border-pink-100 shadow-xs grid grid-cols-2 divide-x divide-pink-100 overflow-hidden">
               <button
                 type="button"
-                onClick={onOpenFriends}
-                className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs text-left hover:bg-pink-50/40 transition"
+                onClick={() => setFollowModalMode('following')}
+                className="p-3.5 text-left hover:bg-pink-50/50 transition cursor-pointer flex flex-col justify-between"
               >
-                <p className="text-[11px] font-semibold text-gray-500 flex items-center justify-between">
-                  <span>Your Friends</span>
-                  <Users className="w-3.5 h-3.5 text-pink-500" />
+                <p className="text-[11px] font-semibold text-gray-500 flex items-center justify-between gap-1">
+                  <span className="truncate">Following</span>
+                  <Users className="w-3.5 h-3.5 text-pink-500 shrink-0" />
                 </p>
-                <p className="text-xl font-extrabold text-gray-900 mt-1">{followingIds.length}</p>
+                <p className="text-xl font-extrabold text-gray-900 mt-1">
+                  {effectiveFollowingCount}
+                </p>
+                <p className="text-[10px] font-semibold text-pink-600 mt-0.5 truncate">
+                  {isOwnProfile ? 'You follow' : 'Follows'}
+                </p>
               </button>
-            ) : (
+
               <button
                 type="button"
-                onClick={() => setShowFollowingModal(true)}
-                className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs text-left hover:bg-pink-50/40 transition cursor-pointer"
+                onClick={() => setFollowModalMode('followers')}
+                className="p-3.5 text-left hover:bg-pink-50/50 transition cursor-pointer flex flex-col justify-between"
               >
-                <p className="text-[11px] font-semibold text-gray-500 flex items-center justify-between">
-                  <span>Following</span>
-                  <Users className="w-3.5 h-3.5 text-pink-500" />
+                <p className="text-[11px] font-semibold text-gray-500 flex items-center justify-between gap-1">
+                  <span className="truncate">Followers</span>
+                  <UserCheck className="w-3.5 h-3.5 text-pink-500 shrink-0" />
                 </p>
-                <p className="text-xl font-extrabold text-gray-900 mt-1">{theirFollowingCount}</p>
-                <p className="text-[10px] font-semibold text-pink-600 mt-0.5">
-                  Tap to view following
+                <p className="text-xl font-extrabold text-gray-900 mt-1">{followersCount}</p>
+                <p className="text-[10px] font-semibold text-pink-600 mt-0.5 truncate">
+                  {isOwnProfile ? 'Follow you' : 'Followed by'}
                 </p>
               </button>
-            )}
+            </div>
 
             <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs">
               <p className="text-[11px] font-semibold text-gray-500">Most Common Vessel</p>
@@ -2193,6 +1289,7 @@ export default function ProfileView({
                         onMutated={() => {
                           loadAllUserCheckIns()
                           loadSocialCounts()
+                          loadFollowCounts()
                           if (onRefreshFeed) {
                             onRefreshFeed()
                           }
@@ -2230,11 +1327,18 @@ export default function ProfileView({
         </section>
       )}
 
-      {showFollowingModal && !isOwnProfile && (
+      {followModalMode && (
         <FollowingListModal
           targetUserId={userId}
           targetLabel={activeName}
-          onClose={() => setShowFollowingModal(false)}
+          mode={followModalMode}
+          currentUserId={currentUserId}
+          followingIds={followingIds}
+          onFollowChange={() => {
+            loadFollowCounts()
+            if (onFollowChange) onFollowChange()
+          }}
+          onClose={() => setFollowModalMode(null)}
           onSelectUser={(selectedId) => {
             if (onSelectUser) {
               onSelectUser(selectedId)

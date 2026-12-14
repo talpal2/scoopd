@@ -407,18 +407,25 @@ export default function App() {
     })
   }, [session?.user?.id, feedTab, followingIds, checkIns.length, refreshBadgeContext])
 
-  function handleOpenUserProfile(targetUserId) {
-    if (!targetUserId || !session) return
-    setShowFriendsModal(false)
-    setSelectedCheckInForParlor(null)
-    if (targetUserId === session.user.id) {
-      setViewedUserId(null)
-    } else {
-      setViewedUserId(targetUserId)
-    }
-    setActiveTab('profile')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
+  const handleOpenUserProfile = useCallback(
+    (targetUserId) => {
+      if (!targetUserId || !session?.user?.id) return
+      console.log('handleOpenUserProfile called:', {
+        targetUserId,
+        currentUserId: session.user.id,
+      })
+      setShowFriendsModal(false)
+      setSelectedCheckInForParlor(null)
+      if (targetUserId === session.user.id) {
+        setViewedUserId(null)
+      } else {
+        setViewedUserId(targetUserId)
+      }
+      setActiveTab('profile')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    },
+    [session?.user?.id]
+  )
 
   async function handleEmailAuth(e) {
     e.preventDefault()
@@ -1014,6 +1021,7 @@ export default function App() {
                 fetchFollowing(session.user.id)
                 refreshBadgeContext(session.user.id)
               }}
+              onSelectUser={handleOpenUserProfile}
               onBack={() => {
                 setViewedUserId(null)
                 setActiveTab('feed')
