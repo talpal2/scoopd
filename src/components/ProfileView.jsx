@@ -247,19 +247,11 @@ export default function ProfileView({
     if (!userId) return
 
     setLoadingProfile(true)
-    const { data, error } = await supabase
+    const { data } = await supabase
       .from('profiles')
       .select('*')
       .eq('id', userId)
       .single()
-
-    if (!isOwnProfile) {
-      console.log('Loading other user profile:', {
-        requestedUserId: userId,
-        data,
-        error,
-      })
-    }
 
     if (data) {
       setViewedProfile(data)

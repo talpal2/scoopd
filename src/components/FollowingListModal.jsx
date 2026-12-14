@@ -176,11 +176,6 @@ export default function FollowingListModal({
                   <button
                     type="button"
                     onClick={() => {
-                      console.log('Clicked scooper profile:', {
-                        clickedId: u.id,
-                        username: u.username,
-                        myId: currentUserId,
-                      })
                       if (onSelectUser) onSelectUser(u.id)
                       onClose()
                     }}
