@@ -68,7 +68,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
   const [flavorName, setFlavorName] = useState(() => getInitialFlavorName(item))
   const [baseStyle, setBaseStyle] = useState(
-    () => initialFlavor?.base_style || ICE_CREAM_STYLES[0]
+    () => initialFlavor?.base_style || ICE_CREAM_STYLES[0] || ''
   )
   const [rating, setRating] = useState(Number(item.rating))
   const [isAtHome, setIsAtHome] = useState(() => isCheckInAtHome(item))
@@ -91,7 +91,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [searchingParlor, setSearchingParlor] = useState(false)
   const [parlorSearchError, setParlorSearchError] = useState('')
 
-  const [vessel, setVessel] = useState(item.vessel || '')
+  const [vessel, setVessel] = useState(() => item.vessel || VESSELS[0] || '')
   const [selectedNotes, setSelectedNotes] = useState(
     Array.isArray(item.tasting_notes) ? item.tasting_notes : []
   )
@@ -386,7 +386,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     const currentFlavorId = item.flavor_id || initialFlavor?.id || null
     const originalMakerId = initialFlavor?.maker_id || initialMaker?.id || null
     const originalName = getInitialFlavorName(item)
-    const originalStyle = initialFlavor?.base_style || ICE_CREAM_STYLES[0]
+    const originalStyle = initialFlavor?.base_style || ICE_CREAM_STYLES[0] || ''
 
     if (!targetMakerId) {
       return currentFlavorId
@@ -505,6 +505,16 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       return
     }
 
+    if (!String(baseStyle || '').trim()) {
+      setErrorMsg('Please select a style type.')
+      return
+    }
+
+    if (!String(vessel || '').trim()) {
+      setErrorMsg('Please select a vessel.')
+      return
+    }
+
     const activeMaker = makers.find((m) => m.id === selectedMakerId) || initialMaker || null
     if (!activeMaker?.id) {
       setErrorMsg('Please select or add a Brand, Parlor, or Homemade maker.')
@@ -559,7 +569,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         rating,
         flavor_id: resolvedFlavorId,
         flavor_breakdown: nextBreakdown,
-        vessel: vessel || null,
+        vessel,
         comment: comment.trim() || null,
         tasting_notes: selectedNotes,
         photo_url: nextPhotoUrl,
@@ -889,9 +899,10 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Style (Optional)
+                Style (Required)
               </label>
               <select
+                required
                 value={baseStyle}
                 onChange={(e) => setBaseStyle(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
@@ -932,13 +943,13 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Vessel (Optional)</label>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">Vessel (Required)</label>
             <select
+              required
               value={vessel}
               onChange={(e) => setVessel(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
             >
-              <option value="">None / Not specified</option>
               {VESSELS.map((v) => (
                 <option key={v} value={v}>{v}</option>
               ))}

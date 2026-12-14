@@ -42,7 +42,7 @@ function createFlavorEntry(overrides = {}) {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     name: '',
-    baseStyle: ICE_CREAM_STYLES[0],
+    baseStyle: ICE_CREAM_STYLES[0] || '',
     selectedFlavorId: null,
     similarFlavors: [],
     rating: 4.0,
@@ -259,7 +259,7 @@ export default function LogScoopModal({
   const [ratingMode, setRatingMode] = useState('combo')
   const [comboRating, setComboRating] = useState(4.0)
 
-  const [vessel, setVessel] = useState('')
+  const [vessel, setVessel] = useState(() => VESSELS[0] || '')
   const [selectedNotes, setSelectedNotes] = useState([])
   const [customNote, setCustomNote] = useState('')
   const [comment, setComment] = useState('')
@@ -881,7 +881,7 @@ export default function LogScoopModal({
       const payload = await searchNearbyParlors({
         lat: activeCoords.lat,
         lng: activeCoords.lng,
-        radiusMeters: 3200,
+        radiusMeters: 3219,
       })
       const spots = Array.isArray(payload?.results) ? payload.results : []
       setNearbyParlors(spots.slice(0, 12))
@@ -1168,6 +1168,16 @@ export default function LogScoopModal({
       return
     }
 
+    if (!String(flavors[0]?.baseStyle || '').trim()) {
+      setErrorMsg('Please select a style type.')
+      return
+    }
+
+    if (!String(vessel || '').trim()) {
+      setErrorMsg('Please select a vessel.')
+      return
+    }
+
     setSaving(true)
     try {
       let photoUrl = null
@@ -1190,7 +1200,7 @@ export default function LogScoopModal({
 
       const baseCheckInPayload = {
         user_id: userId,
-        vessel: vessel || null,
+        vessel,
         comment: comment.trim() || null,
         tasting_notes: selectedNotes,
         photo_url: photoUrl,
@@ -1857,7 +1867,7 @@ export default function LogScoopModal({
                           onClick={() =>
                             updateFlavorEntry(entry.id, {
                               name: sim.name,
-                              baseStyle: sim.base_style || ICE_CREAM_STYLES[0],
+                              baseStyle: sim.base_style || ICE_CREAM_STYLES[0] || '',
                               selectedFlavorId: sim.id,
                               similarFlavors: [],
                             })
@@ -1955,9 +1965,10 @@ export default function LogScoopModal({
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Style (Optional)
+                Style (Required)
               </label>
               <select
+                required
                 value={flavors[0].baseStyle}
                 onChange={(e) => updateFlavorEntry(flavors[0].id, { baseStyle: e.target.value })}
                 className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
@@ -1971,14 +1982,14 @@ export default function LogScoopModal({
             </div>
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Vessel (Optional)
+                Vessel (Required)
               </label>
               <select
+                required
                 value={vessel}
                 onChange={(e) => setVessel(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
               >
-                <option value="">None / Not specified</option>
                 {VESSELS.map((v) => (
                   <option key={v} value={v}>
                     {v}
