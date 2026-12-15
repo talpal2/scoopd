@@ -202,16 +202,6 @@ export default function ProfileHeaderCard({
                 {activeBio}
               </p>
             )}
-
-            {!isEditing && activeGoToOrder && (
-              <div className="flex items-start gap-1.5 pt-0.5 text-[11px] font-semibold text-pink-700 bg-pink-50/80 border border-pink-100 px-2.5 py-1 rounded-xl leading-snug">
-                <IceCream className="w-3.5 h-3.5 text-pink-500 shrink-0 mt-0.5" />
-                <span className="text-gray-500 shrink-0">Go-to:</span>
-                <span className="font-bold text-gray-800 break-words min-w-0">
-                  {activeGoToOrder}
-                </span>
-              </div>
-            )}
           </div>
         </div>
 
@@ -249,6 +239,16 @@ export default function ProfileHeaderCard({
           </button>
         )}
       </div>
+
+      {!isEditing && activeGoToOrder && (
+        <div className="flex items-start gap-2 text-xs text-gray-800 bg-pink-50/80 border border-pink-100 px-3 py-2 rounded-xl leading-snug">
+          <IceCream className="w-4 h-4 text-pink-500 shrink-0 mt-0.5" />
+          <div className="min-w-0 flex-1">
+            <span className="font-semibold text-gray-500 mr-1.5">Go-to:</span>
+            <span className="font-bold text-gray-900 break-words">{activeGoToOrder}</span>
+          </div>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">

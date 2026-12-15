@@ -56,17 +56,19 @@ export default function BadgesSection({
 
   return (
     <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Award className="w-4 h-4 text-pink-600" />
-          <h3 className="text-sm font-extrabold text-gray-900">Award Badges</h3>
-          <span className="rounded-full bg-pink-100 px-2 py-0.5 text-[11px] font-bold text-pink-700 tabular-nums">
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Award className="w-4 h-4 text-pink-600 shrink-0" />
+            <h3 className="text-sm font-extrabold text-gray-900 truncate">Award Badges</h3>
+          </div>
+          <span className="rounded-full bg-pink-100 px-2.5 py-0.5 text-[11px] font-bold text-pink-700 tabular-nums whitespace-nowrap shrink-0">
             {unlockedBadges.length} Unlocked
           </span>
         </div>
-        <span className="text-[10px] font-semibold text-gray-400">
+        <p className="text-[11px] font-medium text-gray-400 pl-6">
           Updates with your scoops
-        </span>
+        </p>
       </div>
 
       {/* Category Filter Pills */}
