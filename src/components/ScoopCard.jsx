@@ -13,6 +13,17 @@ function formatCheckInRating(value) {
   return hasHundredths ? roundedTwo.toFixed(2) : roundedTwo.toFixed(1)
 }
 
+function formatScoopDate(value) {
+  if (!value) return ''
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return ''
+  return parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
 export default function ScoopCard({
   item,
   flavorStats,
@@ -59,6 +70,7 @@ export default function ScoopCard({
   const atHome = isCheckInAtHome(item)
   const formattedAddress = atHome ? '' : formatStoreAddress(item)
   const makerName = item.flavors?.makers?.name || ''
+  const scoopDateLabel = formatScoopDate(item.created_at)
   const scoopTitle =
     item.flavors?.name ||
     (flavorEntries.length > 1
@@ -192,30 +204,35 @@ export default function ScoopCard({
         <div className="space-y-2">
           {/* Top bar: user line on left, action/rating pills on right */}
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <p className="text-xs text-gray-500">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onSelectUser && onSelectUser(item.user_id)
-                }}
-                className="font-bold text-gray-800 hover:text-pink-600 hover:underline focus:outline-none"
-              >
-                @{item.profiles?.username || 'scooper'}
-              </button>{' '}
-              {isIndividualBreakdown ? (
-                <>
-                  logged <strong className="text-gray-900">{flavorEntries.length} flavors</strong>
-                </>
-              ) : (
-                <>
-                  logged{' '}
-                  <strong className="text-gray-900">
-                    {item.flavors?.name || flavorEntries[0]?.name}
-                  </strong>
-                </>
+            <div className="min-w-0">
+              <p className="text-xs text-gray-500">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onSelectUser && onSelectUser(item.user_id)
+                  }}
+                  className="font-bold text-gray-800 hover:text-pink-600 hover:underline focus:outline-none"
+                >
+                  @{item.profiles?.username || 'scooper'}
+                </button>{' '}
+                {isIndividualBreakdown ? (
+                  <>
+                    logged <strong className="text-gray-900">{flavorEntries.length} flavors</strong>
+                  </>
+                ) : (
+                  <>
+                    logged{' '}
+                    <strong className="text-gray-900">
+                      {item.flavors?.name || flavorEntries[0]?.name}
+                    </strong>
+                  </>
+                )}
+              </p>
+              {scoopDateLabel && (
+                <p className="text-[11px] text-gray-400 mt-0.5">{scoopDateLabel}</p>
               )}
-            </p>
+            </div>
 
             <div className="flex items-center gap-1.5 shrink-0 ml-auto">
               {isOwner && !confirmingDelete && (

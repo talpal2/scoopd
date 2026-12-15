@@ -35,6 +35,17 @@ function formatRatingValue(value) {
   return hasHundredths ? roundedTwo.toFixed(2) : roundedTwo.toFixed(1)
 }
 
+function formatCheckInDate(value) {
+  if (!value) return ''
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return ''
+  return parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
 function getRowRatingValue(row) {
   const entries = getCheckInFlavorEntries(row)
   const isIndividual =
@@ -691,6 +702,7 @@ export default function ParlorDetailModal({
                   : row?.flavors?.name || entries[0]?.name || 'Scoop'
                 const rowRating = getRowRatingValue(row)
                 const rowAtHome = isCheckInAtHome(row)
+                const formattedRowDate = formatCheckInDate(row.created_at)
 
                 return (
                   <div
@@ -732,14 +744,8 @@ export default function ParlorDetailModal({
                       <p className="text-[11px] text-gray-700">{row.comment}</p>
                     )}
 
-                    {row.created_at && (
-                      <p className="text-[10px] text-gray-400">
-                        {new Date(row.created_at).toLocaleDateString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                        })}
-                      </p>
+                    {formattedRowDate && (
+                      <p className="text-[10px] text-gray-400">{formattedRowDate}</p>
                     )}
                   </div>
                 )
