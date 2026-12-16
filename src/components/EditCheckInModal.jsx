@@ -26,6 +26,14 @@ import {
 
 const RATING_VALUES = Array.from({ length: 11 }, (_, idx) => idx * 0.5)
 
+function normalizeForMatch(value = '') {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function getDefaultAtHomeVessel() {
   if (VESSELS.includes('Pint')) return 'Pint'
   if (VESSELS.includes('Cup')) return 'Cup'
@@ -184,6 +192,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [parlorMatches, setParlorMatches] = useState([])
   const [searchingParlor, setSearchingParlor] = useState(false)
   const [parlorSearchError, setParlorSearchError] = useState('')
+  const [creatingMaker, setCreatingMaker] = useState(false)
 
   const [vessel, setVessel] = useState(() => item.vessel || VESSELS[0] || '')
   const [selectedNotes, setSelectedNotes] = useState(
@@ -429,6 +438,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   }
 
   async function handleCreateMaker() {
+    if (creatingMaker) return
     setErrorMsg('')
     const cleanName = newMakerName.trim()
     if (!cleanName) {
@@ -448,46 +458,91 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     const cleanCountry =
       isAtHome || safeMakerType === 'packaged_brand' ? '' : newMakerCountry.trim()
 
-    let coords =
-      !isAtHome &&
-      safeMakerType !== 'packaged_brand' &&
-      hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
-        ? newMakerCoords
-        : null
+    const alreadyExistsMessage =
+      safeMakerType === 'packaged_brand'
+        ? 'This brand is already an option — search again!'
+        : 'This parlor is already an option — search again!'
 
-    if (!isAtHome && safeMakerType !== 'packaged_brand' && !coords) {
-      coords = await resolveCoordsForMaker({
-        name: cleanName,
-        address: cleanAddress,
-        city: cleanCity,
-        country: cleanCountry,
-      })
-    }
+    const normNewName = normalizeForMatch(cleanName)
+    const normNewCity = normalizeForMatch(cleanCity)
 
-    const { data, error } = await supabase
-      .from('makers')
-      .insert({
-        name: cleanName,
-        type: safeMakerType,
-        address: cleanAddress || null,
-        city: cleanCity || null,
-        country: cleanCountry || null,
-        lat: isAtHome || safeMakerType === 'packaged_brand' ? null : (coords?.lat ?? null),
-        lng: isAtHome || safeMakerType === 'packaged_brand' ? null : (coords?.lng ?? null),
-        created_by: userId,
-      })
-      .select()
-      .single()
+    const localDuplicate = makers.find((m) => {
+      if (normalizeForMatch(m.name) !== normNewName) return false
+      if (!normNewCity) return true
+      const mCity = normalizeForMatch(m.city)
+      return !mCity || mCity === normNewCity
+    })
 
-    if (error) {
-      setErrorMsg(error.message)
+    if (localDuplicate) {
+      setErrorMsg(alreadyExistsMessage)
       return
     }
 
-    setMakers((prev) => mergeMakerList(prev, data))
-    setSelectedMakerId(data.id)
-    setMakerSearchQuery(data.name)
-    setShowNewMaker(false)
+    setCreatingMaker(true)
+    try {
+      const { data: dbDuplicate } = await supabase
+        .from('makers')
+        .select('*')
+        .ilike('name', cleanName)
+        .limit(10)
+
+      if (Array.isArray(dbDuplicate) && dbDuplicate.length > 0) {
+        const matchedDb = dbDuplicate.find((row) => {
+          if (normalizeForMatch(row.name) !== normNewName) return false
+          if (!normNewCity) return true
+          const rowCity = normalizeForMatch(row.city)
+          return !rowCity || rowCity === normNewCity
+        })
+        if (matchedDb) {
+          setMakers((prev) => mergeMakerList(prev, matchedDb))
+          setErrorMsg(alreadyExistsMessage)
+          return
+        }
+      }
+
+      let coords =
+        !isAtHome &&
+        safeMakerType !== 'packaged_brand' &&
+        hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
+          ? newMakerCoords
+          : null
+
+      if (!isAtHome && safeMakerType !== 'packaged_brand' && !coords) {
+        coords = await resolveCoordsForMaker({
+          name: cleanName,
+          address: cleanAddress,
+          city: cleanCity,
+          country: cleanCountry,
+        })
+      }
+
+      const { data, error } = await supabase
+        .from('makers')
+        .insert({
+          name: cleanName,
+          type: safeMakerType,
+          address: cleanAddress || null,
+          city: cleanCity || null,
+          country: cleanCountry || null,
+          lat: isAtHome || safeMakerType === 'packaged_brand' ? null : (coords?.lat ?? null),
+          lng: isAtHome || safeMakerType === 'packaged_brand' ? null : (coords?.lng ?? null),
+          created_by: userId,
+        })
+        .select()
+        .single()
+
+      if (error) {
+        setErrorMsg(error.message)
+        return
+      }
+
+      setMakers((prev) => mergeMakerList(prev, data))
+      setSelectedMakerId(data.id)
+      setMakerSearchQuery(data.name)
+      setShowNewMaker(false)
+    } finally {
+      setCreatingMaker(false)
+    }
   }
 
   function updateFlavorRow(id, patch) {
@@ -1025,10 +1080,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
                 <button
                   type="button"
+                  disabled={creatingMaker}
                   onClick={handleCreateMaker}
-                  className="w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-semibold"
+                  className="w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-semibold disabled:opacity-50"
                 >
-                  Save &amp; Select Location
+                  {creatingMaker ? 'Checking & Saving...' : 'Save & Select Location'}
                 </button>
               </div>
             ) : (
