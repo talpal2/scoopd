@@ -4,7 +4,12 @@ import 'leaflet/dist/leaflet.css'
 import { supabase } from '../lib/supabase'
 import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
 import { geocodeLocationQuery } from '../lib/parlorSearch'
-import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from './LogScoopModal'
+import {
+  formatStoreAddress,
+  HOMEMADE_MAKER_NAME,
+  isCheckInAtHome,
+  SCOOPD_AT_HOME_LABEL,
+} from './LogScoopModal'
 import {
   X,
   MapPin,
@@ -13,6 +18,8 @@ import {
   Navigation,
   RotateCcw,
   Store,
+  Package,
+  ChefHat,
   Home,
   ChevronDown,
   ChevronUp,
@@ -80,6 +87,12 @@ export default function ParlorDetailModal({
     checkIn?.flavor_breakdown?.items?.[0]?.maker_id ||
     null
 
+  const initialCanShowMap =
+    !openedFromAtHomeCheckIn &&
+    makerFromProp?.type !== 'packaged_brand' &&
+    String(makerFromProp?.name || '').trim().toLowerCase() !==
+      HOMEMADE_MAKER_NAME.toLowerCase()
+
   const [makerDetails, setMakerDetails] = useState(() => ({
     id: initialMakerId,
     name: makerFromProp?.name || 'Ice Cream Parlor',
@@ -88,15 +101,15 @@ export default function ParlorDetailModal({
     city: makerFromProp?.city || '',
     country: makerFromProp?.country || '',
     lat:
-      !openedFromAtHomeCheckIn && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
+      initialCanShowMap && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
         ? makerFromProp.lat
-        : !openedFromAtHomeCheckIn && hasValidCoords(checkIn?.checkin_lat, checkIn?.checkin_lng)
+        : initialCanShowMap && hasValidCoords(checkIn?.checkin_lat, checkIn?.checkin_lng)
           ? checkIn.checkin_lat
           : null,
     lng:
-      !openedFromAtHomeCheckIn && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
+      initialCanShowMap && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
         ? makerFromProp.lng
-        : !openedFromAtHomeCheckIn && hasValidCoords(checkIn?.checkin_lat, checkIn?.checkin_lng)
+        : initialCanShowMap && hasValidCoords(checkIn?.checkin_lat, checkIn?.checkin_lng)
           ? checkIn.checkin_lng
           : null,
   }))
@@ -144,11 +157,11 @@ export default function ParlorDetailModal({
           city: makerFromProp?.city || '',
           country: makerFromProp?.country || '',
           lat:
-            !openedFromAtHomeCheckIn && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
+            initialCanShowMap && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
               ? makerFromProp.lat
               : null,
           lng:
-            !openedFromAtHomeCheckIn && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
+            initialCanShowMap && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
               ? makerFromProp.lng
               : null,
         }
@@ -161,11 +174,21 @@ export default function ParlorDetailModal({
             .maybeSingle()
 
           if (dbMaker) {
+            const dbIsHomemade =
+              String(dbMaker.name || '').trim().toLowerCase() ===
+              HOMEMADE_MAKER_NAME.toLowerCase()
+            const dbIsBrandOnly = dbMaker.type === 'packaged_brand'
             latestMaker = {
               ...latestMaker,
               ...dbMaker,
-              lat: hasValidCoords(dbMaker.lat, dbMaker.lng) ? dbMaker.lat : latestMaker.lat,
-              lng: hasValidCoords(dbMaker.lat, dbMaker.lng) ? dbMaker.lng : latestMaker.lng,
+              lat:
+                !dbIsHomemade && !dbIsBrandOnly && hasValidCoords(dbMaker.lat, dbMaker.lng)
+                  ? dbMaker.lat
+                  : null,
+              lng:
+                !dbIsHomemade && !dbIsBrandOnly && hasValidCoords(dbMaker.lat, dbMaker.lng)
+                  ? dbMaker.lng
+                  : null,
             }
           }
 
@@ -192,7 +215,12 @@ export default function ParlorDetailModal({
             setParlorCheckIns(list)
           }
 
-          if (!hasValidCoords(latestMaker.lat, latestMaker.lng)) {
+          const isHomemade =
+            String(latestMaker.name || '').trim().toLowerCase() ===
+            HOMEMADE_MAKER_NAME.toLowerCase()
+          const isBrandOnly = latestMaker.type === 'packaged_brand'
+
+          if (!openedFromAtHomeCheckIn && !isHomemade && !isBrandOnly && !hasValidCoords(latestMaker.lat, latestMaker.lng)) {
             const nonHomeRowWithCoords = list.find(
               (r) => !isCheckInAtHome(r) && hasValidCoords(r.checkin_lat, r.checkin_lng)
             )
@@ -201,14 +229,19 @@ export default function ParlorDetailModal({
               latestMaker.lng = nonHomeRowWithCoords.checkin_lng
             }
           }
-        } else if (checkIn && active) {
-          setParlorCheckIns([checkIn])
-        }
 
-        if (!hasValidCoords(latestMaker.lat, latestMaker.lng)) {
-          const query = formatStoreAddress(latestMaker) || latestMaker.name
-          if (query) {
-            const results = await geocodeLocationQuery(query)
+          const addressQuery = [latestMaker.address, latestMaker.city, latestMaker.country]
+            .filter(Boolean)
+            .join(', ')
+
+          if (
+            !openedFromAtHomeCheckIn &&
+            !isHomemade &&
+            !isBrandOnly &&
+            !hasValidCoords(latestMaker.lat, latestMaker.lng) &&
+            addressQuery
+          ) {
+            const results = await geocodeLocationQuery(addressQuery)
             const first = Array.isArray(results)
               ? results.find((r) => hasValidCoords(r.lat, r.lng))
               : null
@@ -223,6 +256,8 @@ export default function ParlorDetailModal({
               }
             }
           }
+        } else if (checkIn && active) {
+          setParlorCheckIns([checkIn])
         }
 
         if (active) {
@@ -243,7 +278,7 @@ export default function ParlorDetailModal({
     return () => {
       active = false
     }
-  }, [checkIn, initialMakerId, openedFromAtHomeCheckIn])
+  }, [checkIn, initialMakerId, initialCanShowMap, openedFromAtHomeCheckIn])
 
   const aggregatedFlavors = useMemo(() => {
     const map = new Map()
@@ -338,8 +373,14 @@ export default function ParlorDetailModal({
     return formatRatingValue(sum / parlorCheckIns.length)
   }, [parlorCheckIns])
 
-  const formattedAddress = formatStoreAddress(makerDetails)
-  const hasCoords = hasValidCoords(makerDetails.lat, makerDetails.lng)
+  const isHomemadeMaker =
+    String(makerDetails.name || '').trim().toLowerCase() ===
+    HOMEMADE_MAKER_NAME.toLowerCase()
+  const isPackagedBrand = makerDetails.type === 'packaged_brand'
+  const shouldShowMap =
+    !openedFromAtHomeCheckIn && !isHomemadeMaker && !isPackagedBrand
+  const formattedAddress = shouldShowMap ? formatStoreAddress(makerDetails) : ''
+  const hasCoords = shouldShowMap && hasValidCoords(makerDetails.lat, makerDetails.lng)
 
   const resetMapView = useCallback(() => {
     const map = mapInstanceRef.current
@@ -374,7 +415,7 @@ export default function ParlorDetailModal({
   }, [])
 
   useEffect(() => {
-    if (!mapContainerRef.current || mapInstanceRef.current) return
+    if (!shouldShowMap || !mapContainerRef.current || mapInstanceRef.current) return
 
     const map = L.map(mapContainerRef.current, {
       center: hasCoords ? [makerDetails.lat, makerDetails.lng] : [25, 10],
@@ -404,7 +445,7 @@ export default function ParlorDetailModal({
       mapInstanceRef.current = null
       pinLayerRef.current = null
     }
-  }, [hasCoords, makerDetails.lat, makerDetails.lng])
+  }, [shouldShowMap, hasCoords, makerDetails.lat, makerDetails.lng])
 
   useEffect(() => {
     const map = mapInstanceRef.current
@@ -443,12 +484,21 @@ export default function ParlorDetailModal({
     }
   }, [hasCoords, makerDetails.lat, makerDetails.lng, makerDetails.name, formattedAddress, overallParlorAvg])
 
-  const typeBadge =
-    makerDetails.type === 'parlor'
+  const typeBadge = isHomemadeMaker
+    ? 'DIY Homemade'
+    : makerDetails.type === 'parlor'
       ? 'Parlor'
       : makerDetails.type === 'packaged_brand'
         ? 'Packaged Brand'
         : 'Parlor & Brand'
+
+  const subtitleText = isHomemadeMaker
+    ? 'Homemade ice cream logged by scoopers'
+    : isPackagedBrand
+      ? 'Packaged brand • Enjoyed at home or from the freezer'
+      : openedFromAtHomeCheckIn
+        ? `Logged under ${SCOOPD_AT_HOME_LABEL}`
+        : formattedAddress || 'No street address on file yet'
 
   const displayedRows = showAllCheckIns ? visibleCheckIns : visibleCheckIns.slice(0, 5)
 
@@ -466,7 +516,14 @@ export default function ParlorDetailModal({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700">
-                <Store className="w-3 h-3" /> {typeBadge}
+                {isHomemadeMaker ? (
+                  <ChefHat className="w-3 h-3" />
+                ) : isPackagedBrand ? (
+                  <Package className="w-3 h-3" />
+                ) : (
+                  <Store className="w-3 h-3" />
+                )}{' '}
+                {typeBadge}
               </span>
               {overallParlorAvg && (
                 <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-extrabold text-amber-900">
@@ -479,10 +536,12 @@ export default function ParlorDetailModal({
               {makerDetails.name}
             </h2>
             <p className="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
-              <MapPin className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-              <span className="truncate">
-                {formattedAddress || 'No street address on file yet'}
-              </span>
+              {shouldShowMap ? (
+                <MapPin className="w-3.5 h-3.5 text-pink-500 shrink-0" />
+              ) : (
+                <Home className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              )}
+              <span className="truncate">{subtitleText}</span>
             </p>
           </div>
 
@@ -501,51 +560,53 @@ export default function ParlorDetailModal({
           </div>
         )}
 
-        {/* Map Section */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-gray-800">Location</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleGoToCurrentLocation}
-                disabled={locatingUser}
-                className="px-2 py-1 rounded-lg border border-pink-200 bg-pink-50 hover:bg-pink-100 text-pink-700 text-[11px] font-bold flex items-center gap-1 disabled:opacity-50"
-              >
-                {locatingUser ? (
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                ) : (
-                  <Navigation className="w-3 h-3" />
-                )}
-                <span>My Location</span>
-              </button>
-              <button
-                type="button"
-                onClick={resetMapView}
-                className="px-2 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 text-[11px] font-bold flex items-center gap-1"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Pin</span>
-              </button>
+        {/* Map Section (only for physical parlors/brands outside at-home/brand-only views) */}
+        {shouldShowMap && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-gray-800">Location</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleGoToCurrentLocation}
+                  disabled={locatingUser}
+                  className="px-2 py-1 rounded-lg border border-pink-200 bg-pink-50 hover:bg-pink-100 text-pink-700 text-[11px] font-bold flex items-center gap-1 disabled:opacity-50"
+                >
+                  {locatingUser ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Navigation className="w-3 h-3" />
+                  )}
+                  <span>My Location</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={resetMapView}
+                  className="px-2 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 text-[11px] font-bold flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Pin</span>
+                </button>
+              </div>
             </div>
+
+            {mapNotice && (
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
+                {mapNotice}
+              </p>
+            )}
+
+            <div className="relative z-0 overflow-hidden rounded-2xl border border-pink-100">
+              <div ref={mapContainerRef} className="h-48 w-full" />
+            </div>
+
+            {!loading && !hasCoords && (
+              <p className="text-[11px] text-gray-400 text-center">
+                No map coordinates available for this maker yet.
+              </p>
+            )}
           </div>
-
-          {mapNotice && (
-            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
-              {mapNotice}
-            </p>
-          )}
-
-          <div className="relative z-0 overflow-hidden rounded-2xl border border-pink-100">
-            <div ref={mapContainerRef} className="h-48 w-full" />
-          </div>
-
-          {!loading && !hasCoords && (
-            <p className="text-[11px] text-gray-400 text-center">
-              No map coordinates available for this maker yet.
-            </p>
-          )}
-        </div>
+        )}
 
         {/* All Flavors Logged for This Maker */}
         <div className="space-y-2.5 pt-1">
@@ -775,6 +836,8 @@ export default function ParlorDetailModal({
                   country: makerDetails.country,
                   lat: makerDetails.lat,
                   lng: makerDetails.lng,
+                  type: makerDetails.type,
+                  is_at_home: openedFromAtHomeCheckIn || isPackagedBrand,
                 }
                 onClose()
                 onLogAtParlor(target)

@@ -38,6 +38,12 @@ export function isCheckInAtHome(checkInOrMaker) {
 
 const RATING_VALUES = Array.from({ length: 11 }, (_, idx) => idx * 0.5)
 
+function getDefaultAtHomeVessel() {
+  if (VESSELS.includes('Pint')) return 'Pint'
+  if (VESSELS.includes('Cup')) return 'Cup'
+  return VESSELS[0] || ''
+}
+
 function createFlavorEntry(overrides = {}) {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -141,6 +147,10 @@ export function formatStoreAddress(storeOrCheckIn) {
 
   const maker =
     storeOrCheckIn?.makers ?? storeOrCheckIn?.flavors?.makers ?? storeOrCheckIn ?? {}
+  if (maker?.type === 'packaged_brand' && !maker?.address && !maker?.city) {
+    return ''
+  }
+
   const item = storeOrCheckIn?.makers ? storeOrCheckIn : {}
 
   const street =
@@ -224,16 +234,20 @@ export default function LogScoopModal({
   onClose,
   onSaved,
 }) {
+  const initialAtHome = Boolean(selectedParlor?.is_at_home)
+
   const [makers, setMakers] = useState([])
   const [makerScoopCounts, setMakerScoopCounts] = useState({})
   const [selectedMakerId, setSelectedMakerId] = useState('')
   const [makerSearchQuery, setMakerSearchQuery] = useState('')
   const [showMakerDropdown, setShowMakerDropdown] = useState(false)
 
-  const [isAtHome, setIsAtHome] = useState(() => Boolean(selectedParlor?.is_at_home))
+  const [isAtHome, setIsAtHome] = useState(initialAtHome)
   const [showNewMaker, setShowNewMaker] = useState(false)
   const [newMakerName, setNewMakerName] = useState('')
-  const [newMakerType, setNewMakerType] = useState('parlor')
+  const [newMakerType, setNewMakerType] = useState(() =>
+    initialAtHome ? 'packaged_brand' : 'parlor'
+  )
   const [newMakerAddress, setNewMakerAddress] = useState('')
   const [newMakerCity, setNewMakerCity] = useState('')
   const [newMakerCountry, setNewMakerCountry] = useState('')
@@ -259,7 +273,9 @@ export default function LogScoopModal({
   const [ratingMode, setRatingMode] = useState('combo')
   const [comboRating, setComboRating] = useState(4.0)
 
-  const [vessel, setVessel] = useState(() => VESSELS[0] || '')
+  const [vessel, setVessel] = useState(() =>
+    initialAtHome ? getDefaultAtHomeVessel() : VESSELS[0] || ''
+  )
   const [selectedNotes, setSelectedNotes] = useState([])
   const [customNote, setCustomNote] = useState('')
   const [comment, setComment] = useState('')
@@ -322,11 +338,15 @@ export default function LogScoopModal({
     const activeObj = makers.find((m) => m.id === selectedMakerId)
     const activeLabel = activeObj ? activeObj.name.trim().toLowerCase() : ''
 
+    const baseList = isAtHome
+      ? makers.filter((m) => m.type !== 'parlor')
+      : makers
+
     if (!q || q === activeLabel) {
-      return makers
+      return baseList
     }
 
-    return makers.filter((m) => {
+    return baseList.filter((m) => {
       const haystack = [
         m.name,
         m.address,
@@ -339,7 +359,7 @@ export default function LogScoopModal({
         .toLowerCase()
       return haystack.includes(q)
     })
-  }, [makers, makerSearchQuery, selectedMakerId])
+  }, [makers, makerSearchQuery, selectedMakerId, isAtHome])
 
   function handleSelectExistingMaker(maker) {
     setSelectedMakerId(maker.id)
@@ -352,7 +372,7 @@ export default function LogScoopModal({
   function handleStartNewMakerWithName(prefillName = '') {
     const clean = prefillName.trim()
     setNewMakerName(clean)
-    setNewMakerType('parlor')
+    setNewMakerType(isAtHome ? 'packaged_brand' : 'parlor')
     setNewMakerAddress('')
     setNewMakerCity('')
     setNewMakerCountry('')
@@ -778,11 +798,17 @@ export default function LogScoopModal({
         )
       }
 
+      const resolvedType = isAtHome
+        ? selectedParlor?.type === 'both'
+          ? 'both'
+          : 'packaged_brand'
+        : 'parlor'
+
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: nameToMatch.trim(),
-          type: 'parlor',
+          type: resolvedType,
           address: isAtHome ? null : incomingAddress,
           city: isAtHome ? null : selectedParlor?.city || null,
           country: isAtHome ? null : selectedParlor?.country || null,
@@ -897,6 +923,7 @@ export default function LogScoopModal({
   }
 
   async function handlePickNearbyParlor(spot) {
+    if (isAtHome) return
     setErrorMsg('')
     const normalized = spot.name.trim().toLowerCase()
     const spotAddress =
@@ -1042,26 +1069,36 @@ export default function LogScoopModal({
     const cleanCountry = isAtHome ? '' : newMakerCountry.trim()
     if (!cleanName) return
 
+    const safeMakerType =
+      isAtHome && newMakerType === 'parlor' ? 'packaged_brand' : newMakerType
+
     let resolvedCoords =
-      !isAtHome && hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
+      !isAtHome &&
+      safeMakerType !== 'packaged_brand' &&
+      hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
         ? newMakerCoords
         : null
 
-    if (!isAtHome && !resolvedCoords && (cleanAddress || cleanName || cleanCity || cleanCountry)) {
+    if (
+      !isAtHome &&
+      safeMakerType !== 'packaged_brand' &&
+      !resolvedCoords &&
+      (cleanAddress || cleanCity || cleanCountry)
+    ) {
       const geoQuery = [cleanAddress, cleanCity, cleanCountry].filter(Boolean).join(', ')
-      resolvedCoords = await resolveCityLevelCoords(geoQuery || cleanName, cleanCountry)
+      resolvedCoords = await resolveCityLevelCoords(geoQuery, cleanCountry)
     }
 
     const { data, error } = await supabase
       .from('makers')
       .insert({
         name: cleanName,
-        type: newMakerType,
+        type: safeMakerType,
         address: cleanAddress || null,
         city: cleanCity || null,
         country: cleanCountry || null,
-        lat: isAtHome ? null : (resolvedCoords?.lat ?? null),
-        lng: isAtHome ? null : (resolvedCoords?.lng ?? null),
+        lat: isAtHome || safeMakerType === 'packaged_brand' ? null : (resolvedCoords?.lat ?? null),
+        lng: isAtHome || safeMakerType === 'packaged_brand' ? null : (resolvedCoords?.lng ?? null),
         created_by: userId,
       })
       .select()
@@ -1077,7 +1114,7 @@ export default function LogScoopModal({
     setMakerSearchQuery(data.name)
     setShowNewMaker(false)
     setNewMakerName('')
-    setNewMakerType('parlor')
+    setNewMakerType(isAtHome ? 'packaged_brand' : 'parlor')
     setNewMakerAddress('')
     setNewMakerCity('')
     setNewMakerCountry('')
@@ -1123,7 +1160,7 @@ export default function LogScoopModal({
   }
 
   async function getShopLocationCoords(maker) {
-    if (isAtHome || !maker) {
+    if (isAtHome || !maker || maker.type === 'packaged_brand') {
       return null
     }
 
@@ -1160,7 +1197,19 @@ export default function LogScoopModal({
     setErrorMsg('')
 
     if (!selectedMakerId) {
-      setErrorMsg('Please select or add the Brand, Parlor, or Homemade maker.')
+      setErrorMsg(
+        isAtHome
+          ? 'Please select or add a Brand, Parlor & Brand, or Homemade.'
+          : 'Please select or add the Brand, Parlor, or Homemade maker.'
+      )
+      return
+    }
+
+    const currentMaker = makers.find((m) => m.id === selectedMakerId) || null
+    if (isAtHome && currentMaker?.type === 'parlor') {
+      setErrorMsg(
+        'Parlor-only spots are for visiting parlors. Turn off At Home or choose a Brand, Parlor & Brand, or Homemade.'
+      )
       return
     }
 
@@ -1201,7 +1250,6 @@ export default function LogScoopModal({
         photoUrl = publicUrlData.publicUrl
       }
 
-      const currentMaker = makers.find((m) => m.id === selectedMakerId) || null
       const shopCoords = isAtHome ? null : await getShopLocationCoords(currentMaker)
 
       const baseCheckInPayload = {
@@ -1299,6 +1347,8 @@ export default function LogScoopModal({
 
   const safeNearbyParlors = Array.isArray(nearbyParlors) ? nearbyParlors : []
   const activeMaker = makers.find((m) => m.id === selectedMakerId)
+  const isHomemadeSelected =
+    activeMaker?.name?.trim().toLowerCase() === HOMEMADE_MAKER_NAME.toLowerCase()
   const activeMakerAddress = isAtHome ? '' : formatStoreAddress(activeMaker)
 
   return (
@@ -1330,8 +1380,8 @@ export default function LogScoopModal({
               </p>
               <p className="text-[11px] text-amber-900/80 mt-0.5">
                 {isAtHome
-                  ? "Enjoy the Scoop'd at home!"
-                  : "Toggle on for pints, takeaways, or homemade scoops!"}
+                  ? 'No location pin saved. Pick a store-bought brand, Parlor & Brand, or Homemade.'
+                  : 'Having a pint or takeaway at home? Turn this ON to skip location pins.'}
               </p>
             </div>
             <button
@@ -1351,6 +1401,21 @@ export default function LogScoopModal({
                   setNewMakerCountry('')
                   setNewMakerCoords(null)
                   setSelectedMatchAddress('')
+                  if (newMakerType === 'parlor') {
+                    setNewMakerType('packaged_brand')
+                  }
+                  const currentSelected = makers.find((m) => m.id === selectedMakerId)
+                  if (currentSelected?.type === 'parlor') {
+                    setSelectedMakerId('')
+                    setMakerSearchQuery('')
+                  }
+                  if (!vessel || vessel === VESSELS[0]) {
+                    setVessel(getDefaultAtHomeVessel())
+                  }
+                } else {
+                  if (vessel === getDefaultAtHomeVessel() && VESSELS[0]) {
+                    setVessel(VESSELS[0])
+                  }
                 }
               }}
               className={`px-3 py-1.5 rounded-full text-xs font-bold border transition shrink-0 ${
@@ -1366,13 +1431,16 @@ export default function LogScoopModal({
           <div>
             <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
               <label className="text-xs font-semibold text-gray-700">
-                Made By (Brand, Parlor, or Homemade)
+                {isAtHome
+                  ? 'Brand or Maker (Store-bought brand or DIY Homemade)'
+                  : 'Made By (Brand, Parlor, or Homemade)'}
               </label>
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
                   disabled={selectingHomemade}
                   onClick={handleSelectHomemade}
+                  title="Only for ice cream you made yourself"
                   className="px-2.5 py-1 rounded-full bg-gray-50 border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-gray-100 flex items-center gap-1 transition disabled:opacity-50"
                 >
                   {selectingHomemade ? (
@@ -1380,7 +1448,7 @@ export default function LogScoopModal({
                   ) : (
                     <ChefHat className="w-3 h-3 text-pink-600" />
                   )}
-                  <span>{HOMEMADE_MAKER_NAME}</span>
+                  <span>{HOMEMADE_MAKER_NAME} (DIY)</span>
                 </button>
                 {!isAtHome && (
                   <button
@@ -1407,6 +1475,10 @@ export default function LogScoopModal({
                 </button>
               </div>
             </div>
+
+            <p className="text-[11px] text-gray-500 mb-1.5">
+              <strong>Homemade (DIY)</strong> is only for ice cream you made yourself. For store-bought pints or brands (like Oatly, Ben &amp; Jerry&apos;s, or Jeni&apos;s), search or add the brand.
+            </p>
 
             {!isAtHome && showNearbyPicker && (
               <div className="mb-2.5 p-3 rounded-2xl bg-pink-50/70 border border-pink-200 space-y-2">
@@ -1470,12 +1542,18 @@ export default function LogScoopModal({
 
             {showNewMaker ? (
               <div className="p-3 rounded-2xl bg-pink-50/60 border border-pink-100 space-y-2.5">
+                {isAtHome && (
+                  <p className="text-[11px] font-semibold text-pink-800">
+                    At-home entries can only be saved as a Packaged Brand or Parlor &amp; Brand.
+                  </p>
+                )}
+
                 <div className="flex gap-1.5">
                   <input
                     type="text"
                     placeholder={
                       isAtHome
-                        ? "Brand name (e.g., Jeni's, Ben & Jerry's)"
+                        ? "Brand name (e.g., Oatly, Ben & Jerry's, Jeni's)"
                         : "Brand or parlor name (e.g., Jeni's, Ben & Jerry's, Salt & Straw)"
                     }
                     value={newMakerName}
@@ -1486,7 +1564,7 @@ export default function LogScoopModal({
                     }}
                     className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
                   />
-                  {!isAtHome && (
+                  {!isAtHome && newMakerType !== 'packaged_brand' && (
                     <button
                       type="button"
                       disabled={searchingParlor}
@@ -1503,13 +1581,13 @@ export default function LogScoopModal({
                   )}
                 </div>
 
-                {!isAtHome && parlorSearchError && (
+                {!isAtHome && newMakerType !== 'packaged_brand' && parlorSearchError && (
                   <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
                     {parlorSearchError}
                   </p>
                 )}
 
-                {!isAtHome && parlorMatches.length > 0 && (
+                {!isAtHome && newMakerType !== 'packaged_brand' && parlorMatches.length > 0 && (
                   <div className="rounded-xl border border-pink-200 bg-white divide-y divide-pink-100 max-h-48 overflow-y-auto">
                     {parlorMatches.map((match) => (
                       <button
@@ -1530,10 +1608,10 @@ export default function LogScoopModal({
                   </div>
                 )}
 
-                {!isAtHome && (
+                {!isAtHome && newMakerType !== 'packaged_brand' && (
                   <input
                     type="text"
-                    placeholder="Street address (Optional for packaged brands or at-home pints)"
+                    placeholder="Street address (Optional for packaged brands)"
                     value={newMakerAddress}
                     onChange={(e) => {
                       setNewMakerAddress(e.target.value)
@@ -1543,18 +1621,32 @@ export default function LogScoopModal({
                   />
                 )}
 
-                <div className={isAtHome ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-3 gap-2'}>
+                <div
+                  className={
+                    isAtHome || newMakerType === 'packaged_brand'
+                      ? 'grid grid-cols-1 gap-2'
+                      : 'grid grid-cols-3 gap-2'
+                  }
+                >
                   <select
                     value={newMakerType}
-                    onChange={(e) => setNewMakerType(e.target.value)}
+                    onChange={(e) => {
+                      const nextType = e.target.value
+                      setNewMakerType(nextType)
+                      if (nextType === 'packaged_brand') {
+                        setNewMakerCoords(null)
+                        setSelectedMatchAddress('')
+                        setParlorMatches([])
+                      }
+                    }}
                     className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
                   >
-                    <option value="parlor">Parlor</option>
+                    {!isAtHome && <option value="parlor">Parlor</option>}
                     <option value="packaged_brand">Packaged Brand</option>
-                    <option value="both">Both</option>
+                    <option value="both">Parlor &amp; Brand</option>
                   </select>
 
-                  {!isAtHome && (
+                  {!isAtHome && newMakerType !== 'packaged_brand' && (
                     <>
                       <div ref={cityDropdownRef} className="relative">
                         <input
@@ -1625,7 +1717,7 @@ export default function LogScoopModal({
                   )}
                 </div>
 
-                {!isAtHome && (selectedMatchAddress || newMakerCoords) && (
+                {!isAtHome && newMakerType !== 'packaged_brand' && (selectedMatchAddress || newMakerCoords) && (
                   <div className="text-[11px] font-semibold text-emerald-700 space-y-0.5">
                     {selectedMatchAddress && (
                       <p className="truncate">Selected: {selectedMatchAddress}</p>
@@ -1655,7 +1747,11 @@ export default function LogScoopModal({
                     <input
                       type="text"
                       value={makerSearchQuery}
-                      placeholder="Search saved parlors, brands, cities, or addresses..."
+                      placeholder={
+                        isAtHome
+                          ? 'Search saved brands or Homemade...'
+                          : 'Search saved parlors, brands, cities, or addresses...'
+                      }
                       onFocus={() => setShowMakerDropdown(true)}
                       onChange={(e) => {
                         const val = e.target.value
@@ -1664,7 +1760,7 @@ export default function LogScoopModal({
                         if (!val.trim()) {
                           setSelectedMakerId('')
                         } else {
-                          const exact = makers.find(
+                          const exact = filteredMakers.find(
                             (m) => m.name.trim().toLowerCase() === val.trim().toLowerCase()
                           )
                           if (exact) {
@@ -1744,7 +1840,8 @@ export default function LogScoopModal({
                         })
                       ) : (
                         <div className="px-3.5 py-3 text-gray-500">
-                          No saved locations matching &ldquo;{makerSearchQuery.trim()}&rdquo;.
+                          No saved {isAtHome ? 'brands' : 'locations'} matching &ldquo;
+                          {makerSearchQuery.trim()}&rdquo;.
                         </div>
                       )}
 
@@ -1756,21 +1853,29 @@ export default function LogScoopModal({
                         <Plus className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">
                           {makerSearchQuery.trim()
-                            ? `Add "${makerSearchQuery.trim()}" as a new Brand or Parlor`
-                            : 'Add a new Brand or Parlor'}
+                            ? isAtHome
+                              ? `Add "${makerSearchQuery.trim()}" as a new Brand`
+                              : `Add "${makerSearchQuery.trim()}" as a new Brand or Parlor`
+                            : isAtHome
+                              ? 'Add a new Brand'
+                              : 'Add a new Brand or Parlor'}
                         </span>
                       </button>
                     </div>
                   )}
                 </div>
 
-                {activeMaker && !isAtHome && (
+                {activeMaker && isHomemadeSelected && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50/70 border border-amber-200/80 rounded-xl px-2.5 py-1.5">
+                    <strong>Homemade</strong> is for ice cream you made yourself. If this was bought at a store, add or select that brand instead.
+                  </p>
+                )}
+
+                {activeMaker && !isAtHome && activeMakerAddress && (
                   <div className="px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-between gap-2 text-[11px] text-gray-600">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <MapPin className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-                      <span className="truncate">
-                        {activeMakerAddress || 'No address saved yet for this maker'}
-                      </span>
+                      <span className="truncate">{activeMakerAddress}</span>
                     </div>
                     <span className="text-[10px] font-bold text-pink-600 shrink-0">
                       🍦 {makerScoopCounts[activeMaker.id] || 0}{' '}
@@ -2104,7 +2209,7 @@ export default function LogScoopModal({
               ) : (
                 <>
                   <MapPin className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{activeMakerAddress || 'Shop location'}</span>
+                  <span className="truncate">{activeMakerAddress || 'At-home / brand log'}</span>
                 </>
               )}
             </span>

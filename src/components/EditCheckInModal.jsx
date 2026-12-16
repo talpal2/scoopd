@@ -26,6 +26,12 @@ import {
 
 const RATING_VALUES = Array.from({ length: 11 }, (_, idx) => idx * 0.5)
 
+function getDefaultAtHomeVessel() {
+  if (VESSELS.includes('Pint')) return 'Pint'
+  if (VESSELS.includes('Cup')) return 'Cup'
+  return VESSELS[0] || ''
+}
+
 function createFlavorRow(overrides = {}) {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -151,12 +157,13 @@ function buildInitialStateFromItem(item) {
 export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const initialMaker = item?.flavors?.makers || null
   const initialFlavor = item?.flavors || null
+  const initialAtHome = isCheckInAtHome(item)
   const initialState = useMemo(() => buildInitialStateFromItem(item), [item])
 
   const [flavorRows, setFlavorRows] = useState(initialState.flavorRows)
   const [ratingMode, setRatingMode] = useState(initialState.ratingMode)
   const [rating, setRating] = useState(initialState.rating)
-  const [isAtHome, setIsAtHome] = useState(() => isCheckInAtHome(item))
+  const [isAtHome, setIsAtHome] = useState(initialAtHome)
 
   const [makers, setMakers] = useState(() => (initialMaker ? [initialMaker] : []))
   const [selectedMakerId, setSelectedMakerId] = useState(() => initialMaker?.id || '')
@@ -166,7 +173,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
   const [showNewMaker, setShowNewMaker] = useState(false)
   const [newMakerName, setNewMakerName] = useState('')
-  const [newMakerType, setNewMakerType] = useState('parlor')
+  const [newMakerType, setNewMakerType] = useState(() =>
+    initialAtHome ? 'packaged_brand' : 'parlor'
+  )
   const [newMakerAddress, setNewMakerAddress] = useState('')
   const [newMakerCity, setNewMakerCity] = useState('')
   const [newMakerCountry, setNewMakerCountry] = useState('')
@@ -237,18 +246,22 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     const activeObj = makers.find((m) => m.id === selectedMakerId)
     const activeLabel = activeObj ? activeObj.name.trim().toLowerCase() : ''
 
+    const baseList = isAtHome
+      ? makers.filter((m) => m.type !== 'parlor')
+      : makers
+
     if (!q || q === activeLabel) {
-      return makers
+      return baseList
     }
 
-    return makers.filter((m) =>
+    return baseList.filter((m) =>
       [m.name, m.address, m.city, m.country, formatMakerTypeLabel(m.type)]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
         .includes(q)
     )
-  }, [makers, makerSearchQuery, selectedMakerId])
+  }, [makers, makerSearchQuery, selectedMakerId, isAtHome])
 
   function handleSelectExistingMaker(maker) {
     setSelectedMakerId(maker.id)
@@ -259,7 +272,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
   function handleStartNewMaker(prefillName = '') {
     setNewMakerName(prefillName.trim())
-    setNewMakerType('parlor')
+    setNewMakerType(isAtHome ? 'packaged_brand' : 'parlor')
     setNewMakerAddress('')
     setNewMakerCity('')
     setNewMakerCountry('')
@@ -327,6 +340,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   }
 
   async function handleSearchMatchingParlor() {
+    if (isAtHome) return
     const cleanName = newMakerName.trim()
     const cleanCity = newMakerCity.trim()
     const cleanCountry = newMakerCountry.trim()
@@ -393,11 +407,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   }
 
   async function resolveCoordsForMaker(maker) {
-    if (isAtHome || !maker) return null
+    if (isAtHome || !maker || maker.type === 'packaged_brand') return null
     if (hasValidCoords(maker.lat, maker.lng)) {
       return { lat: maker.lat, lng: maker.lng }
     }
-    const query = [maker.address, maker.city, maker.country].filter(Boolean).join(', ') || maker.name
+    const query = [maker.address, maker.city, maker.country].filter(Boolean).join(', ')
     if (!query) return null
 
     const matches = await geocodeLocationQuery(query)
@@ -422,18 +436,26 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       return
     }
 
-    const cleanAddress = isAtHome
-      ? ''
-      : newMakerAddress.trim() || selectedMatchAddress.trim()
-    const cleanCity = isAtHome ? '' : newMakerCity.trim()
-    const cleanCountry = isAtHome ? '' : newMakerCountry.trim()
+    const safeMakerType =
+      isAtHome && newMakerType === 'parlor' ? 'packaged_brand' : newMakerType
+
+    const cleanAddress =
+      isAtHome || safeMakerType === 'packaged_brand'
+        ? ''
+        : newMakerAddress.trim() || selectedMatchAddress.trim()
+    const cleanCity =
+      isAtHome || safeMakerType === 'packaged_brand' ? '' : newMakerCity.trim()
+    const cleanCountry =
+      isAtHome || safeMakerType === 'packaged_brand' ? '' : newMakerCountry.trim()
 
     let coords =
-      !isAtHome && hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
+      !isAtHome &&
+      safeMakerType !== 'packaged_brand' &&
+      hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
         ? newMakerCoords
         : null
 
-    if (!isAtHome && !coords) {
+    if (!isAtHome && safeMakerType !== 'packaged_brand' && !coords) {
       coords = await resolveCoordsForMaker({
         name: cleanName,
         address: cleanAddress,
@@ -446,12 +468,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       .from('makers')
       .insert({
         name: cleanName,
-        type: newMakerType,
+        type: safeMakerType,
         address: cleanAddress || null,
         city: cleanCity || null,
         country: cleanCountry || null,
-        lat: isAtHome ? null : (coords?.lat ?? null),
-        lng: isAtHome ? null : (coords?.lng ?? null),
+        lat: isAtHome || safeMakerType === 'packaged_brand' ? null : (coords?.lat ?? null),
+        lng: isAtHome || safeMakerType === 'packaged_brand' ? null : (coords?.lng ?? null),
         created_by: userId,
       })
       .select()
@@ -595,6 +617,13 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       return
     }
 
+    if (isAtHome && activeMaker.type === 'parlor') {
+      setErrorMsg(
+        'Parlor-only spots are for visiting parlors. Turn off At Home or choose a Brand, Parlor & Brand, or Homemade.'
+      )
+      return
+    }
+
     setSaving(true)
 
     try {
@@ -616,7 +645,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
       let nextLat = null
       let nextLng = null
-      if (!isAtHome) {
+      if (!isAtHome && activeMaker.type !== 'packaged_brand') {
         const resolvedCoords = await resolveCoordsForMaker(activeMaker)
         if (resolvedCoords) {
           nextLat = resolvedCoords.lat
@@ -746,6 +775,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   }
 
   const activeMaker = makers.find((m) => m.id === selectedMakerId) || initialMaker
+  const isHomemadeSelected =
+    activeMaker?.name?.trim().toLowerCase() === HOMEMADE_MAKER_NAME.toLowerCase()
   const activeMakerAddress = isAtHome ? '' : formatStoreAddress(activeMaker)
   const headerFlavorLabel = isMultiFlavor
     ? ratingMode === 'individual'
@@ -787,15 +818,33 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
               </p>
               <p className="text-[11px] text-amber-900/80 mt-0.5">
                 {isAtHome
-                  ? 'Marked as at home without location coordinates.'
-                  : 'Toggle on if you had this scoop at home.'}
+                  ? 'No location pin saved. Pick a store-bought brand, Parlor & Brand, or Homemade.'
+                  : 'Having a pint or takeaway at home? Turn this ON to skip location pins.'}
               </p>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={isAtHome}
-              onClick={() => setIsAtHome((prev) => !prev)}
+              onClick={() => {
+                const next = !isAtHome
+                setIsAtHome(next)
+                if (next) {
+                  if (newMakerType === 'parlor') {
+                    setNewMakerType('packaged_brand')
+                  }
+                  const currentSelected = makers.find((m) => m.id === selectedMakerId)
+                  if (currentSelected?.type === 'parlor') {
+                    setSelectedMakerId('')
+                    setMakerSearchQuery('')
+                  }
+                  if (!vessel || vessel === VESSELS[0]) {
+                    setVessel(getDefaultAtHomeVessel())
+                  }
+                } else if (vessel === getDefaultAtHomeVessel() && VESSELS[0]) {
+                  setVessel(VESSELS[0])
+                }
+              }}
               className={`px-3 py-1.5 rounded-full text-xs font-bold border transition shrink-0 ${
                 isAtHome
                   ? 'bg-pink-500 text-white border-pink-500 shadow-2xs'
@@ -809,13 +858,16 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           <div>
             <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
               <label className="text-xs font-semibold text-gray-700">
-                Brand, Parlor, or Homemade
+                {isAtHome
+                  ? 'Brand or Maker (Store-bought brand or DIY Homemade)'
+                  : 'Brand, Parlor, or Homemade'}
               </label>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   disabled={selectingHomemade}
                   onClick={handleSelectHomemade}
+                  title="Only for ice cream you made yourself"
                   className="px-2.5 py-1 rounded-full bg-gray-50 border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-gray-100 flex items-center gap-1 transition disabled:opacity-50"
                 >
                   {selectingHomemade ? (
@@ -823,7 +875,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                   ) : (
                     <ChefHat className="w-3 h-3 text-pink-600" />
                   )}
-                  <span>{HOMEMADE_MAKER_NAME}</span>
+                  <span>{HOMEMADE_MAKER_NAME} (DIY)</span>
                 </button>
                 <button
                   type="button"
@@ -837,8 +889,18 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
               </div>
             </div>
 
+            <p className="text-[11px] text-gray-500 mb-1.5">
+              <strong>Homemade (DIY)</strong> is only for ice cream you made yourself. For store-bought pints or brands, search or add the brand.
+            </p>
+
             {showNewMaker ? (
               <div className="p-3 rounded-2xl bg-pink-50/60 border border-pink-100 space-y-2.5">
+                {isAtHome && (
+                  <p className="text-[11px] font-semibold text-pink-800">
+                    At-home entries can only be saved as a Packaged Brand or Parlor &amp; Brand.
+                  </p>
+                )}
+
                 <div className="flex gap-1.5">
                   <input
                     type="text"
@@ -851,7 +913,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                     }}
                     className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
                   />
-                  {!isAtHome && (
+                  {!isAtHome && newMakerType !== 'packaged_brand' && (
                     <button
                       type="button"
                       disabled={searchingParlor}
@@ -868,13 +930,13 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                   )}
                 </div>
 
-                {!isAtHome && parlorSearchError && (
+                {!isAtHome && newMakerType !== 'packaged_brand' && parlorSearchError && (
                   <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
                     {parlorSearchError}
                   </p>
                 )}
 
-                {!isAtHome && parlorMatches.length > 0 && (
+                {!isAtHome && newMakerType !== 'packaged_brand' && parlorMatches.length > 0 && (
                   <div className="rounded-xl border border-pink-200 bg-white divide-y divide-pink-100 max-h-40 overflow-y-auto">
                     {parlorMatches.map((match) => (
                       <button
@@ -895,7 +957,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                   </div>
                 )}
 
-                {!isAtHome && (
+                {!isAtHome && newMakerType !== 'packaged_brand' && (
                   <input
                     type="text"
                     placeholder="Street address (Optional)"
@@ -908,18 +970,32 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                   />
                 )}
 
-                <div className={isAtHome ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-3 gap-2'}>
+                <div
+                  className={
+                    isAtHome || newMakerType === 'packaged_brand'
+                      ? 'grid grid-cols-1 gap-2'
+                      : 'grid grid-cols-3 gap-2'
+                  }
+                >
                   <select
                     value={newMakerType}
-                    onChange={(e) => setNewMakerType(e.target.value)}
+                    onChange={(e) => {
+                      const nextType = e.target.value
+                      setNewMakerType(nextType)
+                      if (nextType === 'packaged_brand') {
+                        setNewMakerCoords(null)
+                        setSelectedMatchAddress('')
+                        setParlorMatches([])
+                      }
+                    }}
                     className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
                   >
-                    <option value="parlor">Parlor</option>
+                    {!isAtHome && <option value="parlor">Parlor</option>}
                     <option value="packaged_brand">Packaged Brand</option>
-                    <option value="both">Both</option>
+                    <option value="both">Parlor &amp; Brand</option>
                   </select>
 
-                  {!isAtHome && (
+                  {!isAtHome && newMakerType !== 'packaged_brand' && (
                     <>
                       <input
                         type="text"
@@ -952,7 +1028,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                   onClick={handleCreateMaker}
                   className="w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-semibold"
                 >
-                  Save & Select Location
+                  Save &amp; Select Location
                 </button>
               </div>
             ) : (
@@ -963,13 +1039,17 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                     <input
                       type="text"
                       value={makerSearchQuery}
-                      placeholder="Search parlors, brands, or cities..."
+                      placeholder={
+                        isAtHome
+                          ? 'Search saved brands or Homemade...'
+                          : 'Search parlors, brands, or cities...'
+                      }
                       onFocus={() => setShowMakerDropdown(true)}
                       onChange={(e) => {
                         const val = e.target.value
                         setMakerSearchQuery(val)
                         setShowMakerDropdown(true)
-                        const exact = makers.find(
+                        const exact = filteredMakers.find(
                           (m) => m.name.trim().toLowerCase() === val.trim().toLowerCase()
                         )
                         if (exact) {
@@ -1017,19 +1097,23 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                         })
                       ) : (
                         <div className="px-3.5 py-2.5 text-gray-500">
-                          No matching saved places.
+                          No matching saved {isAtHome ? 'brands' : 'places'}.
                         </div>
                       )}
                     </div>
                   )}
                 </div>
 
-                {!isAtHome && (
+                {activeMaker && isHomemadeSelected && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50/70 border border-amber-200/80 rounded-xl px-2.5 py-1.5">
+                    <strong>Homemade</strong> is for ice cream you made yourself. If this was bought at a store, add or select that brand instead.
+                  </p>
+                )}
+
+                {!isAtHome && activeMakerAddress && (
                   <div className="px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-100 flex items-center gap-1.5 text-[11px] text-gray-600">
                     <MapPin className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-                    <span className="truncate">
-                      {activeMakerAddress || 'No street address saved for this maker'}
-                    </span>
+                    <span className="truncate">{activeMakerAddress}</span>
                   </div>
                 )}
               </div>
