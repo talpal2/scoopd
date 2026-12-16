@@ -996,7 +996,12 @@ export default function LogScoopModal({
   }
 
   function handleAddFlavor() {
-    setFlavors((prev) => [...prev, createFlavorEntry()])
+    setFlavors((prev) => [
+      ...prev,
+      createFlavorEntry({
+        baseStyle: prev[0]?.baseStyle || ICE_CREAM_STYLES[0] || '',
+      }),
+    ])
   }
 
   function handleRemoveFlavor(id) {
@@ -1086,6 +1091,7 @@ export default function LogScoopModal({
 
   async function resolveFlavorId(entry, overrideName = null) {
     const cleanName = (overrideName ?? entry.name).trim()
+    const styleToUse = entry.baseStyle || ICE_CREAM_STYLES[0] || 'Traditional Scoop'
     if (!overrideName && entry.selectedFlavorId) {
       return entry.selectedFlavorId
     }
@@ -1106,7 +1112,7 @@ export default function LogScoopModal({
       .insert({
         maker_id: selectedMakerId,
         name: cleanName,
-        base_style: entry.baseStyle,
+        base_style: styleToUse,
         created_by: userId,
       })
       .select()
@@ -1168,7 +1174,7 @@ export default function LogScoopModal({
       return
     }
 
-    if (!String(flavors[0]?.baseStyle || '').trim()) {
+    if (flavors.some((f) => !String(f.baseStyle || '').trim())) {
       setErrorMsg('Please select a style type.')
       return
     }
@@ -1836,23 +1842,44 @@ export default function LogScoopModal({
                   )}
                 </div>
 
-                <input
-                  type="text"
-                  required
-                  placeholder={
-                    isMultiFlavor
-                      ? `Flavor #${idx + 1} (e.g., Honey Lavender)`
-                      : 'e.g., Honey Lavender, Mint Chip'
-                  }
-                  value={entry.name}
-                  onChange={(e) =>
-                    updateFlavorEntry(entry.id, {
-                      name: e.target.value,
-                      selectedFlavorId: null,
-                    })
-                  }
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm"
-                />
+                <div className={isMultiFlavor && ratingMode === 'individual' ? 'grid grid-cols-1 sm:grid-cols-3 gap-2' : ''}>
+                  <input
+                    type="text"
+                    required
+                    placeholder={
+                      isMultiFlavor
+                        ? `Flavor #${idx + 1} (e.g., Honey Lavender)`
+                        : 'e.g., Honey Lavender, Mint Chip'
+                    }
+                    value={entry.name}
+                    onChange={(e) =>
+                      updateFlavorEntry(entry.id, {
+                        name: e.target.value,
+                        selectedFlavorId: null,
+                      })
+                    }
+                    className={`w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm ${
+                      isMultiFlavor && ratingMode === 'individual' ? 'sm:col-span-2' : ''
+                    }`}
+                  />
+
+                  {isMultiFlavor && ratingMode === 'individual' && (
+                    <select
+                      required
+                      value={entry.baseStyle}
+                      onChange={(e) =>
+                        updateFlavorEntry(entry.id, { baseStyle: e.target.value })
+                      }
+                      className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs bg-white"
+                    >
+                      {ICE_CREAM_STYLES.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
 
                 {entry.similarFlavors.length > 0 && !entry.selectedFlavorId && (
                   <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">

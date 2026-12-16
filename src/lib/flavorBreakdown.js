@@ -1,3 +1,10 @@
+export function normalizeIceCreamStyle(style) {
+  const clean = String(style || '').trim()
+  if (!clean) return ''
+  if (clean.toLowerCase() === 'hard scoop') return 'Traditional Scoop'
+  return clean
+}
+
 export function getCheckInFlavorEntries(checkIn) {
   const breakdown = checkIn?.flavor_breakdown
   const items = Array.isArray(breakdown?.items) ? breakdown.items : []
@@ -7,7 +14,9 @@ export function getCheckInFlavorEntries(checkIn) {
       id: item.flavor_id || `${checkIn.id}-item-${idx}`,
       flavorId: item.flavor_id || null,
       name: String(item.name || '').trim(),
-      baseStyle: item.base_style || checkIn?.flavors?.base_style || '',
+      baseStyle: normalizeIceCreamStyle(
+        item.base_style || item.baseStyle || checkIn?.flavors?.base_style || ''
+      ),
       rating: typeof item.rating === 'number' ? item.rating : Number(checkIn?.rating ?? 0),
       isIndividual: true,
     }))
@@ -23,7 +32,9 @@ export function getCheckInFlavorEntries(checkIn) {
           id: items[0]?.flavor_id || checkIn?.flavor_id || `${checkIn.id}-single`,
           flavorId: items[0]?.flavor_id || checkIn?.flavor_id || null,
           name: fallbackName,
-          baseStyle: items[0]?.base_style || checkIn?.flavors?.base_style || '',
+          baseStyle: normalizeIceCreamStyle(
+            items[0]?.base_style || items[0]?.baseStyle || checkIn?.flavors?.base_style || ''
+          ),
           rating:
             typeof items[0]?.rating === 'number'
               ? items[0].rating

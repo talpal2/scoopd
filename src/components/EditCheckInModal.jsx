@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
 import { geocodeLocationQuery, suggestParlorLocations } from '../lib/parlorSearch'
+import { normalizeIceCreamStyle } from '../lib/flavorBreakdown'
 import { ICE_CREAM_STYLES, VESSELS, DEFAULT_TASTING_NOTES } from '../constants/iceCreamOptions'
 import {
   formatStoreAddress,
@@ -24,6 +25,17 @@ import {
 } from 'lucide-react'
 
 const RATING_VALUES = Array.from({ length: 11 }, (_, idx) => idx * 0.5)
+
+function createFlavorRow(overrides = {}) {
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    flavorId: null,
+    name: '',
+    baseStyle: ICE_CREAM_STYLES[0] || '',
+    rating: 4.0,
+    ...overrides,
+  }
+}
 
 function hasValidCoords(lat, lng) {
   return (
@@ -53,24 +65,97 @@ function formatMakerTypeLabel(type) {
   return 'Parlor & Brand'
 }
 
-function getInitialFlavorName(item) {
-  const breakdownItems = item?.flavor_breakdown?.items
-  if (Array.isArray(breakdownItems) && breakdownItems.length > 0) {
-    const firstName = String(breakdownItems[0]?.name || '').trim()
-    if (firstName) return firstName
+function buildInitialStateFromItem(item) {
+  const initialStyle =
+    normalizeIceCreamStyle(item?.flavors?.base_style) ||
+    ICE_CREAM_STYLES[0] ||
+    'Traditional Scoop'
+  const breakdown = item?.flavor_breakdown
+  const breakdownItems = Array.isArray(breakdown?.items) ? breakdown.items : []
+
+  if (breakdown?.mode === 'individual' && breakdownItems.length > 1) {
+    const rows = breakdownItems.map((entry, idx) =>
+      createFlavorRow({
+        id: `${item?.id || 'edit'}-row-${idx}`,
+        flavorId: entry.flavor_id || (idx === 0 ? item?.flavor_id || null : null),
+        name: String(entry.name || '').trim(),
+        baseStyle:
+          normalizeIceCreamStyle(entry.base_style || entry.baseStyle) || initialStyle,
+        rating:
+          typeof entry.rating === 'number'
+            ? entry.rating
+            : Number(item?.rating ?? 4.0),
+      })
+    )
+    return {
+      flavorRows: rows,
+      ratingMode: 'individual',
+      rating: Number(item?.rating ?? 4.0),
+    }
   }
-  return String(item?.flavors?.name || '').trim()
+
+  if (breakdown?.mode === 'combo') {
+    const rawComboName = String(
+      breakdownItems[0]?.name || item?.flavors?.name || ''
+    ).trim()
+    const splitParts = rawComboName.includes(' + ')
+      ? rawComboName
+          .split(' + ')
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : []
+
+    if (splitParts.length > 1) {
+      return {
+        flavorRows: splitParts.map((partName, idx) =>
+          createFlavorRow({
+            id: `${item?.id || 'edit'}-combo-${idx}`,
+            flavorId: idx === 0 ? item?.flavor_id || null : null,
+            name: partName,
+            baseStyle:
+              normalizeIceCreamStyle(
+                breakdownItems[0]?.base_style || breakdownItems[0]?.baseStyle
+              ) || initialStyle,
+            rating: Number(item?.rating ?? 4.0),
+          })
+        ),
+        ratingMode: 'combo',
+        rating: Number(item?.rating ?? 4.0),
+      }
+    }
+  }
+
+  const singleName = String(
+    breakdownItems[0]?.name || item?.flavors?.name || ''
+  ).trim()
+  const singleStyle =
+    normalizeIceCreamStyle(
+      breakdownItems[0]?.base_style || breakdownItems[0]?.baseStyle
+    ) || initialStyle
+
+  return {
+    flavorRows: [
+      createFlavorRow({
+        id: `${item?.id || 'edit'}-single-0`,
+        flavorId: item?.flavor_id || item?.flavors?.id || null,
+        name: singleName,
+        baseStyle: singleStyle,
+        rating: Number(item?.rating ?? 4.0),
+      }),
+    ],
+    ratingMode: 'combo',
+    rating: Number(item?.rating ?? 4.0),
+  }
 }
 
 export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const initialMaker = item?.flavors?.makers || null
   const initialFlavor = item?.flavors || null
+  const initialState = useMemo(() => buildInitialStateFromItem(item), [item])
 
-  const [flavorName, setFlavorName] = useState(() => getInitialFlavorName(item))
-  const [baseStyle, setBaseStyle] = useState(
-    () => initialFlavor?.base_style || ICE_CREAM_STYLES[0] || ''
-  )
-  const [rating, setRating] = useState(Number(item.rating))
+  const [flavorRows, setFlavorRows] = useState(initialState.flavorRows)
+  const [ratingMode, setRatingMode] = useState(initialState.ratingMode)
+  const [rating, setRating] = useState(initialState.rating)
   const [isAtHome, setIsAtHome] = useState(() => isCheckInAtHome(item))
 
   const [makers, setMakers] = useState(() => (initialMaker ? [initialMaker] : []))
@@ -103,6 +188,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [errorMsg, setErrorMsg] = useState('')
 
   const makerComboboxRef = useRef(null)
+  const isMultiFlavor = flavorRows.length > 1
 
   useEffect(() => {
     function handleClickOutside(e) {
@@ -382,11 +468,36 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     setShowNewMaker(false)
   }
 
-  async function resolveFlavorForMaker(targetMakerId, cleanFlavorName, cleanBaseStyle) {
-    const currentFlavorId = item.flavor_id || initialFlavor?.id || null
+  function updateFlavorRow(id, patch) {
+    setFlavorRows((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)))
+  }
+
+  function handleAddFlavorRow() {
+    setFlavorRows((prev) => [
+      ...prev,
+      createFlavorRow({
+        baseStyle: prev[0]?.baseStyle || ICE_CREAM_STYLES[0] || '',
+      }),
+    ])
+  }
+
+  function handleRemoveFlavorRow(id) {
+    setFlavorRows((prev) => {
+      if (prev.length <= 1) return prev
+      const next = prev.filter((row) => row.id !== id)
+      if (next.length === 1) {
+        setRatingMode('combo')
+      }
+      return next
+    })
+  }
+
+  async function resolveFlavorForMaker(targetMakerId, cleanFlavorName, cleanBaseStyle, preferredFlavorId = null) {
+    const currentFlavorId = preferredFlavorId || item.flavor_id || initialFlavor?.id || null
     const originalMakerId = initialFlavor?.maker_id || initialMaker?.id || null
-    const originalName = getInitialFlavorName(item)
-    const originalStyle = initialFlavor?.base_style || ICE_CREAM_STYLES[0] || ''
+    const originalName = String(initialFlavor?.name || '').trim()
+    const originalStyle =
+      normalizeIceCreamStyle(initialFlavor?.base_style) || ICE_CREAM_STYLES[0] || ''
 
     if (!targetMakerId) {
       return currentFlavorId
@@ -400,7 +511,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       .maybeSingle()
 
     if (existingFlavor?.id) {
-      if (existingFlavor.base_style !== cleanBaseStyle) {
+      if (normalizeIceCreamStyle(existingFlavor.base_style) !== cleanBaseStyle) {
         await supabase
           .from('flavors')
           .update({ base_style: cleanBaseStyle })
@@ -438,47 +549,6 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     return createdFlavor.id
   }
 
-  function buildUpdatedBreakdown(resolvedFlavorId, cleanFlavorName, cleanBaseStyle) {
-    const existingBreakdown = item?.flavor_breakdown
-    const existingItems = Array.isArray(existingBreakdown?.items)
-      ? existingBreakdown.items
-      : []
-
-    if (existingBreakdown?.mode === 'individual' && existingItems.length > 1) {
-      const updatedItems = existingItems.map((entry, idx) =>
-        idx === 0
-          ? {
-              ...entry,
-              flavor_id: resolvedFlavorId,
-              name: cleanFlavorName,
-              base_style: cleanBaseStyle,
-            }
-          : entry
-      )
-      return {
-        ...existingBreakdown,
-        items: updatedItems,
-      }
-    }
-
-    const mode =
-      existingBreakdown?.mode === 'combo' || cleanFlavorName.includes(' + ')
-        ? 'combo'
-        : 'single'
-
-    return {
-      mode,
-      items: [
-        {
-          flavor_id: resolvedFlavorId,
-          name: cleanFlavorName,
-          base_style: cleanBaseStyle,
-          rating,
-        },
-      ],
-    }
-  }
-
   function toggleNote(note) {
     setSelectedNotes((prev) =>
       prev.includes(note) ? prev.filter((n) => n !== note) : [...prev, note]
@@ -499,13 +569,17 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     e.preventDefault()
     setErrorMsg('')
 
-    const cleanFlavorName = flavorName.trim()
-    if (!cleanFlavorName) {
-      setErrorMsg('Please enter a flavor name.')
+    const hasEmptyFlavor = flavorRows.some((row) => !String(row.name || '').trim())
+    if (hasEmptyFlavor) {
+      setErrorMsg(
+        isMultiFlavor
+          ? 'Please enter a name for every flavor or remove blank flavor rows.'
+          : 'Please enter a flavor name.'
+      )
       return
     }
 
-    if (!String(baseStyle || '').trim()) {
+    if (flavorRows.some((row) => !String(row.baseStyle || '').trim())) {
       setErrorMsg('Please select a style type.')
       return
     }
@@ -540,12 +614,6 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         nextPhotoUrl = publicUrlData.publicUrl
       }
 
-      const resolvedFlavorId = await resolveFlavorForMaker(
-        activeMaker.id,
-        cleanFlavorName,
-        baseStyle
-      )
-
       let nextLat = null
       let nextLng = null
       if (!isAtHome) {
@@ -559,16 +627,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         }
       }
 
-      const nextBreakdown = buildUpdatedBreakdown(
-        resolvedFlavorId,
-        cleanFlavorName,
-        baseStyle
-      )
-
-      const updatePayload = {
-        rating,
-        flavor_id: resolvedFlavorId,
-        flavor_breakdown: nextBreakdown,
+      const baseUpdatePayload = {
         vessel,
         comment: comment.trim() || null,
         tasting_notes: selectedNotes,
@@ -577,6 +636,97 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         location_label: isAtHome ? SCOOPD_AT_HOME_LABEL : null,
         checkin_lat: isAtHome ? null : nextLat,
         checkin_lng: isAtHome ? null : nextLng,
+      }
+
+      let updatePayload = null
+
+      if (isMultiFlavor && ratingMode === 'individual') {
+        const resolvedItems = []
+        for (const row of flavorRows) {
+          const cleanName = row.name.trim()
+          const cleanStyle = normalizeIceCreamStyle(row.baseStyle) || ICE_CREAM_STYLES[0]
+          const resolvedId = await resolveFlavorForMaker(
+            activeMaker.id,
+            cleanName,
+            cleanStyle,
+            row.flavorId
+          )
+          resolvedItems.push({
+            flavor_id: resolvedId,
+            name: cleanName,
+            base_style: cleanStyle,
+            rating: Number(row.rating),
+          })
+        }
+
+        const avgRating =
+          resolvedItems.reduce((sum, entry) => sum + Number(entry.rating || 0), 0) /
+          resolvedItems.length
+        const exactAvg = Number(avgRating.toFixed(2))
+
+        updatePayload = {
+          ...baseUpdatePayload,
+          flavor_id: resolvedItems[0].flavor_id,
+          rating: exactAvg,
+          flavor_breakdown: {
+            mode: 'individual',
+            items: resolvedItems,
+          },
+        }
+      } else if (isMultiFlavor && ratingMode === 'combo') {
+        const comboName = flavorRows.map((row) => row.name.trim()).join(' + ')
+        const comboStyle =
+          normalizeIceCreamStyle(flavorRows[0].baseStyle) || ICE_CREAM_STYLES[0]
+        const resolvedId = await resolveFlavorForMaker(
+          activeMaker.id,
+          comboName,
+          comboStyle,
+          flavorRows[0].flavorId
+        )
+
+        updatePayload = {
+          ...baseUpdatePayload,
+          flavor_id: resolvedId,
+          rating,
+          flavor_breakdown: {
+            mode: 'combo',
+            items: [
+              {
+                flavor_id: resolvedId,
+                name: comboName,
+                base_style: comboStyle,
+                rating,
+              },
+            ],
+          },
+        }
+      } else {
+        const singleName = flavorRows[0].name.trim()
+        const singleStyle =
+          normalizeIceCreamStyle(flavorRows[0].baseStyle) || ICE_CREAM_STYLES[0]
+        const resolvedId = await resolveFlavorForMaker(
+          activeMaker.id,
+          singleName,
+          singleStyle,
+          flavorRows[0].flavorId
+        )
+
+        updatePayload = {
+          ...baseUpdatePayload,
+          flavor_id: resolvedId,
+          rating,
+          flavor_breakdown: {
+            mode: 'single',
+            items: [
+              {
+                flavor_id: resolvedId,
+                name: singleName,
+                base_style: singleStyle,
+                rating,
+              },
+            ],
+          },
+        }
       }
 
       const { error: updateError } = await supabase
@@ -597,6 +747,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
   const activeMaker = makers.find((m) => m.id === selectedMakerId) || initialMaker
   const activeMakerAddress = isAtHome ? '' : formatStoreAddress(activeMaker)
+  const headerFlavorLabel = isMultiFlavor
+    ? ratingMode === 'individual'
+      ? `${flavorRows.length} flavors`
+      : flavorRows.map((r) => r.name.trim()).filter(Boolean).join(' + ') || 'Multi-Flavor Scoop'
+    : flavorRows[0]?.name.trim() || item.flavors?.name || 'Scoop'
 
   return (
     <div className="fixed inset-0 z-[1200] isolate bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -605,8 +760,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           <div>
             <h2 className="text-lg font-extrabold text-gray-900">Edit Scoop</h2>
             <p className="text-xs text-pink-600 font-medium">
-              {flavorName.trim() || item.flavors?.name} •{' '}
-              {activeMaker?.name || item.flavors?.makers?.name}
+              {headerFlavorLabel} • {activeMaker?.name || item.flavors?.makers?.name}
             </p>
           </div>
           <button
@@ -882,65 +1036,161 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Flavor Name (Required)
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="e.g., Honey Lavender"
-                value={flavorName}
-                onChange={(e) => setFlavorName(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm bg-white"
-              />
+          {isMultiFlavor && (
+            <div className="p-3 rounded-2xl bg-pink-50/70 border border-pink-100 space-y-2">
+              <p className="text-xs font-bold text-gray-800">Rating mode for these flavors</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRatingMode('combo')}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                    ratingMode === 'combo'
+                      ? 'bg-pink-500 text-white border-pink-500 shadow-xs'
+                      : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+                  }`}
+                >
+                  Combo Rating
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRatingMode('individual')}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                    ratingMode === 'individual'
+                      ? 'bg-pink-500 text-white border-pink-500 shadow-xs'
+                      : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+                  }`}
+                >
+                  Rate Individually
+                </button>
+              </div>
             </div>
+          )}
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Style (Required)
-              </label>
-              <select
-                required
-                value={baseStyle}
-                onChange={(e) => setBaseStyle(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
+          <div className="space-y-3">
+            {flavorRows.map((row, idx) => (
+              <div
+                key={row.id}
+                className={
+                  isMultiFlavor
+                    ? 'p-3 rounded-2xl border border-gray-200 bg-gray-50/50 space-y-2.5'
+                    : 'space-y-2'
+                }
               >
-                {ICE_CREAM_STYLES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-gray-700">
+                    {isMultiFlavor ? `Flavor #${idx + 1} (Required)` : 'Flavor Name (Required)'}
+                  </label>
+                  {isMultiFlavor && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveFlavorRow(row.id)}
+                      className="text-xs font-semibold text-gray-400 hover:text-red-600 flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Remove
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    required
+                    placeholder={
+                      isMultiFlavor ? `Flavor #${idx + 1} name` : 'e.g., Honey Lavender'
+                    }
+                    value={row.name}
+                    onChange={(e) => updateFlavorRow(row.id, { name: e.target.value })}
+                    className="sm:col-span-2 w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm bg-white"
+                  />
+
+                  <select
+                    required
+                    value={row.baseStyle}
+                    onChange={(e) => updateFlavorRow(row.id, { baseStyle: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
+                  >
+                    {ICE_CREAM_STYLES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {isMultiFlavor && ratingMode === 'individual' && (
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[11px] font-semibold text-gray-600">
+                        Rating for {row.name.trim() || `Flavor #${idx + 1}`}
+                      </span>
+                      <span className="text-xs font-extrabold text-pink-600">
+                        {Number(row.rating).toFixed(1)} / 5.0 🍦
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-6 gap-1.5">
+                      {RATING_VALUES.map((val) => {
+                        const active = Number(row.rating) === val
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => updateFlavorRow(row.id, { rating: val })}
+                            className={`py-1.5 rounded-xl text-xs font-bold border transition ${
+                              active
+                                ? 'bg-pink-500 text-white border-pink-500 shadow-xs'
+                                : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+                            }`}
+                          >
+                            {val.toFixed(1)}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+
+            <button
+              type="button"
+              onClick={handleAddFlavorRow}
+              className="w-full py-2 rounded-xl border border-dashed border-pink-300 bg-pink-50/40 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Another Flavor
+            </button>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-semibold text-gray-700">Rating (Required)</label>
-              <span className="text-sm font-extrabold text-pink-600">{rating.toFixed(1)} / 5.0 🍦</span>
+          {(!isMultiFlavor || ratingMode === 'combo') && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-gray-700">
+                  {isMultiFlavor ? 'Combo Rating (Required)' : 'Rating (Required)'}
+                </label>
+                <span className="text-sm font-extrabold text-pink-600">
+                  {Number(rating).toFixed(1)} / 5.0 🍦
+                </span>
+              </div>
+              <div className="grid grid-cols-6 gap-1.5">
+                {RATING_VALUES.map((val) => {
+                  const active = Number(rating) === val
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setRating(val)}
+                      className={`py-2 rounded-xl text-xs font-bold border transition ${
+                        active
+                          ? 'bg-pink-500 text-white border-pink-500 shadow-xs'
+                          : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+                      }`}
+                    >
+                      {val.toFixed(1)}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
-            <div className="grid grid-cols-6 gap-1.5">
-              {RATING_VALUES.map((val) => {
-                const active = rating === val
-                return (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => setRating(val)}
-                    className={`py-2 rounded-xl text-xs font-bold border transition ${
-                      active
-                        ? 'bg-pink-500 text-white border-pink-500 shadow-xs'
-                        : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
-                    }`}
-                  >
-                    {val.toFixed(1)}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1">Vessel (Required)</label>

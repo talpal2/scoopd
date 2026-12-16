@@ -1,11 +1,11 @@
 export const ICE_CREAM_STYLES = [
-  'Hard Scoop',
+  'Traditional Scoop',
   'Gelato',
   'Soft Serve',
   'Custard',
   'Sorbet',
-  'Dairy-Free',
   'Frozen Yogurt',
+  'Milkshake',
 ]
 
 export const VESSELS = [
@@ -23,6 +23,7 @@ export const DEFAULT_TASTING_NOTES = [
   'Rich',
   'Dense',
   'Airy',
+  'Dairy-Free',
   'Crunchy Mix-ins',
   'Fruity',
   'Refreshing',
