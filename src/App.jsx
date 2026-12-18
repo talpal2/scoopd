@@ -7,6 +7,10 @@ import {
   evaluateBadges,
   getBadgeUnlockKey,
 } from './lib/badges'
+import {
+  computeCheckInBadgeMap,
+  syncUserBadgesToSupabase,
+} from './lib/badgeAttribution'
 import { LogOut, Plus, Users, Flame, MapPin, User, Loader2, Award, X } from 'lucide-react'
 
 const LogScoopModal = lazy(() => import('./components/LogScoopModal'))
@@ -113,6 +117,7 @@ export default function App() {
   const [selectedCheckInForParlor, setSelectedCheckInForParlor] = useState(null)
 
   const [checkIns, setCheckIns] = useState([])
+  const [badgesByCheckInId, setBadgesByCheckInId] = useState({})
   const [loadingFeed, setLoadingFeed] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreCheckIns, setHasMoreCheckIns] = useState(true)
@@ -222,6 +227,7 @@ export default function App() {
 
     if (!ownScoopsRes.error && Array.isArray(ownScoopsRes.data)) {
       setMyCheckIns(ownScoopsRes.data)
+      void syncUserBadgesToSupabase(userId, ownScoopsRes.data)
     }
     if (!reactionsRes.error && typeof reactionsRes.count === 'number') {
       setMyReactionsGivenCount(reactionsRes.count)
@@ -231,6 +237,62 @@ export default function App() {
     }
     setBadgeContextHydrated(true)
   }, [])
+
+  const syncFeedBadges = useCallback(
+    async (feedRows, fallbackOwnCheckIns = []) => {
+      const rows = Array.isArray(feedRows) ? feedRows : []
+      if (rows.length === 0) {
+        setBadgesByCheckInId({})
+        return
+      }
+
+      const nextMap = {}
+
+      if (session?.user?.id && fallbackOwnCheckIns.length > 0) {
+        const computedMap = computeCheckInBadgeMap(fallbackOwnCheckIns)
+        for (const [checkInId, list] of computedMap.entries()) {
+          nextMap[checkInId] = list
+        }
+      }
+
+      const userIds = Array.from(
+        new Set(rows.map((r) => r?.user_id).filter(Boolean))
+      )
+
+      const { data: badgeRows, error } = await supabase
+        .from('user_badges')
+        .select('id, badge_key, badge_id, tier_level, name, emoji, category, unlocked_checkin_id')
+        .in('user_id', userIds)
+        .not('unlocked_checkin_id', 'is', null)
+        .neq('category', 'Social & Community Badges')
+
+      if (!error && Array.isArray(badgeRows)) {
+        for (const row of badgeRows) {
+          const cid = row.unlocked_checkin_id
+          if (!cid) continue
+          nextMap[cid] ??= []
+          if (!nextMap[cid].some((b) => b.key === row.badge_key)) {
+            nextMap[cid].push({
+              id: row.badge_id,
+              key: row.badge_key,
+              name: row.name,
+              emoji: row.emoji,
+              tierLevel: row.tier_level,
+              category: row.category,
+            })
+          }
+        }
+      }
+
+      setBadgesByCheckInId(nextMap)
+    },
+    [session?.user?.id]
+  )
+
+  useEffect(() => {
+    if (!session?.user?.id) return
+    syncFeedBadges(checkIns, myCheckIns)
+  }, [session?.user?.id, checkIns, myCheckIns, syncFeedBadges])
 
   const evaluatedMyBadges = useMemo(() => {
     return evaluateBadges({
@@ -300,6 +362,7 @@ export default function App() {
         setFollowingIds([])
         setFollowingLoaded(false)
         setCheckIns([])
+        setBadgesByCheckInId({})
         setHasMoreCheckIns(true)
         setViewedUserId(null)
         setSelectedCheckInForParlor(null)
@@ -410,10 +473,6 @@ export default function App() {
   const handleOpenUserProfile = useCallback(
     (targetUserId) => {
       if (!targetUserId || !session?.user?.id) return
-      console.log('handleOpenUserProfile called:', {
-        targetUserId,
-        currentUserId: session.user.id,
-      })
       setShowFriendsModal(false)
       setSelectedCheckInForParlor(null)
       if (targetUserId === session.user.id) {
@@ -948,6 +1007,7 @@ export default function App() {
                   <ScoopCard
                     key={item.id}
                     item={item}
+                    badgesByCheckInId={badgesByCheckInId}
                     currentUserId={session.user.id}
                     onUpdated={refreshFeedFromTop}
                     onEdit={(target) => setEditingCheckIn(target)}

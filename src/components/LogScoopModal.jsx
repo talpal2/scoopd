@@ -38,10 +38,139 @@ export function isCheckInAtHome(checkInOrMaker) {
 
 const RATING_VALUES = Array.from({ length: 11 }, (_, idx) => idx * 0.5)
 
+const MAKER_STOP_WORDS = new Set([
+  'ice',
+  'cream',
+  'icecream',
+  'creamery',
+  'parlor',
+  'parlour',
+  'gelato',
+  'gelateria',
+  'frozen',
+  'yogurt',
+  'froyo',
+  'custard',
+  'sorbet',
+  'scoop',
+  'scoops',
+  'shop',
+  'shoppe',
+  'company',
+  'co',
+  'the',
+  'and',
+  'of',
+])
+
 function getDefaultAtHomeVessel() {
   if (VESSELS.includes('Pint')) return 'Pint'
   if (VESSELS.includes('Cup')) return 'Cup'
   return VESSELS[0] || ''
+}
+
+function normalizeForMatch(value = '') {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function getDistinctiveTokens(value = '') {
+  const tokens = normalizeForMatch(value).split(' ').filter(Boolean)
+  const filtered = tokens.filter((t) => !MAKER_STOP_WORDS.has(t))
+  return filtered.length > 0 ? filtered : tokens
+}
+
+function levenshteinDistance(a = '', b = '') {
+  const s = String(a)
+  const t = String(b)
+  const m = s.length
+  const n = t.length
+  if (m === 0) return n
+  if (n === 0) return m
+
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0))
+  for (let i = 0; i <= m; i += 1) dp[i][0] = i
+  for (let j = 0; j <= n; j += 1) dp[0][j] = j
+
+  for (let i = 1; i <= m; i += 1) {
+    for (let j = 1; j <= n; j += 1) {
+      const cost = s[i - 1] === t[j - 1] ? 0 : 1
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost
+      )
+    }
+  }
+  return dp[m][n]
+}
+
+function getSimilarityScore(query = '', candidate = '') {
+  const qTokens = getDistinctiveTokens(query)
+  const cTokens = getDistinctiveTokens(candidate)
+  if (qTokens.length === 0 || cTokens.length === 0) return 0
+
+  const qCore = qTokens.join(' ')
+  const cCore = cTokens.join(' ')
+  if (qCore === cCore) return 1
+
+  const maxLen = Math.max(qCore.length, cCore.length)
+  const dist = levenshteinDistance(qCore, cCore)
+  const charSim = maxLen > 0 ? Math.max(0, 1 - dist / maxLen) : 0
+
+  const tokenScores = qTokens.map((qt) => {
+    let bestTokenSim = 0
+    for (const ct of cTokens) {
+      if (qt === ct) {
+        bestTokenSim = Math.max(bestTokenSim, 1)
+      } else if (qt.length >= 4 && ct.length >= 4 && (ct.startsWith(qt) || qt.startsWith(ct))) {
+        bestTokenSim = Math.max(bestTokenSim, 0.85)
+      } else {
+        const tMax = Math.max(qt.length, ct.length)
+        const tSim = tMax > 0 ? Math.max(0, 1 - levenshteinDistance(qt, ct) / tMax) : 0
+        bestTokenSim = Math.max(bestTokenSim, tSim)
+      }
+    }
+    return bestTokenSim
+  })
+
+  const tokenAvg = tokenScores.reduce((sum, v) => sum + v, 0) / tokenScores.length
+  return Math.max(charSim, tokenAvg)
+}
+
+function findDidYouMeanMakers(query = '', makerList = [], limit = 3) {
+  const cleanQuery = String(query || '').trim()
+  if (cleanQuery.length < 3) return []
+
+  const qLower = cleanQuery.toLowerCase()
+  const scored = []
+  const seenDisplay = new Set()
+
+  for (const maker of makerList) {
+    const mName = String(maker?.name || '').trim()
+    if (!mName) continue
+    const mLower = mName.toLowerCase()
+
+    if (mLower === qLower || mLower.includes(qLower) || qLower.includes(mLower)) {
+      continue
+    }
+
+    const score = getSimilarityScore(cleanQuery, mName)
+    if (score >= 0.72) {
+      const displayKey = `${mLower}|${(maker.city || '').trim().toLowerCase()}`
+      if (seenDisplay.has(displayKey)) continue
+      seenDisplay.add(displayKey)
+      scored.push({ maker, score })
+    }
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((entry) => entry.maker)
 }
 
 function createFlavorEntry(overrides = {}) {
@@ -253,6 +382,8 @@ export default function LogScoopModal({
   const [newMakerCountry, setNewMakerCountry] = useState('')
   const [newMakerCoords, setNewMakerCoords] = useState(null)
   const [selectedMatchAddress, setSelectedMatchAddress] = useState('')
+  const [locationCheckedForKey, setLocationCheckedForKey] = useState('')
+  const [didYouMeanDismissed, setDidYouMeanDismissed] = useState(false)
 
   const [parlorMatches, setParlorMatches] = useState([])
   const [searchingParlor, setSearchingParlor] = useState(false)
@@ -333,20 +464,20 @@ export default function LogScoopModal({
     initModal()
   }, [targetMakerName])
 
+  const eligibleMakers = useMemo(() => {
+    return isAtHome ? makers.filter((m) => m.type !== 'parlor') : makers
+  }, [makers, isAtHome])
+
   const filteredMakers = useMemo(() => {
     const q = makerSearchQuery.trim().toLowerCase()
-    const activeObj = makers.find((m) => m.id === selectedMakerId)
+    const activeObj = eligibleMakers.find((m) => m.id === selectedMakerId)
     const activeLabel = activeObj ? activeObj.name.trim().toLowerCase() : ''
 
-    const baseList = isAtHome
-      ? makers.filter((m) => m.type !== 'parlor')
-      : makers
-
     if (!q || q === activeLabel) {
-      return baseList
+      return eligibleMakers
     }
 
-    return baseList.filter((m) => {
+    return eligibleMakers.filter((m) => {
       const haystack = [
         m.name,
         m.address,
@@ -359,11 +490,34 @@ export default function LogScoopModal({
         .toLowerCase()
       return haystack.includes(q)
     })
-  }, [makers, makerSearchQuery, selectedMakerId, isAtHome])
+  }, [eligibleMakers, makerSearchQuery, selectedMakerId])
+
+  const searchDidYouMeanMakers = useMemo(() => {
+    const q = makerSearchQuery.trim()
+    if (!q || selectedMakerId) return []
+    const hasSubstringMatch = eligibleMakers.some((m) =>
+      m.name.toLowerCase().includes(q.toLowerCase())
+    )
+    if (hasSubstringMatch) return []
+    return findDidYouMeanMakers(q, eligibleMakers, 3)
+  }, [makerSearchQuery, selectedMakerId, eligibleMakers])
+
+  const newMakerDidYouMean = useMemo(() => {
+    const name = newMakerName.trim()
+    if (!name) return []
+    const exactOrContains = eligibleMakers.some(
+      (m) =>
+        m.name.toLowerCase() === name.toLowerCase() ||
+        m.name.toLowerCase().includes(name.toLowerCase())
+    )
+    if (exactOrContains) return []
+    return findDidYouMeanMakers(name, eligibleMakers, 3)
+  }, [newMakerName, eligibleMakers])
 
   function handleSelectExistingMaker(maker) {
     setSelectedMakerId(maker.id)
     setMakerSearchQuery(maker.name)
+    setDidYouMeanDismissed(false)
     setShowMakerDropdown(false)
     setShowNewMaker(false)
     setShowNearbyPicker(false)
@@ -378,6 +532,8 @@ export default function LogScoopModal({
     setNewMakerCountry('')
     setNewMakerCoords(null)
     setSelectedMatchAddress('')
+    setLocationCheckedForKey('')
+    setDidYouMeanDismissed(false)
     setParlorMatches([])
     setParlorSearchError('')
     setShowNewMaker(true)
@@ -513,19 +669,28 @@ export default function LogScoopModal({
     }
   }
 
-  async function handleSearchMatchingParlor() {
-    if (isAtHome) return
-    const cleanName = newMakerName.trim()
-    const cleanCity = newMakerCity.trim()
-    const cleanCountry = newMakerCountry.trim()
+  async function runLocationLookup({
+    name = newMakerName,
+    address = newMakerAddress,
+    city = newMakerCity,
+    country = newMakerCountry,
+  } = {}) {
+    if (isAtHome) return []
+    const cleanName = String(name || '').trim()
+    const cleanAddress = String(address || '').trim()
+    const cleanCity = String(city || '').trim()
+    const cleanCountry = String(country || '').trim()
 
-    if (!cleanName && !cleanCity) {
-      setParlorSearchError('Enter a parlor/brand name or city first.')
-      return
+    if (!cleanName && !cleanCity && !cleanAddress) {
+      setParlorSearchError('Enter a parlor/brand name, address, or city first.')
+      return []
     }
 
+    const lookupKey = `${cleanName.toLowerCase()}|${cleanAddress.toLowerCase()}|${cleanCity.toLowerCase()}|${cleanCountry.toLowerCase()}`
+    setLocationCheckedForKey(lookupKey)
     setParlorSearchError('')
     setSearchingParlor(true)
+
     try {
       const combined = []
       const seen = new Set()
@@ -560,7 +725,7 @@ export default function LogScoopModal({
         }
       }
 
-      const query = [cleanName, cleanCity, cleanCountry].filter(Boolean).join(', ')
+      const query = [cleanName, cleanAddress, cleanCity, cleanCountry].filter(Boolean).join(', ')
       const suggestions = await suggestParlorLocations({
         query,
         lat: null,
@@ -623,22 +788,32 @@ export default function LogScoopModal({
         })
       }
 
-      setParlorMatches(combined.slice(0, 6))
-      if (combined.length === 0) {
-        setParlorSearchError('No matching locations found. You can still save with the fields above.')
+      const topMatches = combined.slice(0, 6)
+      setParlorMatches(topMatches)
+      if (topMatches.length === 0) {
+        setParlorSearchError(
+          'No matching locations found. You can still save with the fields above.'
+        )
       }
+      return topMatches
     } catch (err) {
       setParlorSearchError(err.message || 'Could not search matching parlors.')
       setParlorMatches([])
+      return []
     } finally {
       setSearchingParlor(false)
     }
+  }
+
+  async function handleSearchMatchingParlor() {
+    await runLocationLookup()
   }
 
   function handleApplyParlorMatch(match) {
     const suggested = String(match.suggestedName || '').trim()
     if (suggested) {
       setNewMakerName(suggested)
+      setDidYouMeanDismissed(false)
     }
     if (match.streetAddress) {
       setNewMakerAddress(match.streetAddress)
@@ -1072,6 +1247,70 @@ export default function LogScoopModal({
     const safeMakerType =
       isAtHome && newMakerType === 'parlor' ? 'packaged_brand' : newMakerType
 
+    // Prevent creating an obvious duplicate row in `makers`
+    const normNewName = normalizeForMatch(cleanName)
+    const normNewCity = normalizeForMatch(cleanCity)
+    const localDuplicate = makers.find((m) => {
+      const sameName = normalizeForMatch(m.name) === normNewName
+      if (!sameName) return false
+      if (!normNewCity) return true
+      const mCity = normalizeForMatch(m.city)
+      return !mCity || mCity === normNewCity
+    })
+
+    if (localDuplicate) {
+      setErrorMsg(
+        safeMakerType === 'packaged_brand'
+          ? 'This brand is already an option — search again!'
+          : 'This parlor is already an option — search again!'
+      )
+      return
+    }
+
+    const { data: dbDuplicate } = await supabase
+      .from('makers')
+      .select('id, name, city')
+      .ilike('name', cleanName)
+      .limit(10)
+
+    if (Array.isArray(dbDuplicate) && dbDuplicate.length > 0) {
+      const matchedDb = dbDuplicate.find((row) => {
+        if (normalizeForMatch(row.name) !== normNewName) return false
+        if (!normNewCity) return true
+        const rowCity = normalizeForMatch(row.city)
+        return !rowCity || rowCity === normNewCity
+      })
+      if (matchedDb) {
+        setMakers((prev) => mergeMakerList(prev, matchedDb))
+        setErrorMsg(
+          safeMakerType === 'packaged_brand'
+            ? 'This brand is already an option — search again!'
+            : 'This parlor is already an option — search again!'
+        )
+        return
+      }
+    }
+
+    const lookupKey = `${cleanName.toLowerCase()}|${cleanAddress.toLowerCase()}|${cleanCity.toLowerCase()}|${cleanCountry.toLowerCase()}`
+    if (
+      !isAtHome &&
+      safeMakerType !== 'packaged_brand' &&
+      !selectedMatchAddress &&
+      !hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng) &&
+      (cleanCity || cleanAddress || cleanName.length >= 4) &&
+      locationCheckedForKey !== lookupKey
+    ) {
+      const foundMatches = await runLocationLookup({
+        name: cleanName,
+        address: cleanAddress,
+        city: cleanCity,
+        country: cleanCountry,
+      })
+      if (foundMatches.length > 0) {
+        return
+      }
+    }
+
     let resolvedCoords =
       !isAtHome &&
       safeMakerType !== 'packaged_brand' &&
@@ -1120,6 +1359,8 @@ export default function LogScoopModal({
     setNewMakerCountry('')
     setNewMakerCoords(null)
     setSelectedMatchAddress('')
+    setLocationCheckedForKey('')
+    setDidYouMeanDismissed(false)
     setParlorMatches([])
     setParlorSearchError('')
     setCitySuggestions([])
@@ -1477,7 +1718,7 @@ export default function LogScoopModal({
             </div>
 
             <p className="text-[11px] text-gray-500 mb-1.5">
-              <strong>Homemade (DIY)</strong> is only for ice cream you made yourself. For store-bought pints or brands (like Oatly, Ben &amp; Jerry&apos;s, or Jeni&apos;s), search or add the brand.
+              <strong>Homemade (DIY)</strong> is only for ice cream you made yourself. For store-bought pints or brands (like Oatly, Ben &amp; Jerry&apos;s, or Humphry Slocombe), search or add the brand.
             </p>
 
             {!isAtHome && showNearbyPicker && (
@@ -1554,13 +1795,15 @@ export default function LogScoopModal({
                     placeholder={
                       isAtHome
                         ? "Brand name (e.g., Oatly, Ben & Jerry's, Jeni's)"
-                        : "Brand or parlor name (e.g., Jeni's, Ben & Jerry's, Salt & Straw)"
+                        : "Brand or parlor name (e.g., Humphry Slocombe, Jeni's)"
                     }
                     value={newMakerName}
                     onChange={(e) => {
                       setNewMakerName(e.target.value)
                       setNewMakerCoords(null)
                       setSelectedMatchAddress('')
+                      setLocationCheckedForKey('')
+                      setDidYouMeanDismissed(false)
                     }}
                     className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
                   />
@@ -1581,6 +1824,40 @@ export default function LogScoopModal({
                   )}
                 </div>
 
+                {!didYouMeanDismissed && newMakerDidYouMean.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+                        <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                        <span>Did you mean a saved maker?</span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setDidYouMeanDismissed(true)}
+                        className="px-2 py-0.5 rounded-full bg-white border border-amber-300 hover:bg-amber-100 text-[10px] font-extrabold text-amber-900 transition shrink-0"
+                      >
+                        I got it right!
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {newMakerDidYouMean.map((sug) => {
+                        const loc = [sug.city, sug.country].filter(Boolean).join(', ')
+                        return (
+                          <button
+                            key={sug.id}
+                            type="button"
+                            onClick={() => handleSelectExistingMaker(sug)}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-xs font-bold text-gray-900 transition"
+                          >
+                            {sug.name}
+                            {loc ? ` (${loc})` : ''}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {!isAtHome && newMakerType !== 'packaged_brand' && parlorSearchError && (
                   <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
                     {parlorSearchError}
@@ -1588,13 +1865,17 @@ export default function LogScoopModal({
                 )}
 
                 {!isAtHome && newMakerType !== 'packaged_brand' && parlorMatches.length > 0 && (
-                  <div className="rounded-xl border border-pink-200 bg-white divide-y divide-pink-100 max-h-48 overflow-y-auto">
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/50 divide-y divide-amber-100 max-h-48 overflow-y-auto">
+                    <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-900 flex items-center gap-1">
+                      <Sparkles className="w-3 h-3 text-amber-700" />
+                      <span>Did you mean one of these places?</span>
+                    </div>
                     {parlorMatches.map((match) => (
                       <button
                         key={match.id}
                         type="button"
                         onClick={() => handleApplyParlorMatch(match)}
-                        className="w-full text-left px-3 py-2 hover:bg-pink-50/60 transition flex items-start justify-between gap-2"
+                        className="w-full text-left px-3 py-2 bg-white hover:bg-pink-50/60 transition flex items-start justify-between gap-2"
                       >
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-gray-900 truncate">{match.name}</p>
@@ -1616,6 +1897,7 @@ export default function LogScoopModal({
                     onChange={(e) => {
                       setNewMakerAddress(e.target.value)
                       setSelectedMatchAddress('')
+                      setLocationCheckedForKey('')
                     }}
                     className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs"
                   />
@@ -1658,6 +1940,7 @@ export default function LogScoopModal({
                             setNewMakerCity(e.target.value)
                             setNewMakerCoords(null)
                             setSelectedMatchAddress('')
+                            setLocationCheckedForKey('')
                             setShowCityDropdown(true)
                           }}
                           className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
@@ -1682,6 +1965,7 @@ export default function LogScoopModal({
                                         setNewMakerCountry(sug.country)
                                       }
                                       setSelectedMatchAddress('')
+                                      setLocationCheckedForKey('')
                                       if (hasValidCoords(sug.lat, sug.lng)) {
                                         setNewMakerCoords({ lat: sug.lat, lng: sug.lng })
                                       }
@@ -1710,6 +1994,7 @@ export default function LogScoopModal({
                           setNewMakerCountry(e.target.value)
                           setNewMakerCoords(null)
                           setSelectedMatchAddress('')
+                          setLocationCheckedForKey('')
                         }}
                         className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
                       />
@@ -1733,10 +2018,11 @@ export default function LogScoopModal({
 
                 <button
                   type="button"
+                  disabled={searchingParlor}
                   onClick={handleCreateMaker}
-                  className="w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-semibold"
+                  className="w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-semibold disabled:opacity-50"
                 >
-                  Save Brand / Parlor
+                  {searchingParlor ? 'Checking Location...' : 'Save Brand / Parlor'}
                 </button>
               </div>
             ) : (
@@ -1756,6 +2042,7 @@ export default function LogScoopModal({
                       onChange={(e) => {
                         const val = e.target.value
                         setMakerSearchQuery(val)
+                        setDidYouMeanDismissed(false)
                         setShowMakerDropdown(true)
                         if (!val.trim()) {
                           setSelectedMakerId('')
@@ -1778,6 +2065,7 @@ export default function LogScoopModal({
                           onClick={() => {
                             setMakerSearchQuery('')
                             setSelectedMakerId('')
+                            setDidYouMeanDismissed(false)
                             setShowMakerDropdown(true)
                           }}
                           className="p-1 text-gray-400 hover:text-gray-600"
@@ -1797,7 +2085,41 @@ export default function LogScoopModal({
                   </div>
 
                   {showMakerDropdown && (
-                    <div className="absolute left-0 right-0 z-30 mt-1 max-h-56 overflow-y-auto rounded-2xl border border-pink-200 bg-white shadow-xl divide-y divide-pink-50 text-xs">
+                    <div className="absolute left-0 right-0 z-30 mt-1 max-h-60 overflow-y-auto rounded-2xl border border-pink-200 bg-white shadow-xl divide-y divide-pink-50 text-xs">
+                      {!didYouMeanDismissed && searchDidYouMeanMakers.length > 0 && (
+                        <div className="px-3.5 py-2 bg-amber-50/90 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+                              <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                              <span>Did you mean?</span>
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setDidYouMeanDismissed(true)}
+                              className="px-2 py-0.5 rounded-full bg-white border border-amber-300 hover:bg-amber-100 text-[10px] font-extrabold text-amber-900 transition shrink-0"
+                            >
+                              I got it right!
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {searchDidYouMeanMakers.map((sug) => {
+                              const loc = [sug.city, sug.country].filter(Boolean).join(', ')
+                              return (
+                                <button
+                                  key={sug.id}
+                                  type="button"
+                                  onClick={() => handleSelectExistingMaker(sug)}
+                                  className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-xs font-bold text-gray-900 transition"
+                                >
+                                  {sug.name}
+                                  {loc ? ` • ${loc}` : ''}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )}
+
                       {filteredMakers.length > 0 ? (
                         filteredMakers.map((m) => {
                           const isSelected = m.id === selectedMakerId
