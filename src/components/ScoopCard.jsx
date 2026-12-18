@@ -3,7 +3,21 @@ import { supabase } from '../lib/supabase'
 import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
 import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from './LogScoopModal'
 import ScoopReactionsModal from './ScoopReactionsModal'
-import { MessageCircle, Send, Pencil, Trash2, Home, MoreVertical, Award } from 'lucide-react'
+import {
+  MessageCircle,
+  Send,
+  Pencil,
+  Trash2,
+  Home,
+  MoreVertical,
+  Award,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  MapPin,
+  Maximize2,
+  Sparkles,
+} from 'lucide-react'
 
 function formatCheckInRating(value) {
   const num = Number(value ?? 0)
@@ -24,6 +38,39 @@ function formatScoopDate(value) {
   })
 }
 
+function getBadgeTierLabel(badge) {
+  if (!badge) return null
+  const totalTiers = Number(
+    badge.totalTiers ?? (Array.isArray(badge.tiers) ? badge.tiers.length : 1)
+  )
+  const isTiered =
+    badge.isTiered === true ||
+    (Number.isFinite(totalTiers) && totalTiers > 1) ||
+    String(badge.key || '').includes(':tier:')
+
+  if (!isTiered) return null
+
+  const level = Number(badge.tierLevel ?? badge.tier_level)
+  if (!Number.isFinite(level) || level <= 0) return null
+
+  if (Number.isFinite(totalTiers) && totalTiers > 1) {
+    return `Tier ${level}/${totalTiers}`
+  }
+  return `Tier ${level}`
+}
+
+function getBadgeDetailCopy(badge) {
+  if (!badge) return ''
+  const base =
+    badge.description ||
+    badge.unlockReason ||
+    badge.reason ||
+    badge.category ||
+    'Milestone badge attributed to this check-in.'
+  const tierLabel = getBadgeTierLabel(badge)
+  return tierLabel ? `${base} (${tierLabel})` : base
+}
+
 export default function ScoopCard({
   item,
   flavorStats,
@@ -36,41 +83,74 @@ export default function ScoopCard({
 }) {
   const [showComments, setShowComments] = useState(false)
   const [showReactionsModal, setShowReactionsModal] = useState(false)
+  const [showPhotoLightbox, setShowPhotoLightbox] = useState(false)
+  const [showExpandedCard, setShowExpandedCard] = useState(false)
+  const [showBadgeDetail, setShowBadgeDetail] = useState(false)
+  const [showAllExpandedBadges, setShowAllExpandedBadges] = useState(false)
   const [commentText, setCommentText] = useState('')
   const [postingComment, setPostingComment] = useState(false)
   const [reacting, setReacting] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [menuLocation, setMenuLocation] = useState(null) // null | 'card' | 'modal'
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [showAllBadges, setShowAllBadges] = useState(false)
+  const [activeBadgeIndex, setActiveBadgeIndex] = useState(0)
 
-  const menuRef = useRef(null)
-  const cardPressTimerRef = useRef(null)
-  const cardPressTriggeredRef = useRef(false)
-  const scoopBtnPressTimerRef = useRef(null)
-  const scoopBtnPressTriggeredRef = useRef(false)
+  const serverReactions = Array.isArray(item.reactions) ? item.reactions : []
+  const [optimisticReactions, setOptimisticReactions] = useState(serverReactions)
 
   useEffect(() => {
+    setOptimisticReactions(Array.isArray(item.reactions) ? item.reactions : [])
+  }, [item.id, item.reactions])
+
+  const cardMenuRef = useRef(null)
+  const modalMenuRef = useRef(null)
+  const scoopBtnPressTimerRef = useRef(null)
+  const scoopBtnPressTriggeredRef = useRef(false)
+  const badgeTouchStartXRef = useRef(null)
+
+  useEffect(() => {
+    if (!menuLocation) return
     function handleOutsideClick(e) {
-      if (menuRef.current && !menuRef.current.contains(e.target)) {
-        setMenuOpen(false)
+      const activeRef = menuLocation === 'modal' ? modalMenuRef : cardMenuRef
+      if (activeRef.current && !activeRef.current.contains(e.target)) {
+        setMenuLocation(null)
         setConfirmingDelete(false)
       }
     }
-    if (menuOpen) {
-      document.addEventListener('mousedown', handleOutsideClick)
-    }
+    document.addEventListener('mousedown', handleOutsideClick)
     return () => document.removeEventListener('mousedown', handleOutsideClick)
-  }, [menuOpen])
+  }, [menuLocation])
 
   useEffect(() => {
     return () => {
-      if (cardPressTimerRef.current) clearTimeout(cardPressTimerRef.current)
       if (scoopBtnPressTimerRef.current) clearTimeout(scoopBtnPressTimerRef.current)
     }
   }, [])
 
-  const reactions = Array.isArray(item.reactions) ? item.reactions : []
+  const hasAnyModalOpen = showExpandedCard || showPhotoLightbox || showReactionsModal
+
+  useEffect(() => {
+    if (!hasAnyModalOpen) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previousOverflow
+    }
+  }, [hasAnyModalOpen])
+
+  useEffect(() => {
+    if (!showPhotoLightbox && !showExpandedCard) return
+    function handleKeyDown(e) {
+      if (e.key === 'Escape') {
+        if (showPhotoLightbox) setShowPhotoLightbox(false)
+        else if (showExpandedCard) closeExpandedCard()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [showPhotoLightbox, showExpandedCard])
+
+  const reactions = optimisticReactions
   const comments = Array.isArray(item.comments) ? item.comments : []
   const hasScooped = reactions.some((r) => r.user_id === currentUserId)
   const isOwner = item.user_id === currentUserId
@@ -83,8 +163,11 @@ export default function ScoopCard({
   const earnedBadges = rawBadges.filter(
     (b) => b && b.category !== 'Social & Community Badges'
   )
-  const primaryBadge = earnedBadges[0] || null
-  const extraBadgeCount = Math.max(0, earnedBadges.length - 1)
+
+  const safeBadgeIndex =
+    earnedBadges.length > 0 ? activeBadgeIndex % earnedBadges.length : 0
+  const activeBadge = earnedBadges[safeBadgeIndex] || null
+  const hasMultipleBadges = earnedBadges.length > 1
 
   const flavorAvg =
     flavorStats && flavorStats.count > 0 ? flavorStats.avg : null
@@ -112,21 +195,54 @@ export default function ScoopCard({
       )
     : formatCheckInRating(item.rating)
 
-  function clearCardPressTimer() {
-    if (cardPressTimerRef.current) {
-      clearTimeout(cardPressTimerRef.current)
-      cardPressTimerRef.current = null
-    }
+  function openExpandedCard() {
+    setMenuLocation(null)
+    setConfirmingDelete(false)
+    setShowExpandedCard(true)
   }
 
-  function handleCardPointerDown(e) {
-    if (e.target.closest('button, a, input, textarea, select, form')) return
-    cardPressTriggeredRef.current = false
-    clearCardPressTimer()
-    cardPressTimerRef.current = setTimeout(() => {
-      cardPressTriggeredRef.current = true
-      setShowReactionsModal(true)
-    }, 450)
+  function closeExpandedCard() {
+    setMenuLocation(null)
+    setConfirmingDelete(false)
+    setShowExpandedCard(false)
+  }
+
+  function handlePrevBadge(e) {
+    e?.stopPropagation?.()
+    if (earnedBadges.length <= 1) return
+    setShowBadgeDetail(false)
+    setActiveBadgeIndex((prev) => (prev - 1 + earnedBadges.length) % earnedBadges.length)
+  }
+
+  function handleNextBadge(e) {
+    e?.stopPropagation?.()
+    if (earnedBadges.length <= 1) return
+    setShowBadgeDetail(false)
+    setActiveBadgeIndex((prev) => (prev + 1) % earnedBadges.length)
+  }
+
+  function handleSelectExpandedBadge(index) {
+    setActiveBadgeIndex(index)
+    setShowBadgeDetail(true)
+    closeExpandedCard()
+  }
+
+  function handleBadgeTouchStart(e) {
+    const touch = e.touches?.[0]
+    if (!touch) return
+    badgeTouchStartXRef.current = touch.clientX
+  }
+
+  function handleBadgeTouchEnd(e) {
+    const startX = badgeTouchStartXRef.current
+    badgeTouchStartXRef.current = null
+    const touch = e.changedTouches?.[0]
+    if (startX == null || !touch || earnedBadges.length <= 1) return
+    const deltaX = touch.clientX - startX
+    if (Math.abs(deltaX) < 36) return
+    e.stopPropagation()
+    if (deltaX < 0) handleNextBadge()
+    else handlePrevBadge()
   }
 
   function clearScoopBtnPressTimer() {
@@ -147,31 +263,56 @@ export default function ScoopCard({
   }
 
   function handleOpenParlor(e) {
-    if (cardPressTriggeredRef.current) {
-      cardPressTriggeredRef.current = false
-      return
-    }
+    e.stopPropagation()
     if (!onSelectParlorDetail) return
-    if (e?.target?.closest('button, a, input, textarea, select, form')) return
+    closeExpandedCard()
     onSelectParlorDetail(item)
   }
 
+  function handleOpenPhoto(e) {
+    e.stopPropagation()
+    if (!item.photo_url) return
+    setShowPhotoLightbox(true)
+  }
+
+  function handleCardClick(e) {
+    if (e.target.closest('button, a, input, textarea, select, form, img')) return
+    openExpandedCard()
+  }
+
   async function handleToggleScoop() {
-    if (reacting) return
+    if (reacting || !currentUserId) return
     setReacting(true)
+
+    const previousReactions = reactions
+    const nextHasScooped = !hasScooped
+    const nextReactions = nextHasScooped
+      ? [
+          ...previousReactions,
+          { id: `optimistic-${currentUserId}`, user_id: currentUserId },
+        ]
+      : previousReactions.filter((r) => r.user_id !== currentUserId)
+
+    setOptimisticReactions(nextReactions)
+
     try {
-      if (hasScooped) {
-        await supabase
-          .from('reactions')
-          .delete()
-          .eq('checkin_id', item.id)
-          .eq('user_id', currentUserId)
-      } else {
-        await supabase
-          .from('reactions')
-          .insert({ checkin_id: item.id, user_id: currentUserId })
+      const { error } = nextHasScooped
+        ? await supabase
+            .from('reactions')
+            .insert({ checkin_id: item.id, user_id: currentUserId })
+        : await supabase
+            .from('reactions')
+            .delete()
+            .eq('checkin_id', item.id)
+            .eq('user_id', currentUserId)
+
+      if (error) {
+        setOptimisticReactions(previousReactions)
+        return
       }
-      onUpdated()
+      onUpdated?.()
+    } catch {
+      setOptimisticReactions(previousReactions)
     } finally {
       setReacting(false)
     }
@@ -189,8 +330,9 @@ export default function ScoopCard({
 
       if (!error) {
         setConfirmingDelete(false)
-        setMenuOpen(false)
-        onUpdated()
+        setMenuLocation(null)
+        setShowExpandedCard(false)
+        onUpdated?.()
       }
     } finally {
       setDeleting(false)
@@ -211,130 +353,253 @@ export default function ScoopCard({
       if (!error) {
         setCommentText('')
         setShowComments(true)
-        onUpdated()
+        onUpdated?.()
       }
     } finally {
       setPostingComment(false)
     }
   }
 
+  function renderAuthorSummary({ onUserClick } = {}) {
+    return (
+      <div className="min-w-0">
+        <p className="text-xs text-gray-500">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onUserClick?.()
+              onSelectUser && onSelectUser(item.user_id)
+            }}
+            className="font-bold text-gray-800 hover:text-pink-600 hover:underline focus:outline-none"
+          >
+            @{item.profiles?.username || 'scooper'}
+          </button>{' '}
+          {isIndividualBreakdown ? (
+            <>
+              logged <strong className="text-gray-900">{flavorEntries.length} flavors</strong>
+            </>
+          ) : (
+            <>
+              logged{' '}
+              <strong className="text-gray-900">
+                {item.flavors?.name || flavorEntries[0]?.name || scoopTitle}
+              </strong>
+            </>
+          )}
+        </p>
+        {scoopDateLabel && (
+          <p className="text-[11px] text-gray-400 mt-0.5">{scoopDateLabel}</p>
+        )}
+      </div>
+    )
+  }
+
+  function renderOverflowMenu(location = 'card') {
+    if (!isOwner) return null
+    const isOpen = menuLocation === location
+    const ref = location === 'modal' ? modalMenuRef : cardMenuRef
+
+    return (
+      <div ref={ref} className="relative" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          aria-label="Scoop options"
+          aria-expanded={isOpen}
+          onClick={() => {
+            setConfirmingDelete(false)
+            setMenuLocation((prev) => (prev === location ? null : location))
+          }}
+          className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-800 transition"
+        >
+          <MoreVertical className="w-4 h-4" />
+        </button>
+
+        {isOpen && (
+          <div className="absolute right-0 mt-1 w-40 rounded-xl bg-white border border-pink-100 shadow-lg py-1 z-30 text-xs">
+            {!confirmingDelete ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeExpandedCard()
+                    onEdit(item)
+                  }}
+                  className="w-full px-3 py-2 text-left text-gray-700 hover:bg-pink-50/70 font-semibold flex items-center gap-2"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-gray-500" />
+                  <span>Edit scoop</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(true)}
+                  className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 font-semibold flex items-center gap-2"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete scoop</span>
+                </button>
+              </>
+            ) : (
+              <div className="px-2.5 py-2 space-y-1.5">
+                <p className="text-[11px] font-bold text-gray-800">Delete this log?</p>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleDeleteLog}
+                    disabled={deleting}
+                    className="flex-1 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold disabled:opacity-50"
+                  >
+                    {deleting ? 'Deleting...' : 'Confirm'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmingDelete(false)
+                      setMenuLocation(null)
+                    }}
+                    disabled={deleting}
+                    className="px-2 py-1 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 text-[11px] font-semibold"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  function renderParlorLine() {
+    const hasParlorAction = Boolean(onSelectParlorDetail) && (makerName || formattedAddress)
+    return (
+      <div className="text-xs font-medium leading-relaxed flex items-center gap-1.5 flex-wrap">
+        {makerName && (
+          <button
+            type="button"
+            onClick={handleOpenParlor}
+            className="text-pink-600 hover:underline text-left font-semibold"
+            title="View parlor map, stats, and flavors"
+          >
+            {makerName}
+          </button>
+        )}
+        {atHome ? (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[11px]">
+            <Home className="w-3 h-3 text-amber-700" />
+            <span>{item.location_label || SCOOPD_AT_HOME_LABEL}</span>
+          </span>
+        ) : formattedAddress ? (
+          hasParlorAction ? (
+            <button
+              type="button"
+              onClick={handleOpenParlor}
+              className="text-pink-600 hover:underline text-left inline-flex items-center gap-0.5"
+              title="Open parlor map and stats"
+            >
+              <span>• {formattedAddress}</span>
+            </button>
+          ) : (
+            <span className="text-pink-600">• {formattedAddress}</span>
+          )
+        ) : null}
+      </div>
+    )
+  }
+
+  function renderActionBar() {
+    return (
+      <div className="flex items-center gap-2 pt-2 border-t border-gray-100">
+        <div
+          onPointerDown={handleScoopBtnPointerDown}
+          onPointerUp={clearScoopBtnPressTimer}
+          onPointerLeave={clearScoopBtnPressTimer}
+          onPointerCancel={clearScoopBtnPressTimer}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            setShowReactionsModal(true)
+          }}
+          className={`inline-flex items-center rounded-full text-xs font-bold border transition overflow-hidden select-none ${
+            hasScooped
+              ? 'bg-pink-500 text-white border-pink-500'
+              : 'bg-pink-50/70 text-pink-700 border-pink-200'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              if (scoopBtnPressTriggeredRef.current) {
+                scoopBtnPressTriggeredRef.current = false
+                return
+              }
+              handleToggleScoop()
+            }}
+            disabled={reacting}
+            className={`px-3 py-1.5 transition ${
+              hasScooped ? 'hover:bg-pink-600' : 'hover:bg-pink-100'
+            }`}
+          >
+            Scoop! 🍦
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              if (scoopBtnPressTriggeredRef.current) {
+                scoopBtnPressTriggeredRef.current = false
+                return
+              }
+              setShowReactionsModal(true)
+            }}
+            title="See who clicked Scoop!"
+            className={`pr-3 pl-2 py-1.5 border-l transition ${
+              hasScooped
+                ? 'border-pink-400/70 hover:bg-pink-600'
+                : 'border-pink-200 hover:bg-pink-100'
+            }`}
+          >
+            {reactions.length}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            setShowComments(!showComments)
+          }}
+          className="px-3 py-1.5 rounded-full text-xs font-semibold border border-gray-200 text-gray-600 hover:bg-gray-50 flex items-center gap-1.5"
+        >
+          <MessageCircle className="w-3.5 h-3.5" />
+          <span>{comments.length}</span>
+        </button>
+      </div>
+    )
+  }
+
+  const expandedBadgesToShow = showAllExpandedBadges
+    ? earnedBadges
+    : earnedBadges.slice(0, 6)
+
   return (
     <>
       <article
-        onPointerDown={handleCardPointerDown}
-        onPointerUp={clearCardPressTimer}
-        onPointerLeave={clearCardPressTimer}
-        onPointerCancel={clearCardPressTimer}
-        onClick={handleOpenParlor}
-        className={`bg-white rounded-2xl border border-pink-100 p-4 shadow-xs space-y-2.5 select-none sm:select-auto ${
-          onSelectParlorDetail ? 'cursor-pointer hover:border-pink-200 transition' : ''
-        }`}
+        onClick={handleCardClick}
+        className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs space-y-2.5 cursor-pointer hover:border-pink-200 transition"
       >
         <div className="space-y-2">
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-xs text-gray-500">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onSelectUser && onSelectUser(item.user_id)
-                  }}
-                  className="font-bold text-gray-800 hover:text-pink-600 hover:underline focus:outline-none"
-                >
-                  @{item.profiles?.username || 'scooper'}
-                </button>{' '}
-                {isIndividualBreakdown ? (
-                  <>
-                    logged <strong className="text-gray-900">{flavorEntries.length} flavors</strong>
-                  </>
-                ) : (
-                  <>
-                    logged{' '}
-                    <strong className="text-gray-900">
-                      {item.flavors?.name || flavorEntries[0]?.name}
-                    </strong>
-                  </>
-                )}
-              </p>
-              {scoopDateLabel && (
-                <p className="text-[11px] text-gray-400 mt-0.5">{scoopDateLabel}</p>
-              )}
-            </div>
+            {renderAuthorSummary()}
 
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="px-2.5 py-1 rounded-xl bg-pink-50 text-pink-600 font-extrabold text-xs">
                 {isIndividualBreakdown ? `Avg ${displayedCheckInRating}` : displayedCheckInRating} / 5.0 🍦
               </span>
-
-              {isOwner && (
-                <div ref={menuRef} className="relative" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    aria-label="Scoop options"
-                    aria-expanded={menuOpen}
-                    onClick={() => {
-                      setMenuOpen((prev) => {
-                        if (prev) setConfirmingDelete(false)
-                        return !prev
-                      })
-                    }}
-                    className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-800 transition"
-                  >
-                    <MoreVertical className="w-4 h-4" />
-                  </button>
-
-                  {menuOpen && (
-                    <div className="absolute right-0 mt-1 w-40 rounded-xl bg-white border border-pink-100 shadow-lg py-1 z-30 text-xs">
-                      {!confirmingDelete ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMenuOpen(false)
-                              onEdit(item)
-                            }}
-                            className="w-full px-3 py-2 text-left text-gray-700 hover:bg-pink-50/70 font-semibold flex items-center gap-2"
-                          >
-                            <Pencil className="w-3.5 h-3.5 text-gray-500" />
-                            <span>Edit scoop</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmingDelete(true)}
-                            className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 font-semibold flex items-center gap-2"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Delete scoop</span>
-                          </button>
-                        </>
-                      ) : (
-                        <div className="px-2.5 py-2 space-y-1.5">
-                          <p className="text-[11px] font-bold text-gray-800">Delete this log?</p>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={handleDeleteLog}
-                              disabled={deleting}
-                              className="flex-1 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold disabled:opacity-50"
-                            >
-                              {deleting ? 'Deleting...' : 'Confirm'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmingDelete(false)}
-                              disabled={deleting}
-                              className="px-2 py-1 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 text-[11px] font-semibold"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+              {renderOverflowMenu('card')}
             </div>
           </div>
 
@@ -360,170 +625,129 @@ export default function ScoopCard({
             )
           )}
 
-          <div className="text-xs font-medium leading-relaxed flex items-center gap-1.5 flex-wrap">
-            {makerName && (
+          {renderParlorLine()}
+
+          {flavorAvg && (
+            <button
+              type="button"
+              onClick={handleOpenParlor}
+              className="text-[11px] text-amber-800 hover:underline font-semibold text-left"
+              title="Open parlor map and stats"
+            >
+              Flavor avg: {flavorAvg} ★ ({flavorStats.count}{' '}
+              {flavorStats.count === 1 ? 'scoop' : 'scoops'})
+            </button>
+          )}
+        </div>
+
+        {activeBadge && (
+          <div
+            onTouchStart={handleBadgeTouchStart}
+            onTouchEnd={handleBadgeTouchEnd}
+            className="rounded-xl bg-gradient-to-r from-pink-100/90 via-rose-50 to-pink-100/75 border border-pink-300/90 border-l-4 border-l-[#3b2016] px-3 py-2 shadow-2xs space-y-1.5"
+          >
+            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation()
-                  onSelectParlorDetail && onSelectParlorDetail(item)
+                  setShowBadgeDetail((prev) => !prev)
                 }}
-                className="text-pink-600 hover:underline text-left font-semibold"
-                title="View brand/parlor details and flavors"
+                aria-expanded={showBadgeDetail}
+                title="View badge details"
+                className="flex items-center gap-2 min-w-0 text-left group"
               >
-                {makerName}
+                <span
+                  aria-hidden="true"
+                  className="w-7 h-7 rounded-lg bg-white border border-pink-200 flex items-center justify-center text-base shrink-0 shadow-2xs"
+                >
+                  {activeBadge.emoji || '🏅'}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[9.5px] font-extrabold uppercase tracking-wider text-[#5c3626] flex items-center gap-1 leading-none">
+                    <Award className="w-3 h-3 shrink-0 text-[#3b2016]" />
+                    <span>
+                      {hasMultipleBadges ? 'Badges Unlocked' : 'Badge Unlocked'}
+                    </span>
+                  </p>
+                  <p className="text-xs font-extrabold text-[#2c1810] truncate mt-0.5 group-hover:underline">
+                    {activeBadge.name}
+                  </p>
+                </div>
               </button>
-            )}
-            {atHome ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[11px]">
-                <Home className="w-3 h-3 text-amber-700" />
-                <span>{item.location_label || SCOOPD_AT_HOME_LABEL}</span>
-              </span>
-            ) : formattedAddress ? (
-              <span className="text-pink-600">• {formattedAddress}</span>
-            ) : null}
-          </div>
 
-          {flavorAvg && (
-            <p className="text-[11px] text-amber-800 font-semibold">
-              Flavor avg: {flavorAvg} ★ ({flavorStats.count}{' '}
-              {flavorStats.count === 1 ? 'scoop' : 'scoops'})
-            </p>
-          )}
-        </div>
+              {hasMultipleBadges && (
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="text-[10px] font-extrabold text-[#5c3626] tabular-nums mr-0.5">
+                    {safeBadgeIndex + 1}/{earnedBadges.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handlePrevBadge}
+                    aria-label="Previous unlocked badge"
+                    title="Previous badge"
+                    className="w-6 h-6 rounded-full bg-white/90 hover:bg-white border border-pink-200 text-[#2c1810] flex items-center justify-center transition"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleNextBadge}
+                    aria-label="Next unlocked badge"
+                    title="Next badge"
+                    className="w-6 h-6 rounded-full bg-[#2c1810] hover:bg-[#3b2016] text-pink-50 flex items-center justify-center transition"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {showBadgeDetail && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="rounded-lg bg-white/85 border border-pink-200/80 px-2.5 py-1.5 text-[11px] text-[#3b2016] flex items-start gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#5c3626]" />
+                <span>{getBadgeDetailCopy(activeBadge)}</span>
+              </div>
+            )}
+          </div>
+        )}
 
         {item.photo_url && (
-          <img
-            src={item.photo_url}
-            alt={scoopTitle}
-            className="w-full h-52 object-cover rounded-xl"
-          />
+          <div className="relative group" onClick={handleOpenPhoto}>
+            <img
+              src={item.photo_url}
+              alt={scoopTitle}
+              title="Click to view full photo"
+              className="w-full h-52 object-cover rounded-xl cursor-zoom-in"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-2 right-2 p-1.5 rounded-lg bg-black/55 text-white opacity-90 group-hover:opacity-100 transition"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </span>
+          </div>
         )}
 
         {item.comment && <p className="text-sm text-gray-700">{item.comment}</p>}
 
-        {(primaryBadge || (Array.isArray(item.tasting_notes) && item.tasting_notes.length > 0)) && (
+        {Array.isArray(item.tasting_notes) && item.tasting_notes.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            {primaryBadge && (
-              <>
-                <span
-                  title={
-                    primaryBadge.category
-                      ? `${primaryBadge.name} (${primaryBadge.category})`
-                      : primaryBadge.name
-                  }
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100/80 border border-amber-300/80 text-[11px] font-bold text-amber-950"
-                >
-                  <Award className="w-3 h-3 text-amber-700 shrink-0" />
-                  <span aria-hidden="true">{primaryBadge.emoji}</span>
-                  <span>{primaryBadge.name}</span>
-                </span>
-
-                {extraBadgeCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setShowAllBadges((prev) => !prev)
-                    }}
-                    className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-[11px] font-extrabold text-amber-900 hover:bg-amber-100 transition"
-                  >
-                    {showAllBadges ? 'Hide' : `+${extraBadgeCount}`}
-                  </button>
-                )}
-
-                {showAllBadges &&
-                  earnedBadges.slice(1).map((badge) => (
-                    <span
-                      key={badge.key || badge.id}
-                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100/80 border border-amber-300/80 text-[11px] font-bold text-amber-950"
-                    >
-                      <span aria-hidden="true">{badge.emoji}</span>
-                      <span>{badge.name}</span>
-                    </span>
-                  ))}
-              </>
-            )}
-
-            {Array.isArray(item.tasting_notes) &&
-              item.tasting_notes.map((tag) => (
-                <span
-                  key={tag}
-                  className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-900"
-                >
-                  {tag}
-                </span>
-              ))}
+            {item.tasting_notes.map((tag) => (
+              <span
+                key={tag}
+                className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-900"
+              >
+                {tag}
+              </span>
+            ))}
           </div>
         )}
 
-        <div className="flex items-center gap-2 pt-2 border-t border-gray-100">
-          <div
-            onPointerDown={handleScoopBtnPointerDown}
-            onPointerUp={clearScoopBtnPressTimer}
-            onPointerLeave={clearScoopBtnPressTimer}
-            onPointerCancel={clearScoopBtnPressTimer}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              setShowReactionsModal(true)
-            }}
-            className={`inline-flex items-center rounded-full text-xs font-bold border transition overflow-hidden select-none ${
-              hasScooped
-                ? 'bg-pink-500 text-white border-pink-500'
-                : 'bg-pink-50/70 text-pink-700 border-pink-200'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                if (scoopBtnPressTriggeredRef.current) {
-                  scoopBtnPressTriggeredRef.current = false
-                  return
-                }
-                handleToggleScoop()
-              }}
-              disabled={reacting}
-              className={`px-3 py-1.5 transition ${
-                hasScooped ? 'hover:bg-pink-600' : 'hover:bg-pink-100'
-              }`}
-            >
-              Scoop! 🍦
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                if (scoopBtnPressTriggeredRef.current) {
-                  scoopBtnPressTriggeredRef.current = false
-                  return
-                }
-                setShowReactionsModal(true)
-              }}
-              title="See who clicked Scoop!"
-              className={`pr-3 pl-2 py-1.5 border-l transition ${
-                hasScooped
-                  ? 'border-pink-400/70 hover:bg-pink-600'
-                  : 'border-pink-200 hover:bg-pink-100'
-              }`}
-            >
-              {reactions.length}
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              setShowComments(!showComments)
-            }}
-            className="px-3 py-1.5 rounded-full text-xs font-semibold border border-gray-200 text-gray-600 hover:bg-gray-50 flex items-center gap-1.5"
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            <span>{comments.length}</span>
-          </button>
-        </div>
+        {renderActionBar()}
 
         {showComments && (
           <div
@@ -569,6 +793,232 @@ export default function ScoopCard({
           </div>
         )}
       </article>
+
+      {/* Popped-out Expanded Scoop Card */}
+      {showExpandedCard && (
+        <div
+          onClick={closeExpandedCard}
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg bg-white rounded-3xl border border-pink-100 shadow-2xl p-5 space-y-3.5 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-2">
+              {renderAuthorSummary({ onUserClick: closeExpandedCard })}
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="px-2.5 py-1 rounded-xl bg-pink-50 text-pink-600 font-extrabold text-xs">
+                  {isIndividualBreakdown ? `Avg ${displayedCheckInRating}` : displayedCheckInRating} / 5.0 🍦
+                </span>
+                {renderOverflowMenu('modal')}
+                <button
+                  type="button"
+                  onClick={closeExpandedCard}
+                  aria-label="Close expanded card"
+                  className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-800 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {isIndividualBreakdown ? (
+              <div className="flex flex-wrap gap-1.5">
+                {flavorEntries.map((entry) => (
+                  <span
+                    key={entry.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-xs font-semibold text-gray-800"
+                  >
+                    <span>{entry.name}</span>
+                    <span className="text-pink-600 font-extrabold shrink-0">
+                      {Number(entry.rating).toFixed(1)}★
+                    </span>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              isCombo && (
+                <span className="inline-block px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700">
+                  Combo Scoop
+                </span>
+              )
+            )}
+
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              {renderParlorLine()}
+              {onSelectParlorDetail && (makerName || formattedAddress) && (
+                <button
+                  type="button"
+                  onClick={handleOpenParlor}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pink-50 hover:bg-pink-100 text-pink-700 text-[11px] font-bold transition"
+                >
+                  <MapPin className="w-3 h-3" />
+                  <span>Map & Stats</span>
+                </button>
+              )}
+            </div>
+
+            {flavorAvg && (
+              <p className="text-[11px] text-amber-800 font-semibold">
+                Flavor avg: {flavorAvg} ★ ({flavorStats.count}{' '}
+                {flavorStats.count === 1 ? 'scoop' : 'scoops'})
+              </p>
+            )}
+
+            {item.photo_url && (
+              <img
+                src={item.photo_url}
+                alt={scoopTitle}
+                onClick={handleOpenPhoto}
+                title="Click to view full photo"
+                className="w-full max-h-80 object-cover rounded-2xl cursor-zoom-in"
+              />
+            )}
+
+            {item.comment && <p className="text-sm text-gray-700">{item.comment}</p>}
+
+            {Array.isArray(item.tasting_notes) && item.tasting_notes.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {item.tasting_notes.map((tag) => (
+                  <span
+                    key={tag}
+                    className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-900"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {earnedBadges.length > 0 && (
+              <div className="rounded-2xl bg-gradient-to-r from-pink-100/90 via-rose-50 to-pink-100/75 border border-pink-300/90 border-l-4 border-l-[#3b2016] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5c3626] flex items-center gap-1">
+                    <Award className="w-3.5 h-3.5 text-[#3b2016]" />
+                    <span>
+                      {earnedBadges.length > 1 ? 'Badges Unlocked' : 'Badge Unlocked'}
+                    </span>
+                  </p>
+                  {earnedBadges.length > 6 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllExpandedBadges((prev) => !prev)}
+                      className="text-[10px] font-extrabold text-[#3b2016] hover:underline"
+                    >
+                      {showAllExpandedBadges ? 'Compact' : `Show all (${earnedBadges.length})`}
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {expandedBadgesToShow.map((badge, index) => {
+                    const tierLabel = getBadgeTierLabel(badge)
+                    return (
+                      <button
+                        key={badge.key || badge.id}
+                        type="button"
+                        onClick={() => handleSelectExpandedBadge(index)}
+                        title={getBadgeDetailCopy(badge)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white hover:bg-pink-50 border border-pink-200 text-xs font-bold text-[#2c1810] transition"
+                      >
+                        <span aria-hidden="true">{badge.emoji || '🏅'}</span>
+                        <span>{badge.name}</span>
+                        {tierLabel && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-extrabold text-[#5c3626]">
+                            {tierLabel}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {renderActionBar()}
+
+            <div className="pt-2 space-y-2 border-t border-gray-100">
+              {comments.length === 0 ? (
+                <p className="text-xs text-gray-400">No comments yet. Add the first note below.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {comments.map((c) => (
+                    <li key={c.id} className="text-xs bg-gray-50 rounded-xl px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeExpandedCard()
+                          onSelectUser && onSelectUser(c.user_id)
+                        }}
+                        className="font-bold text-gray-800 hover:text-pink-600 hover:underline"
+                      >
+                        @{c.profiles?.username || 'scooper'}
+                      </button>
+                      <span className="font-bold text-gray-800">: </span>
+                      <span className="text-gray-700">{c.body}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <form onSubmit={handleAddComment} className="flex gap-1.5">
+                <input
+                  type="text"
+                  placeholder="Write a comment..."
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  className="flex-1 px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-pink-400"
+                />
+                <button
+                  type="submit"
+                  disabled={postingComment || !commentText.trim()}
+                  className="px-3 py-1.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white text-xs font-semibold disabled:opacity-40 flex items-center gap-1"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Photo Lightbox Modal */}
+      {showPhotoLightbox && item.photo_url && (
+        <div
+          onClick={() => setShowPhotoLightbox(false)}
+          className="fixed inset-0 z-[60] bg-black/90 flex flex-col items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setShowPhotoLightbox(false)}
+            aria-label="Close photo"
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          <img
+            src={item.photo_url}
+            alt={scoopTitle}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[82vh] object-contain rounded-2xl shadow-2xl"
+          />
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mt-3 text-center text-white/90 text-xs space-y-0.5"
+          >
+            <p className="font-bold">
+              {scoopTitle} • @{item.profiles?.username || 'scooper'}
+            </p>
+            {(makerName || scoopDateLabel) && (
+              <p className="text-white/65 text-[11px]">
+                {[makerName, scoopDateLabel].filter(Boolean).join(' • ')}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {showReactionsModal && (
         <ScoopReactionsModal

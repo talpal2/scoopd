@@ -25,6 +25,20 @@ import {
 } from 'lucide-react'
 
 const RATING_VALUES = Array.from({ length: 11 }, (_, idx) => idx * 0.5)
+const MIN_CHECK_IN_RATING = 0.5
+const MAX_CHECK_IN_RATING = 5.0
+
+function sanitizeRating(value, fallback = 4.0) {
+  const numeric = Number(value)
+  const fallbackNumeric = Number(fallback)
+  const base = Number.isFinite(numeric)
+    ? numeric
+    : Number.isFinite(fallbackNumeric)
+      ? fallbackNumeric
+      : 4.0
+  const clamped = Math.min(MAX_CHECK_IN_RATING, Math.max(MIN_CHECK_IN_RATING, base))
+  return Math.round(clamped * 2) / 2
+}
 
 function normalizeForMatch(value = '') {
   return String(value || '')
@@ -84,6 +98,7 @@ function buildInitialStateFromItem(item) {
     normalizeIceCreamStyle(item?.flavors?.base_style) ||
     ICE_CREAM_STYLES[0] ||
     'Traditional Scoop'
+  const fallbackRating = sanitizeRating(item?.rating, 4.0)
   const breakdown = item?.flavor_breakdown
   const breakdownItems = Array.isArray(breakdown?.items) ? breakdown.items : []
 
@@ -95,16 +110,13 @@ function buildInitialStateFromItem(item) {
         name: String(entry.name || '').trim(),
         baseStyle:
           normalizeIceCreamStyle(entry.base_style || entry.baseStyle) || initialStyle,
-        rating:
-          typeof entry.rating === 'number'
-            ? entry.rating
-            : Number(item?.rating ?? 4.0),
+        rating: sanitizeRating(entry.rating, fallbackRating),
       })
     )
     return {
       flavorRows: rows,
       ratingMode: 'individual',
-      rating: Number(item?.rating ?? 4.0),
+      rating: fallbackRating,
     }
   }
 
@@ -130,11 +142,11 @@ function buildInitialStateFromItem(item) {
               normalizeIceCreamStyle(
                 breakdownItems[0]?.base_style || breakdownItems[0]?.baseStyle
               ) || initialStyle,
-            rating: Number(item?.rating ?? 4.0),
+            rating: fallbackRating,
           })
         ),
         ratingMode: 'combo',
-        rating: Number(item?.rating ?? 4.0),
+        rating: fallbackRating,
       }
     }
   }
@@ -154,11 +166,11 @@ function buildInitialStateFromItem(item) {
         flavorId: item?.flavor_id || item?.flavors?.id || null,
         name: singleName,
         baseStyle: singleStyle,
-        rating: Number(item?.rating ?? 4.0),
+        rating: fallbackRating,
       }),
     ],
     ratingMode: 'combo',
-    rating: Number(item?.rating ?? 4.0),
+    rating: fallbackRating,
   }
 }
 
@@ -554,6 +566,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       ...prev,
       createFlavorRow({
         baseStyle: prev[0]?.baseStyle || ICE_CREAM_STYLES[0] || '',
+        rating: sanitizeRating(rating, item?.rating),
       }),
     ])
   }
@@ -735,18 +748,19 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             cleanStyle,
             row.flavorId
           )
+          const safeRowRating = sanitizeRating(row.rating, item?.rating)
           resolvedItems.push({
             flavor_id: resolvedId,
             name: cleanName,
             base_style: cleanStyle,
-            rating: Number(row.rating),
+            rating: safeRowRating,
           })
         }
 
         const avgRating =
           resolvedItems.reduce((sum, entry) => sum + Number(entry.rating || 0), 0) /
           resolvedItems.length
-        const exactAvg = Number(avgRating.toFixed(2))
+        const exactAvg = sanitizeRating(avgRating, item?.rating)
 
         updatePayload = {
           ...baseUpdatePayload,
@@ -767,11 +781,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           comboStyle,
           flavorRows[0].flavorId
         )
+        const safeRating = sanitizeRating(rating, item?.rating)
 
         updatePayload = {
           ...baseUpdatePayload,
           flavor_id: resolvedId,
-          rating,
+          rating: safeRating,
           flavor_breakdown: {
             mode: 'combo',
             items: [
@@ -779,7 +794,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                 flavor_id: resolvedId,
                 name: comboName,
                 base_style: comboStyle,
-                rating,
+                rating: safeRating,
               },
             ],
           },
@@ -794,11 +809,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           singleStyle,
           flavorRows[0].flavorId
         )
+        const safeRating = sanitizeRating(rating, item?.rating)
 
         updatePayload = {
           ...baseUpdatePayload,
           flavor_id: resolvedId,
-          rating,
+          rating: safeRating,
           flavor_breakdown: {
             mode: 'single',
             items: [
@@ -806,7 +822,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                 flavor_id: resolvedId,
                 name: singleName,
                 base_style: singleStyle,
-                rating,
+                rating: safeRating,
               },
             ],
           },
@@ -1264,12 +1280,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                         Rating for {row.name.trim() || `Flavor #${idx + 1}`}
                       </span>
                       <span className="text-xs font-extrabold text-pink-600">
-                        {Number(row.rating).toFixed(1)} / 5.0 🍦
+                        {sanitizeRating(row.rating, item?.rating).toFixed(1)} / 5.0 🍦
                       </span>
                     </div>
                     <div className="grid grid-cols-6 gap-1.5">
                       {RATING_VALUES.map((val) => {
-                        const active = Number(row.rating) === val
+                        const active = sanitizeRating(row.rating, item?.rating) === val
                         return (
                           <button
                             key={val}
@@ -1307,12 +1323,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                   {isMultiFlavor ? 'Combo Rating (Required)' : 'Rating (Required)'}
                 </label>
                 <span className="text-sm font-extrabold text-pink-600">
-                  {Number(rating).toFixed(1)} / 5.0 🍦
+                  {sanitizeRating(rating, item?.rating).toFixed(1)} / 5.0 🍦
                 </span>
               </div>
               <div className="grid grid-cols-6 gap-1.5">
                 {RATING_VALUES.map((val) => {
-                  const active = Number(rating) === val
+                  const active = sanitizeRating(rating, item?.rating) === val
                   return (
                     <button
                       key={val}

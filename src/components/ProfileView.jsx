@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
 import { evaluateBadges, getBadgeUnlockKey } from '../lib/badges'
@@ -190,18 +190,34 @@ export default function ProfileView({
   const [noteFilter, setNoteFilter] = useState('all')
   const [comboOnly, setComboOnly] = useState(false)
   const [onlyWithPhotos, setOnlyWithPhotos] = useState(false)
-  const [showFilters, setShowFilters] = useState(true)
+  const [showFilters, setShowFilters] = useState(false)
 
   const [userCheckIns, setUserCheckIns] = useState([])
   const [loadingScoops, setLoadingScoops] = useState(false)
   const [editingScoop, setEditingScoop] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
 
+  const loadSeqRef = useRef(0)
+  const followSeqRef = useRef(0)
+  const socialSeqRef = useRef(0)
+  const profileSeqRef = useRef(0)
+  const ownCheckInsRef = useRef(ownCheckIns)
+  const followingCountRef = useRef(followingIds.length)
+
+  useEffect(() => {
+    ownCheckInsRef.current = ownCheckIns
+  }, [ownCheckIns])
+
+  useEffect(() => {
+    followingCountRef.current = followingIds.length
+  }, [followingIds.length])
+
   useEffect(() => {
     setSelectedStackBucket(null)
     setProfileTab('overview')
     setFollowModalMode(null)
     setReactionsTarget(null)
+    setShowFilters(false)
     setSearchQuery('')
     setMinRating('all')
     setMakerFilter('all')
@@ -214,29 +230,35 @@ export default function ProfileView({
 
   const loadFollowCounts = useCallback(async () => {
     if (!userId) return
+    const seq = ++followSeqRef.current
+    try {
+      const [followingRes, followersRes] = await Promise.all([
+        supabase
+          .from('follows')
+          .select('following_id', { count: 'exact', head: true })
+          .eq('follower_id', userId),
+        supabase
+          .from('follows')
+          .select('follower_id', { count: 'exact', head: true })
+          .eq('following_id', userId),
+      ])
 
-    const [followingRes, followersRes] = await Promise.all([
-      supabase
-        .from('follows')
-        .select('following_id', { count: 'exact', head: true })
-        .eq('follower_id', userId),
-      supabase
-        .from('follows')
-        .select('follower_id', { count: 'exact', head: true })
-        .eq('following_id', userId),
-    ])
+      if (seq !== followSeqRef.current) return
 
-    if (typeof followingRes.count === 'number') {
-      setTheirFollowingCount(followingRes.count)
-    }
-    if (typeof followersRes.count === 'number') {
-      setFollowersCount(followersRes.count)
+      if (typeof followingRes.count === 'number') {
+        setTheirFollowingCount(followingRes.count)
+      }
+      if (typeof followersRes.count === 'number') {
+        setFollowersCount(followersRes.count)
+      }
+    } catch {
+      // Keep existing counts on transient errors
     }
   }, [userId])
 
   useEffect(() => {
-    loadFollowCounts()
-  }, [loadFollowCounts, followingIds])
+    void loadFollowCounts()
+  }, [loadFollowCounts])
 
   const loadViewedProfile = useCallback(async () => {
     if (profile && isOwnProfile) {
@@ -246,148 +268,178 @@ export default function ProfileView({
     }
     if (!userId) return
 
+    const seq = ++profileSeqRef.current
     setLoadingProfile(true)
-    const { data } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .single()
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', userId)
+        .maybeSingle()
 
-    if (data) {
-      setViewedProfile(data)
+      if (seq !== profileSeqRef.current) return
+      if (!error && data) {
+        setViewedProfile(data)
+      }
+    } finally {
+      if (seq === profileSeqRef.current) {
+        setLoadingProfile(false)
+      }
     }
-    setLoadingProfile(false)
   }, [userId, profile, isOwnProfile])
 
   useEffect(() => {
-    loadViewedProfile()
+    void loadViewedProfile()
   }, [loadViewedProfile])
 
   const loadSocialCounts = useCallback(async () => {
     if (!userId) return
-    if (isOwnProfile && typeof onRefreshBadgeContext === 'function') {
-      onRefreshBadgeContext()
-    }
-    const [reactionsRes, commentsRes] = await Promise.all([
-      supabase
-        .from('reactions')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId),
-      supabase
-        .from('comments')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId),
-    ])
-
-    if (typeof reactionsRes.count === 'number') {
-      setLocalReactionsGivenCount(reactionsRes.count)
-    }
-    if (typeof commentsRes.count === 'number') {
-      setLocalCommentsGivenCount(commentsRes.count)
-    }
-    setBadgeRefreshVersion((v) => v + 1)
-  }, [userId, isOwnProfile, onRefreshBadgeContext])
-
-  useEffect(() => {
-    loadSocialCounts()
-  }, [loadSocialCounts, checkIns, followingIds])
-
-  const loadAllUserCheckIns = useCallback(async () => {
-    if (!userId) return
-    setLoadingScoops(true)
-
-    let baseRows = null
-    if (isOwnProfile && Array.isArray(ownCheckIns)) {
-      baseRows = ownCheckIns
-    } else {
-      const { data, error } = await supabase
-        .from('check_ins')
-        .select(`
-          *,
-          flavors (
-            name,
-            base_style,
-            makers (name, address, type, city, country, lat, lng)
-          )
-        `)
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false })
-
-      if (!error && Array.isArray(data)) {
-        baseRows = data
-      }
-    }
-
-    if (Array.isArray(baseRows)) {
-      const checkInIds = baseRows.map((c) => c.id).filter(Boolean)
-
-      if (checkInIds.length === 0) {
-        setUserCheckIns([])
-        setBadgeRefreshVersion((v) => v + 1)
-        setLoadingScoops(false)
-        return
-      }
-
+    const seq = ++socialSeqRef.current
+    try {
       const [reactionsRes, commentsRes] = await Promise.all([
         supabase
           .from('reactions')
-          .select('id, checkin_id, user_id')
-          .in('checkin_id', checkInIds),
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', userId),
         supabase
           .from('comments')
-          .select('id, checkin_id, user_id, body, created_at')
-          .in('checkin_id', checkInIds)
-          .order('created_at', { ascending: true }),
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', userId),
       ])
 
-      const commentRows = Array.isArray(commentsRes.data) ? commentsRes.data : []
-      const commenterIds = Array.from(
-        new Set(commentRows.map((c) => c.user_id).filter(Boolean))
-      )
+      if (seq !== socialSeqRef.current) return
 
-      let profileById = new Map()
-      if (commenterIds.length > 0) {
-        const { data: profilesData } = await supabase
-          .from('profiles')
-          .select('id, username, display_name')
-          .in('id', commenterIds)
-        profileById = new Map((profilesData || []).map((p) => [p.id, p]))
+      if (typeof reactionsRes.count === 'number') {
+        setLocalReactionsGivenCount(reactionsRes.count)
       }
-
-      const reactionsByCheckIn = new Map()
-      for (const r of reactionsRes.data || []) {
-        const list = reactionsByCheckIn.get(r.checkin_id) || []
-        list.push(r)
-        reactionsByCheckIn.set(r.checkin_id, list)
+      if (typeof commentsRes.count === 'number') {
+        setLocalCommentsGivenCount(commentsRes.count)
       }
-
-      const commentsByCheckIn = new Map()
-      for (const c of commentRows) {
-        const list = commentsByCheckIn.get(c.checkin_id) || []
-        list.push({
-          ...c,
-          profiles: profileById.get(c.user_id) || null,
-        })
-        commentsByCheckIn.set(c.checkin_id, list)
-      }
-
-      const enriched = baseRows.map((row) => ({
-        ...row,
-        reactions: reactionsByCheckIn.get(row.id) || [],
-        comments: commentsByCheckIn.get(row.id) || [],
-      }))
-
-      setUserCheckIns(enriched)
       setBadgeRefreshVersion((v) => v + 1)
+    } catch {
+      // Keep existing counts on transient errors
     }
-    setLoadingScoops(false)
-  }, [userId, isOwnProfile, ownCheckIns])
+  }, [userId])
 
   useEffect(() => {
-    loadAllUserCheckIns()
-  }, [loadAllUserCheckIns, checkIns])
+    void loadSocialCounts()
+  }, [loadSocialCounts])
 
-  const effectiveFollowingCount = isOwnProfile ? followingIds.length : theirFollowingCount
+  const loadAllUserCheckIns = useCallback(async () => {
+    if (!userId) return
+    const seq = ++loadSeqRef.current
+    setLoadingScoops(true)
+
+    try {
+      let baseRows = null
+      const latestOwn = ownCheckInsRef.current
+      if (isOwnProfile && Array.isArray(latestOwn) && latestOwn.length > 0) {
+        baseRows = latestOwn
+      } else {
+        const { data, error } = await supabase
+          .from('check_ins')
+          .select(`
+            *,
+            flavors (
+              name,
+              base_style,
+              makers (name, address, type, city, country, lat, lng)
+            )
+          `)
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+
+        if (!error && Array.isArray(data)) {
+          baseRows = data
+        }
+      }
+
+      if (seq !== loadSeqRef.current) return
+
+      if (Array.isArray(baseRows)) {
+        const checkInIds = baseRows.map((c) => c.id).filter(Boolean)
+
+        if (checkInIds.length === 0) {
+          setUserCheckIns([])
+          setBadgeRefreshVersion((v) => v + 1)
+          return
+        }
+
+        const [reactionsRes, commentsRes] = await Promise.all([
+          supabase
+            .from('reactions')
+            .select('id, checkin_id, user_id')
+            .in('checkin_id', checkInIds),
+          supabase
+            .from('comments')
+            .select('id, checkin_id, user_id, body, created_at')
+            .in('checkin_id', checkInIds)
+            .order('created_at', { ascending: true }),
+        ])
+
+        if (seq !== loadSeqRef.current) return
+
+        const commentRows = Array.isArray(commentsRes.data) ? commentsRes.data : []
+        const commenterIds = Array.from(
+          new Set(commentRows.map((c) => c.user_id).filter(Boolean))
+        )
+
+        let profileById = new Map()
+        if (commenterIds.length > 0) {
+          const { data: profilesData } = await supabase
+            .from('profiles')
+            .select('id, username, display_name')
+            .in('id', commenterIds)
+          profileById = new Map((profilesData || []).map((p) => [p.id, p]))
+        }
+
+        if (seq !== loadSeqRef.current) return
+
+        const reactionsByCheckIn = new Map()
+        for (const r of reactionsRes.data || []) {
+          const list = reactionsByCheckIn.get(r.checkin_id) || []
+          list.push(r)
+          reactionsByCheckIn.set(r.checkin_id, list)
+        }
+
+        const commentsByCheckIn = new Map()
+        for (const c of commentRows) {
+          const list = commentsByCheckIn.get(c.checkin_id) || []
+          list.push({
+            ...c,
+            profiles: profileById.get(c.user_id) || null,
+          })
+          commentsByCheckIn.set(c.checkin_id, list)
+        }
+
+        const enriched = baseRows.map((row) => ({
+          ...row,
+          reactions: reactionsByCheckIn.get(row.id) || [],
+          comments: commentsByCheckIn.get(row.id) || [],
+        }))
+
+        setUserCheckIns(enriched)
+        setBadgeRefreshVersion((v) => v + 1)
+      }
+    } catch {
+      // Leave previously loaded check-ins intact on transient errors
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setLoadingScoops(false)
+      }
+    }
+  }, [userId, isOwnProfile])
+
+  useEffect(() => {
+    void loadAllUserCheckIns()
+  }, [loadAllUserCheckIns])
+
+  // Preserve prop reference compatibility without triggering hydration loops
+  useEffect(() => {
+    if (!checkIns) return
+  }, [checkIns])
+
+  const effectiveFollowingCount = isOwnProfile ? followingCountRef.current : theirFollowingCount
   const effectiveReactionsGivenCount =
     isOwnProfile && typeof propReactionsGivenCount === 'number'
       ? propReactionsGivenCount
@@ -434,26 +486,28 @@ export default function ProfileView({
     if (!confirmed) return
 
     setDeletingId(scoopId)
-    const { error } = await supabase
-      .from('check_ins')
-      .delete()
-      .eq('id', scoopId)
-      .eq('user_id', currentUserId)
+    try {
+      const { error } = await supabase
+        .from('check_ins')
+        .delete()
+        .eq('id', scoopId)
+        .eq('user_id', currentUserId)
 
-    setDeletingId(null)
+      if (error) {
+        alert(`Could not delete scoop: ${error.message}`)
+        return
+      }
 
-    if (error) {
-      alert(`Could not delete scoop: ${error.message}`)
-      return
-    }
-
-    setUserCheckIns((prev) => prev.filter((item) => item.id !== scoopId))
-    setBadgeRefreshVersion((v) => v + 1)
-    if (typeof onRefreshBadgeContext === 'function') {
-      onRefreshBadgeContext()
-    }
-    if (onRefreshFeed) {
-      onRefreshFeed()
+      setUserCheckIns((prev) => prev.filter((item) => item.id !== scoopId))
+      setBadgeRefreshVersion((v) => v + 1)
+      if (typeof onRefreshBadgeContext === 'function') {
+        onRefreshBadgeContext()
+      }
+      if (onRefreshFeed) {
+        onRefreshFeed()
+      }
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -671,12 +725,12 @@ export default function ProfileView({
             isOwnProfile={isOwnProfile}
             followingIds={followingIds}
             onFollowChange={() => {
-              loadFollowCounts()
+              void loadFollowCounts()
               setBadgeRefreshVersion((v) => v + 1)
               if (onFollowChange) onFollowChange()
             }}
             onProfileUpdated={() => {
-              loadViewedProfile()
+              void loadViewedProfile()
               if (onProfileUpdated) onProfileUpdated()
             }}
           />
@@ -1279,9 +1333,9 @@ export default function ProfileView({
                           setReactionsTarget({ checkInId, title })
                         }
                         onMutated={() => {
-                          loadAllUserCheckIns()
-                          loadSocialCounts()
-                          loadFollowCounts()
+                          void loadAllUserCheckIns()
+                          void loadSocialCounts()
+                          void loadFollowCounts()
                           if (onRefreshFeed) {
                             onRefreshFeed()
                           }
@@ -1327,7 +1381,7 @@ export default function ProfileView({
           currentUserId={currentUserId}
           followingIds={followingIds}
           onFollowChange={() => {
-            loadFollowCounts()
+            void loadFollowCounts()
             if (onFollowChange) onFollowChange()
           }}
           onClose={() => setFollowModalMode(null)}
@@ -1368,8 +1422,11 @@ export default function ProfileView({
           onClose={() => setEditingScoop(null)}
           onSaved={() => {
             setEditingScoop(null)
-            loadAllUserCheckIns()
-            loadSocialCounts()
+            void loadAllUserCheckIns()
+            void loadSocialCounts()
+            if (typeof onRefreshBadgeContext === 'function') {
+              onRefreshBadgeContext()
+            }
             if (onRefreshFeed) {
               onRefreshFeed()
             }

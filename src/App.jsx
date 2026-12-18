@@ -105,6 +105,13 @@ function writeBadgeHistory(userId, entries) {
   }
 }
 
+function buildCheckInsSignature(rows = []) {
+  if (!Array.isArray(rows) || rows.length === 0) return '0'
+  const first = rows[0]
+  const last = rows[rows.length - 1]
+  return `${rows.length}:${first?.id || ''}:${first?.updated_at || first?.created_at || ''}:${last?.id || ''}`
+}
+
 export default function App() {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
@@ -136,7 +143,15 @@ export default function App() {
   const [seenBadgeKeys, setSeenBadgeKeys] = useState([])
   const [badgeBannerQueue, setBadgeBannerQueue] = useState([])
   const [badgeNotificationHistory, setBadgeNotificationHistory] = useState([])
+
   const prevBadgesRef = useRef(null)
+  const checkInsCountRef = useRef(0)
+  const badgeContextInFlightRef = useRef(new Map())
+  const badgeSyncSigRef = useRef('')
+  const badgeSyncInFlightRef = useRef(false)
+  const feedBadgeSigRef = useRef('')
+  const feedBadgeInFlightRef = useRef(false)
+  const hydratedSessionUserRef = useRef('')
 
   const [isSignUp, setIsSignUp] = useState(false)
   const [email, setEmail] = useState('')
@@ -159,6 +174,10 @@ export default function App() {
   const [passwordUpdateError, setPasswordUpdateError] = useState('')
   const [passwordUpdateStatus, setPasswordUpdateStatus] = useState('')
   const [updatingPassword, setUpdatingPassword] = useState(false)
+
+  useEffect(() => {
+    checkInsCountRef.current = checkIns.length
+  }, [checkIns.length])
 
   const handleMarkBadgesSeen = useCallback(
     (keysToMark) => {
@@ -206,85 +225,124 @@ export default function App() {
 
   const activeBadgeBanner = badgeBannerQueue[0] || null
 
-  const refreshBadgeContext = useCallback(async (userId) => {
+  const refreshBadgeContext = useCallback(async (userId, { forceSync = false } = {}) => {
     if (!userId) return
 
-    const [ownScoopsRes, reactionsRes, commentsRes] = await Promise.all([
-      supabase
-        .from('check_ins')
-        .select(OWN_BADGE_CHECK_IN_SELECT)
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('reactions')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId),
-      supabase
-        .from('comments')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId),
-    ])
+    const existingPromise = badgeContextInFlightRef.current.get(userId)
+    if (existingPromise) {
+      return existingPromise
+    }
 
-    if (!ownScoopsRes.error && Array.isArray(ownScoopsRes.data)) {
-      setMyCheckIns(ownScoopsRes.data)
-      void syncUserBadgesToSupabase(userId, ownScoopsRes.data)
-    }
-    if (!reactionsRes.error && typeof reactionsRes.count === 'number') {
-      setMyReactionsGivenCount(reactionsRes.count)
-    }
-    if (!commentsRes.error && typeof commentsRes.count === 'number') {
-      setMyCommentsGivenCount(commentsRes.count)
-    }
-    setBadgeContextHydrated(true)
+    const run = (async () => {
+      try {
+        const [ownScoopsRes, reactionsRes, commentsRes] = await Promise.all([
+          supabase
+            .from('check_ins')
+            .select(OWN_BADGE_CHECK_IN_SELECT)
+            .eq('user_id', userId)
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('reactions')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', userId),
+          supabase
+            .from('comments')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', userId),
+        ])
+
+        if (!ownScoopsRes.error && Array.isArray(ownScoopsRes.data)) {
+          setMyCheckIns(ownScoopsRes.data)
+
+          const syncSig = `${userId}:${buildCheckInsSignature(ownScoopsRes.data)}`
+          if (
+            !badgeSyncInFlightRef.current &&
+            (forceSync || badgeSyncSigRef.current !== syncSig)
+          ) {
+            badgeSyncInFlightRef.current = true
+            badgeSyncSigRef.current = syncSig
+            void syncUserBadgesToSupabase(userId, ownScoopsRes.data).finally(() => {
+              badgeSyncInFlightRef.current = false
+            })
+          }
+        }
+        if (!reactionsRes.error && typeof reactionsRes.count === 'number') {
+          setMyReactionsGivenCount(reactionsRes.count)
+        }
+        if (!commentsRes.error && typeof commentsRes.count === 'number') {
+          setMyCommentsGivenCount(commentsRes.count)
+        }
+        setBadgeContextHydrated(true)
+      } finally {
+        badgeContextInFlightRef.current.delete(userId)
+      }
+    })()
+
+    badgeContextInFlightRef.current.set(userId, run)
+    return run
   }, [])
 
   const syncFeedBadges = useCallback(
     async (feedRows, fallbackOwnCheckIns = []) => {
       const rows = Array.isArray(feedRows) ? feedRows : []
       if (rows.length === 0) {
+        feedBadgeSigRef.current = 'empty'
         setBadgesByCheckInId({})
         return
       }
 
-      const nextMap = {}
-
-      if (session?.user?.id && fallbackOwnCheckIns.length > 0) {
-        const computedMap = computeCheckInBadgeMap(fallbackOwnCheckIns)
-        for (const [checkInId, list] of computedMap.entries()) {
-          nextMap[checkInId] = list
-        }
-      }
-
       const userIds = Array.from(
         new Set(rows.map((r) => r?.user_id).filter(Boolean))
-      )
+      ).sort()
 
-      const { data: badgeRows, error } = await supabase
-        .from('user_badges')
-        .select('id, badge_key, badge_id, tier_level, name, emoji, category, unlocked_checkin_id')
-        .in('user_id', userIds)
-        .not('unlocked_checkin_id', 'is', null)
-        .neq('category', 'Social & Community Badges')
-
-      if (!error && Array.isArray(badgeRows)) {
-        for (const row of badgeRows) {
-          const cid = row.unlocked_checkin_id
-          if (!cid) continue
-          nextMap[cid] ??= []
-          if (!nextMap[cid].some((b) => b.key === row.badge_key)) {
-            nextMap[cid].push({
-              id: row.badge_id,
-              key: row.badge_key,
-              name: row.name,
-              emoji: row.emoji,
-              tierLevel: row.tier_level,
-              category: row.category,
-            })
-          }
-        }
+      const sig = `${session?.user?.id || ''}|${buildCheckInsSignature(rows)}|${buildCheckInsSignature(fallbackOwnCheckIns)}|${userIds.join(',')}`
+      if (feedBadgeInFlightRef.current || feedBadgeSigRef.current === sig) {
+        return
       }
 
-      setBadgesByCheckInId(nextMap)
+      feedBadgeInFlightRef.current = true
+      try {
+        const nextMap = {}
+
+        if (session?.user?.id && fallbackOwnCheckIns.length > 0) {
+          const computedMap = computeCheckInBadgeMap(fallbackOwnCheckIns)
+          for (const [checkInId, list] of computedMap.entries()) {
+            nextMap[checkInId] = list
+          }
+        }
+
+        if (userIds.length > 0) {
+          const { data: badgeRows, error } = await supabase
+            .from('user_badges')
+            .select('id, badge_key, badge_id, tier_level, name, emoji, category, unlocked_checkin_id')
+            .in('user_id', userIds)
+            .not('unlocked_checkin_id', 'is', null)
+            .neq('category', 'Social & Community Badges')
+
+          if (!error && Array.isArray(badgeRows)) {
+            for (const row of badgeRows) {
+              const cid = row.unlocked_checkin_id
+              if (!cid) continue
+              nextMap[cid] ??= []
+              if (!nextMap[cid].some((b) => b.key === row.badge_key)) {
+                nextMap[cid].push({
+                  id: row.badge_id,
+                  key: row.badge_key,
+                  name: row.name,
+                  emoji: row.emoji,
+                  tierLevel: row.tier_level,
+                  category: row.category,
+                })
+              }
+            }
+          }
+        }
+
+        feedBadgeSigRef.current = sig
+        setBadgesByCheckInId(nextMap)
+      } finally {
+        feedBadgeInFlightRef.current = false
+      }
     },
     [session?.user?.id]
   )
@@ -325,39 +383,31 @@ export default function App() {
     }
   }, [session?.user?.id, badgeContextHydrated, evaluatedMyBadges, seenBadgeSet, handleBadgesUnlocked])
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session)
-      if (session) {
-        prevBadgesRef.current = null
-        setBadgeContextHydrated(false)
-        setSeenBadgeKeys(readSeenBadgeKeys(session.user.id))
-        setBadgeNotificationHistory(readBadgeHistory(session.user.id))
-        fetchProfile(session.user.id)
-        fetchFollowing(session.user.id)
-        refreshBadgeContext(session.user.id)
-      }
-      setLoading(false)
-    })
+  const fetchProfile = useCallback(async (userId) => {
+    const { data } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle()
+    if (data) setProfile(data)
+  }, [])
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        setIsPasswordRecoveryMode(true)
-        setShowRecoveryForm(false)
-        setPasswordUpdateError('')
-        setPasswordUpdateStatus('')
-      }
+  const fetchFollowing = useCallback(async (userId) => {
+    const { data } = await supabase
+      .from('follows')
+      .select('following_id')
+      .eq('follower_id', userId)
+    if (data) {
+      setFollowingIds(data.map((row) => row.following_id))
+    }
+    setFollowingLoaded(true)
+  }, [])
 
-      setSession(session)
-      if (session) {
-        prevBadgesRef.current = null
-        setBadgeContextHydrated(false)
-        setSeenBadgeKeys(readSeenBadgeKeys(session.user.id))
-        setBadgeNotificationHistory(readBadgeHistory(session.user.id))
-        fetchProfile(session.user.id)
-        fetchFollowing(session.user.id)
-        refreshBadgeContext(session.user.id)
-      } else {
+  const hydrateUserSession = useCallback(
+    (nextSession) => {
+      const uid = nextSession?.user?.id
+      if (!uid) {
+        hydratedSessionUserRef.current = ''
         setProfile(null)
         setFollowingIds([])
         setFollowingLoaded(false)
@@ -374,31 +424,61 @@ export default function App() {
         setBadgeBannerQueue([])
         setBadgeNotificationHistory([])
         prevBadgesRef.current = null
+        badgeSyncSigRef.current = ''
+        feedBadgeSigRef.current = ''
+        return
       }
+
+      if (hydratedSessionUserRef.current === uid) {
+        return
+      }
+      hydratedSessionUserRef.current = uid
+
+      prevBadgesRef.current = null
+      badgeSyncSigRef.current = ''
+      feedBadgeSigRef.current = ''
+      setBadgeContextHydrated(false)
+      setSeenBadgeKeys(readSeenBadgeKeys(uid))
+      setBadgeNotificationHistory(readBadgeHistory(uid))
+      void fetchProfile(uid)
+      void fetchFollowing(uid)
+      void refreshBadgeContext(uid)
+    },
+    [fetchProfile, fetchFollowing, refreshBadgeContext]
+  )
+
+  useEffect(() => {
+    let active = true
+
+    supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
+      if (!active) return
+      setSession(initialSession)
+      if (initialSession) {
+        hydrateUserSession(initialSession)
+      }
+      setLoading(false)
     })
 
-    return () => subscription.unsubscribe()
-  }, [refreshBadgeContext])
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (!active) return
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecoveryMode(true)
+        setShowRecoveryForm(false)
+        setPasswordUpdateError('')
+        setPasswordUpdateStatus('')
+      }
 
-  async function fetchProfile(userId) {
-    const { data } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .single()
-    if (data) setProfile(data)
-  }
+      setSession(nextSession)
+      hydrateUserSession(nextSession)
+    })
 
-  async function fetchFollowing(userId) {
-    const { data } = await supabase
-      .from('follows')
-      .select('following_id')
-      .eq('follower_id', userId)
-    if (data) {
-      setFollowingIds(data.map((row) => row.following_id))
+    return () => {
+      active = false
+      subscription.unsubscribe()
     }
-    setFollowingLoaded(true)
-  }
+  }, [hydrateUserSession])
 
   const fetchCheckIns = useCallback(
     async ({ reset = true, offset = 0 } = {}) => {
@@ -443,14 +523,14 @@ export default function App() {
   useEffect(() => {
     if (!session?.user?.id) return
     if (feedTab === 'following' && !followingLoaded) return
-    fetchCheckIns({ reset: true, offset: 0 })
+    void fetchCheckIns({ reset: true, offset: 0 })
   }, [session?.user?.id, feedTab, followingLoaded, fetchCheckIns])
 
   const refreshFeedFromTop = useCallback(() => {
-    const targetCount = Math.max(FEED_PAGE_SIZE, checkIns.length)
     if (!session?.user?.id) return
+    const targetCount = Math.max(FEED_PAGE_SIZE, checkInsCountRef.current)
 
-    refreshBadgeContext(session.user.id)
+    void refreshBadgeContext(session.user.id, { forceSync: true })
 
     let query = supabase
       .from('check_ins')
@@ -468,7 +548,7 @@ export default function App() {
         setHasMoreCheckIns(data.length === targetCount)
       }
     })
-  }, [session?.user?.id, feedTab, followingIds, checkIns.length, refreshBadgeContext])
+  }, [session?.user?.id, feedTab, followingIds, refreshBadgeContext])
 
   const handleOpenUserProfile = useCallback(
     (targetUserId) => {
@@ -1078,15 +1158,15 @@ export default function App() {
               onRefreshBadgeContext={() => refreshBadgeContext(session.user.id)}
               followingIds={followingIds}
               onFollowChange={() => {
-                fetchFollowing(session.user.id)
-                refreshBadgeContext(session.user.id)
+                void fetchFollowing(session.user.id)
+                void refreshBadgeContext(session.user.id, { forceSync: true })
               }}
               onSelectUser={handleOpenUserProfile}
               onBack={() => {
                 setViewedUserId(null)
                 setActiveTab('feed')
               }}
-              onProfileUpdated={() => fetchProfile(session.user.id)}
+              onProfileUpdated={() => void fetchProfile(session.user.id)}
               onOpenFriends={() => setShowFriendsModal(true)}
               onRefreshFeed={refreshFeedFromTop}
               seenBadgeKeys={seenBadgeKeys}
@@ -1192,8 +1272,8 @@ export default function App() {
             userId={session.user.id}
             followingIds={followingIds}
             onFollowChange={() => {
-              fetchFollowing(session.user.id)
-              refreshBadgeContext(session.user.id)
+              void fetchFollowing(session.user.id)
+              void refreshBadgeContext(session.user.id, { forceSync: true })
             }}
             onSelectUser={handleOpenUserProfile}
             onClose={() => setShowFriendsModal(false)}
