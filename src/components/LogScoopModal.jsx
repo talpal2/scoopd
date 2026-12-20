@@ -371,6 +371,12 @@ function hasValidCoords(lat, lng) {
   )
 }
 
+function getUserDisplayName(user) {
+  const display = String(user?.display_name || '').trim()
+  if (display) return display
+  return user?.username ? `@${user.username}` : 'Scooper'
+}
+
 export default function LogScoopModal({
   userId,
   initialMakerName = '',
@@ -497,9 +503,9 @@ export default function LogScoopModal({
 
       const { data: profiles } = await supabase
         .from('profiles')
-        .select('id, username, avatar_url')
+        .select('id, username, display_name, avatar_url')
         .in('id', mutualIds)
-        .order('username', { ascending: true })
+        .order('display_name', { ascending: true })
 
       if (active && Array.isArray(profiles)) {
         setMutualCandidates(profiles)
@@ -516,7 +522,13 @@ export default function LogScoopModal({
     const q = tagQuery.trim().toLowerCase()
     return mutualCandidates
       .filter((u) => !selectedIds.has(u.id))
-      .filter((u) => !q || String(u.username || '').toLowerCase().includes(q))
+      .filter((u) => {
+        if (!q) return true
+        return (
+          String(u.display_name || '').toLowerCase().includes(q) ||
+          String(u.username || '').toLowerCase().includes(q)
+        )
+      })
   }, [mutualCandidates, selectedTaggedUsers, tagQuery])
 
   useEffect(() => {
@@ -2537,23 +2549,26 @@ export default function LogScoopModal({
             </label>
             {selectedTaggedUsers.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {selectedTaggedUsers.map((u) => (
-                  <span
-                    key={u.id}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pink-50 border border-pink-200 text-xs font-bold text-pink-700"
-                  >
-                    <span>@{u.username}</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedTaggedUsers((prev) => prev.filter((item) => item.id !== u.id))
-                      }
-                      aria-label={`Remove @${u.username}`}
+                {selectedTaggedUsers.map((u) => {
+                  const label = getUserDisplayName(u)
+                  return (
+                    <span
+                      key={u.id}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pink-50 border border-pink-200 text-xs font-bold text-pink-700"
                     >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
+                      <span>{label}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedTaggedUsers((prev) => prev.filter((item) => item.id !== u.id))
+                        }
+                        aria-label={`Remove ${label}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  )
+                })}
               </div>
             )}
             <div className="relative">
@@ -2580,9 +2595,14 @@ export default function LogScoopModal({
                           setTagQuery('')
                           setShowTagDropdown(false)
                         }}
-                        className="w-full text-left px-3 py-2 hover:bg-pink-50 font-semibold text-gray-800"
+                        className="w-full text-left px-3 py-2 hover:bg-pink-50 font-semibold text-gray-800 flex items-center justify-between gap-2"
                       >
-                        @{u.username}
+                        <span className="truncate">{getUserDisplayName(u)}</span>
+                        {u.username && (
+                          <span className="text-[11px] text-gray-400 shrink-0">
+                            @{u.username}
+                          </span>
+                        )}
                       </button>
                     ))
                   ) : (

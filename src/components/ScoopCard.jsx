@@ -88,6 +88,7 @@ function normalizeInitialTags(item) {
       return {
         id,
         username: profile?.username || entry?.username || 'scooper',
+        display_name: profile?.display_name || entry?.display_name || '',
         avatar_url: profile?.avatar_url || entry?.avatar_url || null,
       }
     })
@@ -140,29 +141,27 @@ export default function ScoopCard({
     }
 
     let active = true
-    getCheckInTags(item.id)
-      .then((rows) => {
-        if (!active || !Array.isArray(rows)) return
-        const mapped = rows
-          .map((r) => {
-            const p = r?.profiles || r?.tagged_profile || r
-            const id = r?.tagged_user_id || p?.id
-            if (!id) return null
-            return {
-              id,
-              username: p?.username || r?.username || 'scooper',
-              avatar_url: p?.avatar_url || null,
-            }
-          })
-          .filter(Boolean)
-        setTaggedUsers(mapped)
+    const rows = getCheckInTags(item)
+    if (!active || !Array.isArray(rows)) return
+    const mapped = rows
+      .map((r) => {
+        const p = r?.profiles || r?.tagged_profile || r
+        const id = r?.tagged_user_id || p?.id
+        if (!id) return null
+        return {
+          id,
+          username: p?.username || r?.username || 'scooper',
+          display_name: p?.display_name || r?.display_name || '',
+          avatar_url: p?.avatar_url || null,
+        }
       })
-      .catch(() => {})
+      .filter(Boolean)
+    setTaggedUsers(mapped)
 
     return () => {
       active = false
     }
-  }, [item.id, item.tagged_users, item.check_in_tags])
+  }, [item])
 
   const cardMenuRef = useRef(null)
   const modalMenuRef = useRef(null)
@@ -441,7 +440,7 @@ export default function ScoopCard({
             }}
             className="px-2 py-0.5 rounded-full bg-pink-50/80 hover:bg-pink-100 border border-pink-200/80 text-[11px] font-bold text-pink-700 transition"
           >
-            @{user.username}
+            {user.display_name || `@${user.username}`}
           </button>
         ))}
       </div>
@@ -449,6 +448,7 @@ export default function ScoopCard({
   }
 
   function renderAuthorSummary({ onUserClick } = {}) {
+    const authorLabel = item.profiles?.display_name || `@${item.profiles?.username || 'scooper'}`
     return (
       <div className="min-w-0">
         <p className="text-xs text-gray-500">
@@ -461,7 +461,7 @@ export default function ScoopCard({
             }}
             className="font-bold text-gray-800 hover:text-pink-600 hover:underline focus:outline-none"
           >
-            @{item.profiles?.username || 'scooper'}
+            {authorLabel}
           </button>{' '}
           {isIndividualBreakdown ? (
             <>
@@ -1115,7 +1115,7 @@ export default function ScoopCard({
             className="mt-3 text-center text-white/90 text-xs space-y-0.5"
           >
             <p className="font-bold">
-              {scoopTitle} • @{item.profiles?.username || 'scooper'}
+              {scoopTitle} • {item.profiles?.display_name || `@${item.profiles?.username || 'scooper'}`}
             </p>
             {(makerName || scoopDateLabel) && (
               <p className="text-white/65 text-[11px]">
