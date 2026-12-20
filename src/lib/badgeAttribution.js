@@ -50,6 +50,8 @@ export function computeCheckInBadgeMap(userCheckIns = []) {
           key: unlockKey,
           name: badge.name,
           emoji: badge.emoji,
+	  description: badge.description,
+	  totalTiers: badge.totalTiers,
           tierLevel: nextTier,
           isTiered: badge.isTiered,
           category: badge.category,

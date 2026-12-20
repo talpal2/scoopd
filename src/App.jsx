@@ -313,7 +313,7 @@ export default function App() {
         new Set(rows.map((r) => r?.user_id).filter(Boolean))
       ).sort()
 
-      const sig = `${session?.user?.id || ''}|${buildCheckInsSignature(rows)}|${buildCheckInsSignature(fallbackOwnCheckIns)}|${userIds.join(',')}`
+      const sig = `${session?.user?.id || ''}|${buildCheckInsSignature(rows)}|${buildCheckInsSignature(fallbackOwnCheckIns)}|${userIds.join(',')}|${followingIds.length}|${myReactionsGivenCount}|${myCommentsGivenCount}`
       if (feedBadgeInFlightRef.current || feedBadgeSigRef.current === sig) {
         return
       }
@@ -322,10 +322,31 @@ export default function App() {
       try {
         const nextMap = {}
 
+        const catalogByKey = new Map()
+        const catalogById = new Map()
+        const evaluatedCatalog = evaluateBadges({
+          checkIns: fallbackOwnCheckIns,
+          followingCount: followingIds.length,
+          reactionsGivenCount: myReactionsGivenCount,
+          commentsGivenCount: myCommentsGivenCount,
+        })
+        for (const def of evaluatedCatalog) {
+          if (def?.key) catalogByKey.set(def.key, def)
+          if (def?.id) catalogById.set(def.id, def)
+        }
+
         if (session?.user?.id && fallbackOwnCheckIns.length > 0) {
           const computedMap = computeCheckInBadgeMap(fallbackOwnCheckIns)
           for (const [checkInId, list] of computedMap.entries()) {
-            nextMap[checkInId] = list
+            nextMap[checkInId] = list.map((b) => {
+              const def = catalogByKey.get(b.key) || catalogById.get(b.id)
+              return {
+                ...b,
+                description: b.description || def?.description || '',
+                totalTiers: b.totalTiers ?? def?.totalTiers,
+                isTiered: b.isTiered ?? def?.isTiered,
+              }
+            })
           }
         }
 
@@ -343,12 +364,16 @@ export default function App() {
               if (!cid) continue
               nextMap[cid] ??= []
               if (!nextMap[cid].some((b) => b.key === row.badge_key)) {
+                const def = catalogByKey.get(row.badge_key) || catalogById.get(row.badge_id)
                 nextMap[cid].push({
                   id: row.badge_id,
                   key: row.badge_key,
                   name: row.name,
                   emoji: row.emoji,
+                  description: def?.description || '',
                   tierLevel: row.tier_level,
+                  totalTiers: def?.totalTiers,
+                  isTiered: def?.isTiered,
                   category: row.category,
                 })
               }
@@ -362,7 +387,7 @@ export default function App() {
         feedBadgeInFlightRef.current = false
       }
     },
-    [session?.user?.id]
+    [session?.user?.id, followingIds.length, myReactionsGivenCount, myCommentsGivenCount]
   )
 
   useEffect(() => {
