@@ -321,7 +321,7 @@ export function AtHomeMakerControls({
             ) : (
               <ChefHat className="w-3 h-3 shrink-0" />
             )}
-            <span>Homemade?</span>
+            <span>DIY?</span>
           </button>
         </div>
       )}
