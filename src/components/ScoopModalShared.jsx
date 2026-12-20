@@ -1,6 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Home, UserPlus, X } from 'lucide-react'
+import {
+  Camera,
+  Check,
+  ChefHat,
+  ChevronDown,
+  Home,
+  Loader2,
+  MapPin,
+  Navigation,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react'
 import { VESSELS, DEFAULT_TASTING_NOTES } from '../constants/iceCreamOptions'
+import { formatDistance } from '../lib/parlorSearch'
 
 export const SCOOPD_AT_HOME_LABEL = "Scoop'd at Home!"
 export const HOMEMADE_MAKER_NAME = 'Homemade'
@@ -22,7 +38,9 @@ export function isCheckInAtHome(checkInOrMaker) {
   if (typeof checkInOrMaker.is_at_home === 'boolean') {
     return checkInOrMaker.is_at_home
   }
-  const label = String(checkInOrMaker.location_label || '').trim().toLowerCase()
+  const label = String(checkInOrMaker.location_label || '')
+    .trim()
+    .toLowerCase()
   return label === SCOOPD_AT_HOME_LABEL.toLowerCase()
 }
 
@@ -34,7 +52,10 @@ export function sanitizeRating(value, fallback = 4.0) {
     : Number.isFinite(fallbackNumeric)
       ? fallbackNumeric
       : 4.0
-  const clamped = Math.min(MAX_CHECK_IN_RATING, Math.max(MIN_CHECK_IN_RATING, base))
+  const clamped = Math.min(
+    MAX_CHECK_IN_RATING,
+    Math.max(MIN_CHECK_IN_RATING, base)
+  )
   return Math.round(clamped * 2) / 2
 }
 
@@ -92,7 +113,10 @@ export function formatStoreAddress(storeOrCheckIn) {
   }
 
   const maker =
-    storeOrCheckIn?.makers ?? storeOrCheckIn?.flavors?.makers ?? storeOrCheckIn ?? {}
+    storeOrCheckIn?.makers ??
+    storeOrCheckIn?.flavors?.makers ??
+    storeOrCheckIn ??
+    {}
   if (maker?.type === 'packaged_brand' && !maker?.address && !maker?.city) {
     return ''
   }
@@ -133,46 +157,768 @@ export function formatStoreAddress(storeOrCheckIn) {
   return deduped.join(', ')
 }
 
-export function AtHomeHeaderSwitch({ isAtHome, onToggle }) {
+export function ModalShell({
+  title,
+  subtitle,
+  onClose,
+  errorMsg,
+  formRef,
+  onSubmit,
+  footerLabel,
+  submittingLabel,
+  submitting = false,
+  children,
+}) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={isAtHome}
-      onClick={onToggle}
-      title={
-        isAtHome
-          ? `${SCOOPD_AT_HOME_LABEL} (no location pin)`
-          : 'Switch to At Home (skip location pins)'
-      }
-      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition flex items-center gap-1 shrink-0 ${
-        isAtHome
-          ? 'bg-amber-500 text-white border-amber-500'
-          : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
-      }`}
-    >
-      <Home className="w-3 h-3 shrink-0" />
-      <span>{isAtHome ? 'At Home' : 'Parlor / Store'}</span>
-    </button>
+    <div className="fixed inset-0 z-[1200] isolate bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="relative z-10 bg-white w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl shadow-xl">
+        <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs flex items-center justify-between gap-2 px-5 py-3.5 border-b border-gray-100">
+          <div className="min-w-0">
+            <h2 className="text-lg font-extrabold text-gray-900 leading-tight">
+              {title}
+            </h2>
+            {subtitle && (
+              <p className="text-[11px] font-medium text-pink-600 truncate">
+                {subtitle}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-full hover:bg-gray-100 text-gray-500 shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form
+          ref={formRef}
+          onSubmit={onSubmit}
+          className="flex-1 overflow-y-auto px-5 py-4 space-y-4"
+        >
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+              {errorMsg}
+            </div>
+          )}
+          {children}
+        </form>
+
+        <div className="sticky bottom-0 z-20 bg-white/95 backdrop-blur-xs px-5 py-3.5 border-t border-gray-100">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => formRef.current?.requestSubmit()}
+            className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 text-white font-bold text-sm shadow-sm transition disabled:opacity-50"
+          >
+            {submitting ? submittingLabel : footerLabel}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 
-export function RatingSlider({
-  label,
-  value,
-  onChange,
-  compact = false,
+export function AtHomeMakerControls({
+  isAtHome,
+  onToggleAtHome,
+  isHomemadeSelected = false,
+  selectingHomemade = false,
+  onToggleHomemade,
 }) {
+  return (
+    <div className="inline-flex items-center gap-1.5 flex-wrap transition-all duration-200 ease-out">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={isAtHome}
+        onClick={onToggleAtHome}
+        title={
+          isAtHome
+            ? `${SCOOPD_AT_HOME_LABEL} (click to switch back to parlor/store)`
+            : "Mark as Scoop'd at Home"
+        }
+        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all duration-200 flex items-center gap-1 ${
+          isAtHome
+            ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
+            : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+        }`}
+      >
+        <Home className="w-3 h-3 shrink-0" />
+        <span>At Home</span>
+      </button>
+
+      {onToggleHomemade && (
+        <div
+          className={`overflow-hidden transition-all duration-200 ease-out ${
+            isAtHome
+              ? 'max-w-32 opacity-100 translate-x-0'
+              : 'max-w-0 opacity-0 -translate-x-2 pointer-events-none'
+          }`}
+        >
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isHomemadeSelected}
+            aria-hidden={!isAtHome}
+            tabIndex={isAtHome ? 0 : -1}
+            disabled={selectingHomemade}
+            onClick={onToggleHomemade}
+            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all duration-200 flex items-center gap-1 whitespace-nowrap disabled:opacity-50 ${
+              isHomemadeSelected
+                ? 'bg-pink-500 text-white border-pink-500 shadow-2xs'
+                : 'border-dashed border-pink-300 bg-pink-50/40 text-pink-700 hover:bg-pink-50'
+            }`}
+          >
+            {selectingHomemade ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <ChefHat className="w-3 h-3 shrink-0" />
+            )}
+            <span>Homemade?</span>
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function MakerToolbar({
+  isAtHome,
+  showNearbyPicker,
+  onFindNearMe,
+  onToggleAtHome,
+  isHomemadeSelected,
+  selectingHomemade,
+  onToggleHomemade,
+  showNewMaker,
+  onToggleNewMaker,
+}) {
+  return (
+    <div className="space-y-1.5 mb-1.5">
+      <label className="block text-xs font-semibold text-gray-700">
+        {isAtHome ? 'Brand or DIY Maker' : 'Brand, Parlor, or DIY'}
+      </label>
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap sm:overflow-visible">
+        <button
+          type="button"
+          aria-pressed={showNearbyPicker}
+          onClick={onFindNearMe}
+          className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1 transition-all duration-200 ${
+            showNearbyPicker
+              ? 'bg-pink-500 text-white border-pink-500 shadow-2xs'
+              : 'border-dashed border-pink-300 bg-pink-50/40 text-pink-700 hover:bg-pink-50'
+          }`}
+        >
+          <Navigation className="w-3 h-3" />
+          <span>{showNearbyPicker ? 'Hide Nearby' : 'Find Near Me'}</span>
+        </button>
+
+        <AtHomeMakerControls
+          isAtHome={isAtHome}
+          onToggleAtHome={onToggleAtHome}
+          isHomemadeSelected={isHomemadeSelected}
+          selectingHomemade={selectingHomemade}
+          onToggleHomemade={onToggleHomemade}
+        />
+
+        <button
+          type="button"
+          onClick={onToggleNewMaker}
+          className="shrink-0 ml-auto text-xs font-semibold text-pink-600 flex items-center gap-0.5 whitespace-nowrap"
+        >
+          <Plus className="w-3.5 h-3.5" /> {showNewMaker ? 'Cancel' : 'Add New'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function NearbyParlorsPicker({
+  parlors,
+  makers,
+  loading,
+  error,
+  selectingSpotId,
+  onPickParlor,
+  onClose,
+}) {
+  const safeParlors = Array.isArray(parlors) ? parlors : []
+
+  return (
+    <div className="mb-2.5 p-3 rounded-2xl bg-pink-50/70 border border-pink-200 space-y-2">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-extrabold text-pink-900">
+          Scoops Near You
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-[11px] font-semibold text-gray-500 hover:text-gray-700"
+        >
+          Close
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="py-3 flex items-center justify-center gap-2 text-xs text-pink-700">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span>Scanning parlors near your GPS...</span>
+        </div>
+      ) : error ? (
+        <p className="text-xs text-red-600">{error}</p>
+      ) : (
+        <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
+          {safeParlors.slice(0, 12).map((spot) => {
+            const alreadySaved = makers.some(
+              (m) => m.name.trim().toLowerCase() === spot.name.trim().toLowerCase()
+            )
+            return (
+              <button
+                key={spot.id}
+                type="button"
+                disabled={selectingSpotId === spot.id}
+                onClick={() => onPickParlor(spot)}
+                className="w-full text-left p-2.5 rounded-xl bg-white border border-pink-100 hover:border-pink-300 hover:bg-pink-50/50 transition flex items-center justify-between gap-2 disabled:opacity-50"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-gray-900 truncate">
+                    {spot.name}
+                  </p>
+                  <p className="text-[11px] text-gray-500 truncate">
+                    {spot.address}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <span className="block text-[11px] font-extrabold text-pink-600">
+                    {formatDistance(spot.distanceMeters)}
+                  </span>
+                  <span className="text-[10px] font-semibold text-gray-400">
+                    {selectingSpotId === spot.id
+                      ? 'Selecting...'
+                      : alreadySaved
+                        ? 'Select'
+                        : '+ Add'}
+                  </span>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function MakerCombobox({
+  makers,
+  filteredMakers,
+  selectedMakerId,
+  searchQuery,
+  isOpen,
+  isAtHome,
+  showClearButton = false,
+  showRichMeta = false,
+  scoopCounts = {},
+  didYouMeanMakers = [],
+  didYouMeanDismissed = false,
+  onDismissDidYouMean,
+  onOpenChange,
+  onQueryChange,
+  onClear,
+  onSelectMaker,
+  onStartNewMaker,
+  homemadeHelperText = '',
+  footerAddress = '',
+}) {
+  const containerRef = useRef(null)
+
+  useEffect(() => {
+    function handleClickOutside(e) {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        onOpenChange(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [onOpenChange])
+
+  return (
+    <div className="space-y-1.5">
+      <div ref={containerRef} className="relative">
+        <div className="relative">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            placeholder={
+              isAtHome
+                ? 'Search saved brands or Homemade...'
+                : 'Search parlors, brands, or cities...'
+            }
+            onFocus={() => onOpenChange(true)}
+            onChange={(e) => onQueryChange(e.target.value)}
+            className={`w-full pl-9 ${
+              showClearButton ? 'pr-14 py-2.5' : 'pr-9 py-2'
+            } rounded-xl border border-gray-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-400`}
+          />
+          <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+            {showClearButton && searchQuery && onClear && (
+              <button
+                type="button"
+                title="Clear search"
+                onClick={onClear}
+                className="p-1 text-gray-400 hover:text-gray-600"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => onOpenChange(!isOpen)}
+              className="p-1 text-gray-400 hover:text-gray-600"
+            >
+              <ChevronDown className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {isOpen && (
+          <div
+            className={`absolute left-0 right-0 z-30 mt-1 ${
+              showRichMeta ? 'max-h-60' : 'max-h-48'
+            } overflow-y-auto rounded-2xl border border-pink-200 bg-white shadow-xl divide-y divide-pink-50 text-xs`}
+          >
+            {!didYouMeanDismissed && didYouMeanMakers.length > 0 && (
+              <div className="px-3.5 py-2 bg-amber-50/90 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                    <span>Did you mean?</span>
+                  </p>
+                  {onDismissDidYouMean && (
+                    <button
+                      type="button"
+                      onClick={onDismissDidYouMean}
+                      className="px-2 py-0.5 rounded-full bg-white border border-amber-300 hover:bg-amber-100 text-[10px] font-extrabold text-amber-900 transition shrink-0"
+                    >
+                      I got it right!
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {didYouMeanMakers.map((sug) => {
+                    const loc = [sug.city, sug.country]
+                      .filter(Boolean)
+                      .join(', ')
+                    return (
+                      <button
+                        key={sug.id}
+                        type="button"
+                        onClick={() => onSelectMaker(sug)}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-xs font-bold text-gray-900 transition"
+                      >
+                        {sug.name}
+                        {loc ? ` • ${loc}` : ''}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {filteredMakers.length > 0 ? (
+              filteredMakers.map((m) => {
+                const isSelected = m.id === selectedMakerId
+                const addrText = isAtHome ? '' : formatStoreAddress(m)
+                const scoopCount = scoopCounts[m.id] || 0
+
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onSelectMaker(m)}
+                    className={`w-full text-left px-3.5 ${
+                      showRichMeta ? 'py-2.5' : 'py-2'
+                    } hover:bg-pink-50/70 transition flex items-start justify-between gap-2 ${
+                      isSelected ? 'bg-pink-50/60' : ''
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      {showRichMeta ? (
+                        <>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-extrabold text-gray-900 truncate">
+                              {m.name}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-full bg-gray-100 text-[10px] font-bold text-gray-600 shrink-0">
+                              {formatMakerTypeLabel(m.type)}
+                            </span>
+                            <span className="text-[10px] font-semibold text-pink-600 shrink-0">
+                              {scoopCount}{' '}
+                              {scoopCount === 1 ? 'scoop' : 'scoops'}
+                            </span>
+                          </div>
+                          {addrText && (
+                            <p className="text-[11px] text-gray-500 truncate mt-0.5">
+                              {addrText}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <p className="font-extrabold text-gray-900 truncate">
+                            {m.name}
+                          </p>
+                          {addrText && (
+                            <p className="text-[11px] text-gray-500 truncate">
+                              {addrText}
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </div>
+                    {isSelected && (
+                      <Check className="w-4 h-4 text-pink-600 shrink-0 mt-0.5" />
+                    )}
+                  </button>
+                )
+              })
+            ) : (
+              <div className="px-3.5 py-2.5 text-gray-500">
+                {showRichMeta
+                  ? `No saved ${isAtHome ? 'brands' : 'locations'} matching "${searchQuery.trim()}".`
+                  : `No matching saved ${isAtHome ? 'brands' : 'places'}.`}
+              </div>
+            )}
+
+            {onStartNewMaker && (
+              <button
+                type="button"
+                onClick={() => onStartNewMaker(searchQuery)}
+                className="w-full text-left px-3.5 py-2.5 bg-pink-50/40 hover:bg-pink-50 text-pink-700 font-bold flex items-center gap-1.5 transition"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {searchQuery.trim()
+                    ? `Add "${searchQuery.trim()}"`
+                    : 'Add a new Brand or Parlor'}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {homemadeHelperText && (
+        <p className="text-[11px] text-amber-800 bg-amber-50/70 border border-amber-200/80 rounded-xl px-2.5 py-1.5">
+          {homemadeHelperText}
+        </p>
+      )}
+
+      {!isAtHome && footerAddress && (
+        <div className="px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-100 flex items-center gap-1.5 text-[11px] text-gray-600">
+          <MapPin className="w-3.5 h-3.5 text-pink-500 shrink-0" />
+          <span className="truncate">{footerAddress}</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function NewMakerForm({
+  isAtHome,
+  name,
+  type,
+  address,
+  city,
+  country,
+  matches = [],
+  searchError = '',
+  searching = false,
+  submitting = false,
+  submitLabel = 'Save Brand / Parlor',
+  namePlaceholder = 'Brand or parlor name',
+  didYouMeanMakers = [],
+  didYouMeanDismissed = false,
+  onDismissDidYouMean,
+  onSelectDidYouMean,
+  onNameChange,
+  onTypeChange,
+  onAddressChange,
+  onCityChange,
+  onCountryChange,
+  onSearchLocation,
+  onApplyMatch,
+  onSubmit,
+  cityDropdownRef,
+  showCityDropdown = false,
+  onCityFocus,
+  citySuggestions = [],
+  loadingCitySuggestions = false,
+  onPickCitySuggestion,
+}) {
+  const showLocationControls = !isAtHome && type !== 'packaged_brand'
+
+  return (
+    <div className="p-3 rounded-2xl bg-pink-50/60 border border-pink-100 space-y-2.5">
+      <div className="flex gap-1.5">
+        <input
+          type="text"
+          placeholder={namePlaceholder}
+          value={name}
+          onChange={(e) => onNameChange(e.target.value)}
+          className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
+        />
+        {showLocationControls && onSearchLocation && (
+          <button
+            type="button"
+            disabled={searching}
+            onClick={onSearchLocation}
+            className="px-3 py-2 rounded-xl bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center gap-1 shrink-0 disabled:opacity-50"
+          >
+            {searching ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Search className="w-3.5 h-3.5" />
+            )}
+            <span>Find Location</span>
+          </button>
+        )}
+      </div>
+
+      {!didYouMeanDismissed &&
+        didYouMeanMakers.length > 0 &&
+        onSelectDidYouMean && (
+          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span>Did you mean a saved maker?</span>
+              </p>
+              {onDismissDidYouMean && (
+                <button
+                  type="button"
+                  onClick={onDismissDidYouMean}
+                  className="px-2 py-0.5 rounded-full bg-white border border-amber-300 hover:bg-amber-100 text-[10px] font-extrabold text-amber-900 transition shrink-0"
+                >
+                  I got it right!
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {didYouMeanMakers.map((sug) => {
+                const loc = [sug.city, sug.country].filter(Boolean).join(', ')
+                return (
+                  <button
+                    key={sug.id}
+                    type="button"
+                    onClick={() => onSelectDidYouMean(sug)}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-xs font-bold text-gray-900 transition"
+                  >
+                    {sug.name}
+                    {loc ? ` (${loc})` : ''}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+      {showLocationControls && searchError && (
+        <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+          {searchError}
+        </p>
+      )}
+
+      {showLocationControls && matches.length > 0 && (
+        <div className="rounded-xl border border-pink-200 bg-white divide-y divide-pink-100 max-h-44 overflow-y-auto">
+          {matches.map((match) => (
+            <button
+              key={match.id}
+              type="button"
+              onClick={() => onApplyMatch(match)}
+              className="w-full text-left px-3 py-2 hover:bg-pink-50/60 transition flex items-start justify-between gap-2"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-gray-900 truncate">
+                  {match.name}
+                </p>
+                <p className="text-[11px] text-gray-600 truncate">
+                  {match.previewText}
+                </p>
+              </div>
+              <span className="text-[10px] font-bold text-pink-600 shrink-0 pt-0.5">
+                {match.sourceLabel}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {showLocationControls && (
+        <input
+          type="text"
+          placeholder="Street address (optional)"
+          value={address}
+          onChange={(e) => onAddressChange(e.target.value)}
+          className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs"
+        />
+      )}
+
+      <div
+        className={
+          showLocationControls
+            ? 'grid grid-cols-3 gap-2'
+            : 'grid grid-cols-1 gap-2'
+        }
+      >
+        <select
+          value={type}
+          onChange={(e) => onTypeChange(e.target.value)}
+          className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
+        >
+          {!isAtHome && <option value="parlor">Parlor</option>}
+          <option value="packaged_brand">Packaged Brand</option>
+          <option value="both">Parlor &amp; Brand</option>
+        </select>
+
+        {showLocationControls && (
+          <>
+            <div ref={cityDropdownRef} className="relative">
+              <input
+                type="text"
+                placeholder="City"
+                value={city}
+                onFocus={onCityFocus}
+                onChange={(e) => onCityChange(e.target.value)}
+                className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
+              />
+
+              {cityDropdownRef &&
+                showCityDropdown &&
+                (loadingCitySuggestions || citySuggestions.length > 0) && (
+                  <div className="absolute left-0 right-0 sm:w-64 z-30 mt-1 max-h-44 overflow-y-auto rounded-xl border border-pink-200 bg-white shadow-lg py-1 text-xs">
+                    {loadingCitySuggestions && citySuggestions.length === 0 ? (
+                      <div className="px-3 py-2 text-[11px] text-gray-500 flex items-center gap-1.5">
+                        <Loader2 className="w-3 h-3 animate-spin text-pink-500" />
+                        <span>Finding cities...</span>
+                      </div>
+                    ) : (
+                      citySuggestions.map((sug) => (
+                        <button
+                          key={sug.id}
+                          type="button"
+                          onClick={() => onPickCitySuggestion?.(sug)}
+                          className="w-full text-left px-3 py-1.5 hover:bg-pink-50 transition"
+                        >
+                          <p className="font-bold text-gray-900 truncate">
+                            {sug.city}
+                          </p>
+                          {sug.country && (
+                            <p className="text-[10px] text-gray-500 truncate">
+                              {sug.country}
+                            </p>
+                          )}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+            </div>
+
+            <input
+              type="text"
+              placeholder="Country"
+              value={country}
+              onChange={(e) => onCountryChange(e.target.value)}
+              className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
+            />
+          </>
+        )}
+      </div>
+
+      <button
+        type="button"
+        disabled={submitting || searching}
+        onClick={onSubmit}
+        className="w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-semibold disabled:opacity-50"
+      >
+        {submitting ? 'Checking & Saving...' : submitLabel}
+      </button>
+    </div>
+  )
+}
+
+export function PhotoUploadRow({
+  photoFile,
+  photoUrl = null,
+  onSelectFile,
+  onRemovePhoto = null,
+  rightMeta = null,
+}) {
+  const label = photoFile
+    ? photoFile.name
+    : photoUrl
+      ? 'Replace Photo'
+      : 'Add Photo'
+
+  return (
+    <div className="flex items-center justify-between gap-2 pt-1">
+      <label className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-dashed border-gray-300 text-xs font-semibold text-gray-700 cursor-pointer hover:bg-gray-50">
+        <Camera className="w-4 h-4 text-pink-500" />
+        <span className="truncate max-w-[200px]">{label}</span>
+        <input
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => onSelectFile(e.target.files?.[0] || null)}
+        />
+      </label>
+
+      {onRemovePhoto && (photoUrl || photoFile) ? (
+        <button
+          type="button"
+          onClick={onRemovePhoto}
+          className="px-3 py-2 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 flex items-center gap-1"
+        >
+          <Trash2 className="w-3.5 h-3.5" /> Remove Photo
+        </button>
+      ) : (
+        rightMeta
+      )}
+    </div>
+  )
+}
+
+export function RatingSlider({ label, value, onChange, compact = false }) {
   const safeValue = sanitizeRating(value, 4.0)
-  const percent = ((safeValue - MIN_CHECK_IN_RATING) / (MAX_CHECK_IN_RATING - MIN_CHECK_IN_RATING)) * 100
+  const percent =
+    ((safeValue - MIN_CHECK_IN_RATING) /
+      (MAX_CHECK_IN_RATING - MIN_CHECK_IN_RATING)) *
+    100
 
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2">
-        <span className={compact ? 'text-[11px] font-semibold text-gray-600' : 'text-xs font-semibold text-gray-700'}>
+        <span
+          className={
+            compact
+              ? 'text-[11px] font-semibold text-gray-600'
+              : 'text-xs font-semibold text-gray-700'
+          }
+        >
           {label}
         </span>
-        <span className={compact ? 'text-xs font-extrabold text-pink-600' : 'text-sm font-extrabold text-pink-600'}>
+        <span
+          className={
+            compact
+              ? 'text-xs font-extrabold text-pink-600'
+              : 'text-sm font-extrabold text-pink-600'
+          }
+        >
           {safeValue.toFixed(1)} / 5.0 🍦
         </span>
       </div>
@@ -206,24 +952,19 @@ export function TastingNotesPicker({
   const [customNote, setCustomNote] = useState('')
 
   const visibleNotes = useMemo(() => {
-    const selectedSet = new Set(selectedNotes)
     const topSet = new Set(TOP_TASTING_NOTES.map((n) => n.toLowerCase()))
-
-    const orderedTop = TOP_TASTING_NOTES.filter((note) =>
-      showAllNotes ? true : true
-    )
 
     if (showAllNotes) {
       const extras = [...DEFAULT_TASTING_NOTES, ...selectedNotes].filter(
         (note) => !topSet.has(String(note).toLowerCase())
       )
-      return Array.from(new Set([...orderedTop, ...extras]))
+      return Array.from(new Set([...TOP_TASTING_NOTES, ...extras]))
     }
 
     const pinnedExtras = selectedNotes.filter(
       (note) => !topSet.has(String(note).toLowerCase())
     )
-    return Array.from(new Set([...orderedTop, ...pinnedExtras]))
+    return Array.from(new Set([...TOP_TASTING_NOTES, ...pinnedExtras]))
   }, [selectedNotes, showAllNotes])
 
   const hasMoreNotes = useMemo(() => {
@@ -246,7 +987,8 @@ export function TastingNotesPicker({
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <label className="text-xs font-semibold text-gray-700">
-          Tasting Notes <span className="text-gray-400 font-normal">(optional)</span>
+          Tasting Notes{' '}
+          <span className="text-gray-400 font-normal">(optional)</span>
         </label>
         {hasMoreNotes && (
           <button
@@ -344,7 +1086,9 @@ export function FriendTagPicker({
                 <button
                   type="button"
                   onClick={() =>
-                    onChangeSelectedUsers(selectedUsers.filter((item) => item.id !== u.id))
+                    onChangeSelectedUsers(
+                      selectedUsers.filter((item) => item.id !== u.id)
+                    )
                   }
                   aria-label={`Remove ${label}`}
                 >

@@ -1,99 +1,91 @@
 import { supabase } from './supabase'
 
-/**
- * Returns profiles that have a mutual follow relationship with `userId`.
- * Enforces: following(userId) ∩ followers(userId), excluding self.
- */
-export async function fetchMutualFollowProfiles(userId) {
+export async function getCheckInTags(item) {
+  if (!item?.id) return []
+  const { data, error } = await supabase
+    .from('check_in_tags')
+    .select(
+      `
+      tagged_user_id,
+      profiles:tagged_user_id (
+        id,
+        username,
+        display_name,
+        avatar_url
+      )
+    `
+    )
+    .eq('checkin_id', item.id)
+
+  if (error) throw error
+  return Array.isArray(data) ? data : []
+}
+
+export async function loadMutualFollowers(userId) {
   if (!userId) return []
 
-  const [followingRes, followersRes] = await Promise.all([
-    supabase.from('follows').select('following_id').eq('follower_id', userId),
-    supabase.from('follows').select('follower_id').eq('following_id', userId),
-  ])
+  const { data: followsRows, error } = await supabase
+    .from('follows')
+    .select('follower_id, following_id')
+    .or(`follower_id.eq.${userId},following_id.eq.${userId}`)
 
-  if (followingRes.error || followersRes.error) {
-    return []
+  if (error) throw error
+
+  const following = new Set()
+  const followers = new Set()
+  for (const row of followsRows || []) {
+    if (row.follower_id === userId) following.add(row.following_id)
+    if (row.following_id === userId) followers.add(row.follower_id)
   }
 
-  const followingSet = new Set(
-    (followingRes.data || []).map((r) => r.following_id).filter(Boolean)
+  const mutualIds = [...following].filter(
+    (id) => followers.has(id) && id !== userId
   )
-  const mutualIds = (followersRes.data || [])
-    .map((r) => r.follower_id)
-    .filter((id) => id && id !== userId && followingSet.has(id))
-
   if (mutualIds.length === 0) return []
 
-  const { data: profiles, error } = await supabase
+  const { data: profiles, error: profilesErr } = await supabase
     .from('profiles')
     .select('id, username, display_name, avatar_url')
     .in('id', mutualIds)
-    .order('username', { ascending: true })
+    .order('display_name', { ascending: true })
 
-  if (error || !Array.isArray(profiles)) return []
-  return profiles
+  if (profilesErr) throw profilesErr
+  return Array.isArray(profiles) ? profiles : []
 }
 
-/**
- * Extracts normalized tag entries from a check_in row returned by CHECK_IN_SELECT.
- */
-export function getCheckInTags(checkIn) {
-  const rows = Array.isArray(checkIn?.check_in_tags) ? checkIn.check_in_tags : []
-  return rows
-    .filter((row) => row?.tagged_user_id)
-    .map((row) => ({
-      id: row.tagged_user_id,
-      username: row.profiles?.username || 'scooper',
-      display_name: row.profiles?.display_name || '',
-      avatar_url: row.profiles?.avatar_url || null,
-    }))
-}
+export async function syncCheckInTags(checkinId, taggedUserIds) {
+  if (!checkinId) return
+  const uniqueIds = Array.from(new Set((taggedUserIds || []).filter(Boolean)))
 
-/**
- * Syncs `check_in_tags` for a check-in owned by `userId`.
- * Computes diff against existing rows so edits only add/remove what changed.
- */
-export async function syncCheckInTags({ checkInId, userId, nextTaggedUserIds = [] }) {
-  if (!checkInId || !userId) return
-
-  const nextSet = new Set(
-    (Array.isArray(nextTaggedUserIds) ? nextTaggedUserIds : []).filter(
-      (id) => id && id !== userId
-    )
-  )
-
-  const { data: existingRows, error: fetchError } = await supabase
+  const { data: existingRows, error: readErr } = await supabase
     .from('check_in_tags')
     .select('tagged_user_id')
-    .eq('checkin_id', checkInId)
+    .eq('checkin_id', checkinId)
 
-  if (fetchError) throw fetchError
+  if (readErr) throw readErr
 
-  const existingSet = new Set(
-    (existingRows || []).map((r) => r.tagged_user_id).filter(Boolean)
-  )
+  const existingIds = new Set((existingRows || []).map((r) => r.tagged_user_id))
+  const nextIds = new Set(uniqueIds)
 
-  const toAdd = Array.from(nextSet).filter((id) => !existingSet.has(id))
-  const toRemove = Array.from(existingSet).filter((id) => !nextSet.has(id))
+  const toDelete = [...existingIds].filter((id) => !nextIds.has(id))
+  const toInsert = [...nextIds].filter((id) => !existingIds.has(id))
 
-  if (toRemove.length > 0) {
-    const { error: delError } = await supabase
+  if (toDelete.length > 0) {
+    const { error: delErr } = await supabase
       .from('check_in_tags')
       .delete()
-      .eq('checkin_id', checkInId)
-      .in('tagged_user_id', toRemove)
-    if (delError) throw delError
+      .eq('checkin_id', checkinId)
+      .in('tagged_user_id', toDelete)
+    if (delErr) throw delErr
   }
 
-  if (toAdd.length > 0) {
-    const payload = toAdd.map((tagged_user_id) => ({
-      checkin_id: checkInId,
-      tagged_user_id,
-    }))
-    const { error: insError } = await supabase
-      .from('check_in_tags')
-      .insert(payload)
-    if (insError) throw insError
+  if (toInsert.length > 0) {
+    const { error: insErr } = await supabase.from('check_in_tags').insert(
+      toInsert.map((tagged_user_id) => ({
+        checkin_id: checkinId,
+        tagged_user_id,
+      }))
+    )
+    if (insErr) throw insErr
   }
 }

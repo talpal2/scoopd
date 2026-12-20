@@ -1,14 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Plus, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
-import { geocodeLocationQuery, suggestParlorLocations } from '../lib/parlorSearch'
+import {
+  geocodeLocationQuery,
+  searchNearbyParlors,
+  suggestParlorLocations,
+} from '../lib/parlorSearch'
 import { normalizeIceCreamStyle } from '../lib/flavorBreakdown'
 import { ICE_CREAM_STYLES, VESSELS } from '../constants/iceCreamOptions'
-import { getCheckInTags } from '../lib/checkinTags'
 import {
-  AtHomeHeaderSwitch,
+  getCheckInTags,
+  loadMutualFollowers,
+  syncCheckInTags,
+} from '../lib/checkinTags'
+import {
   FriendTagPicker,
   HOMEMADE_MAKER_NAME,
+  MakerCombobox,
+  MakerToolbar,
+  ModalShell,
+  NearbyParlorsPicker,
+  NewMakerForm,
+  PhotoUploadRow,
   RatingSlider,
   SCOOPD_AT_HOME_LABEL,
   TastingNotesPicker,
@@ -21,18 +35,6 @@ import {
   parseCityAndCountry,
   sanitizeRating,
 } from './ScoopModalShared'
-import {
-  X,
-  Camera,
-  Trash2,
-  MapPin,
-  Search,
-  Plus,
-  Check,
-  ChevronDown,
-  ChefHat,
-  Loader2,
-} from 'lucide-react'
 
 function createFlavorRow(overrides = {}) {
   return {
@@ -42,41 +44,6 @@ function createFlavorRow(overrides = {}) {
     baseStyle: ICE_CREAM_STYLES[0] || '',
     rating: 4.0,
     ...overrides,
-  }
-}
-
-async function syncCheckInTags(checkinId, taggedUserIds) {
-  const uniqueIds = Array.from(new Set((taggedUserIds || []).filter(Boolean)))
-  const { data: existingRows, error: readErr } = await supabase
-    .from('check_in_tags')
-    .select('tagged_user_id')
-    .eq('checkin_id', checkinId)
-
-  if (readErr) throw readErr
-
-  const existingIds = new Set((existingRows || []).map((r) => r.tagged_user_id))
-  const nextIds = new Set(uniqueIds)
-
-  const toDelete = [...existingIds].filter((id) => !nextIds.has(id))
-  const toInsert = [...nextIds].filter((id) => !existingIds.has(id))
-
-  if (toDelete.length > 0) {
-    const { error: delErr } = await supabase
-      .from('check_in_tags')
-      .delete()
-      .eq('checkin_id', checkinId)
-      .in('tagged_user_id', toDelete)
-    if (delErr) throw delErr
-  }
-
-  if (toInsert.length > 0) {
-    const { error: insErr } = await supabase.from('check_in_tags').insert(
-      toInsert.map((tagged_user_id) => ({
-        checkin_id: checkinId,
-        tagged_user_id,
-      }))
-    )
-    if (insErr) throw insErr
   }
 }
 
@@ -90,21 +57,28 @@ function buildInitialStateFromItem(item) {
   const breakdownItems = Array.isArray(breakdown?.items) ? breakdown.items : []
 
   if (breakdown?.mode === 'individual' && breakdownItems.length > 1) {
-    const rows = breakdownItems.map((entry, idx) =>
-      createFlavorRow({
-        id: `${item?.id || 'edit'}-row-${idx}`,
-        flavorId: entry.flavor_id || (idx === 0 ? item?.flavor_id || null : null),
-        name: String(entry.name || '').trim(),
-        baseStyle:
-          normalizeIceCreamStyle(entry.base_style || entry.baseStyle) || initialStyle,
-        rating: sanitizeRating(entry.rating, fallbackRating),
-      })
-    )
-    return { flavorRows: rows, ratingMode: 'individual', rating: fallbackRating }
+    return {
+      flavorRows: breakdownItems.map((entry, idx) =>
+        createFlavorRow({
+          id: `${item?.id || 'edit'}-row-${idx}`,
+          flavorId:
+            entry.flavor_id || (idx === 0 ? item?.flavor_id || null : null),
+          name: String(entry.name || '').trim(),
+          baseStyle:
+            normalizeIceCreamStyle(entry.base_style || entry.baseStyle) ||
+            initialStyle,
+          rating: sanitizeRating(entry.rating, fallbackRating),
+        })
+      ),
+      ratingMode: 'individual',
+      rating: fallbackRating,
+    }
   }
 
   if (breakdown?.mode === 'combo') {
-    const rawComboName = String(breakdownItems[0]?.name || item?.flavors?.name || '').trim()
+    const rawComboName = String(
+      breakdownItems[0]?.name || item?.flavors?.name || ''
+    ).trim()
     const splitParts = rawComboName.includes(' + ')
       ? rawComboName
           .split(' + ')
@@ -132,7 +106,9 @@ function buildInitialStateFromItem(item) {
     }
   }
 
-  const singleName = String(breakdownItems[0]?.name || item?.flavors?.name || '').trim()
+  const singleName = String(
+    breakdownItems[0]?.name || item?.flavors?.name || ''
+  ).trim()
   const singleStyle =
     normalizeIceCreamStyle(
       breakdownItems[0]?.base_style || breakdownItems[0]?.baseStyle
@@ -164,11 +140,31 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [rating, setRating] = useState(initialState.rating)
   const [isAtHome, setIsAtHome] = useState(initialAtHome)
 
-  const [makers, setMakers] = useState(() => (initialMaker ? [initialMaker] : []))
-  const [selectedMakerId, setSelectedMakerId] = useState(() => initialMaker?.id || '')
-  const [makerSearchQuery, setMakerSearchQuery] = useState(() => initialMaker?.name || '')
+  const [makers, setMakers] = useState(() =>
+    initialMaker ? [initialMaker] : []
+  )
+  const [selectedMakerId, setSelectedMakerId] = useState(
+    () => initialMaker?.id || ''
+  )
+  const [previousNonHomemadeMakerId, setPreviousNonHomemadeMakerId] = useState(
+    () =>
+      initialMaker?.name?.trim().toLowerCase() !==
+      HOMEMADE_MAKER_NAME.toLowerCase()
+        ? initialMaker?.id || ''
+        : ''
+  )
+  const [makerSearchQuery, setMakerSearchQuery] = useState(
+    () => initialMaker?.name || ''
+  )
   const [showMakerDropdown, setShowMakerDropdown] = useState(false)
   const [selectingHomemade, setSelectingHomemade] = useState(false)
+
+  const [showNearbyPicker, setShowNearbyPicker] = useState(false)
+  const [nearbyParlors, setNearbyParlors] = useState([])
+  const [loadingNearby, setLoadingNearby] = useState(false)
+  const [nearbyError, setNearbyError] = useState('')
+  const [selectingSpotId, setSelectingSpotId] = useState(null)
+  const [gpsCoords, setGpsCoords] = useState(null)
 
   const [showNewMaker, setShowNewMaker] = useState(false)
   const [newMakerName, setNewMakerName] = useState('')
@@ -201,56 +197,30 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [saving, setSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
-  const makerComboboxRef = useRef(null)
   const formRef = useRef(null)
   const isMultiFlavor = flavorRows.length > 1
 
   useEffect(() => {
-    function handleClickOutside(e) {
-      if (makerComboboxRef.current && !makerComboboxRef.current.contains(e.target)) {
-        setShowMakerDropdown(false)
-      }
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          setGpsCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        () => {}
+      )
     }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
   useEffect(() => {
     let active = true
     async function loadMutualsAndExistingTags() {
       if (!userId) return
-      const [{ data: followsRows }, existingTags] = await Promise.all([
-        supabase
-          .from('follows')
-          .select('follower_id, following_id')
-          .or(`follower_id.eq.${userId},following_id.eq.${userId}`),
-        (async () => {
-          try {
-            return await getCheckInTags(item)
-          } catch {
-            return []
-          }
-        })(),
+      const [mutuals, existingTags] = await Promise.all([
+        loadMutualFollowers(userId).catch(() => []),
+        getCheckInTags(item).catch(() => []),
       ])
 
       if (!active) return
-
-      const following = new Set()
-      const followers = new Set()
-      for (const row of followsRows || []) {
-        if (row.follower_id === userId) following.add(row.following_id)
-        if (row.following_id === userId) followers.add(row.follower_id)
-      }
-      const mutualIds = [...following].filter((id) => followers.has(id) && id !== userId)
-
-      if (mutualIds.length > 0) {
-        const { data: profiles } = await supabase
-          .from('profiles')
-          .select('id, username, display_name, avatar_url')
-          .in('id', mutualIds)
-          .order('display_name', { ascending: true })
-        if (active && Array.isArray(profiles)) setMutualCandidates(profiles)
-      }
+      if (mutuals.length > 0) setMutualCandidates(mutuals)
 
       if (Array.isArray(existingTags) && existingTags.length > 0) {
         const mapped = existingTags
@@ -287,7 +257,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         setMakers(data)
         if (!selectedMakerId && initialMaker?.name) {
           const matched = data.find(
-            (m) => m.name.trim().toLowerCase() === initialMaker.name.trim().toLowerCase()
+            (m) =>
+              m.name.trim().toLowerCase() ===
+              initialMaker.name.trim().toLowerCase()
           )
           if (matched) {
             setSelectedMakerId(matched.id)
@@ -303,7 +275,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   function mergeMakerList(prev, incoming) {
     const normalizedIncoming = incoming.name.trim().toLowerCase()
     const filtered = prev.filter(
-      (m) => m.id !== incoming.id && m.name.trim().toLowerCase() !== normalizedIncoming
+      (m) =>
+        m.id !== incoming.id &&
+        m.name.trim().toLowerCase() !== normalizedIncoming
     )
     return [...filtered, incoming].sort((a, b) => a.name.localeCompare(b.name))
   }
@@ -313,7 +287,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     const activeObj = makers.find((m) => m.id === selectedMakerId)
     const activeLabel = activeObj ? activeObj.name.trim().toLowerCase() : ''
 
-    const baseList = isAtHome ? makers.filter((m) => m.type !== 'parlor') : makers
+    const baseList = isAtHome
+      ? makers.filter((m) => m.type !== 'parlor')
+      : makers
 
     if (!q || q === activeLabel) return baseList
 
@@ -337,16 +313,36 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         setMakerSearchQuery('')
       }
       if (!vessel || vessel === VESSELS[0]) setVessel(getDefaultAtHomeVessel())
-    } else if (vessel === getDefaultAtHomeVessel() && VESSELS[0]) {
-      setVessel(VESSELS[0])
+    } else {
+      const currentSelected = makers.find((m) => m.id === selectedMakerId)
+      if (
+        currentSelected?.name?.trim().toLowerCase() ===
+        HOMEMADE_MAKER_NAME.toLowerCase()
+      ) {
+        const restore = makers.find((m) => m.id === previousNonHomemadeMakerId)
+        if (restore) {
+          setSelectedMakerId(restore.id)
+          setMakerSearchQuery(restore.name)
+        } else {
+          setSelectedMakerId('')
+          setMakerSearchQuery('')
+        }
+      }
+      if (vessel === getDefaultAtHomeVessel() && VESSELS[0]) {
+        setVessel(VESSELS[0])
+      }
     }
   }
 
   function handleSelectExistingMaker(maker) {
     setSelectedMakerId(maker.id)
+    if (maker.name?.trim().toLowerCase() !== HOMEMADE_MAKER_NAME.toLowerCase()) {
+      setPreviousNonHomemadeMakerId(maker.id)
+    }
     setMakerSearchQuery(maker.name)
     setShowMakerDropdown(false)
     setShowNewMaker(false)
+    setShowNearbyPicker(false)
   }
 
   function handleStartNewMaker(prefillName = '') {
@@ -360,18 +356,174 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     setParlorMatches([])
     setParlorSearchError('')
     setShowNewMaker(true)
+    setShowNearbyPicker(false)
     setShowMakerDropdown(false)
   }
 
-  async function handleSelectHomemade() {
-    setErrorMsg('')
+  async function handleFindNearMe() {
+    if (showNearbyPicker && nearbyParlors.length > 0) {
+      setShowNearbyPicker(false)
+      return
+    }
+
+    setShowNearbyPicker(true)
     setShowNewMaker(false)
     setShowMakerDropdown(false)
-    setSelectingHomemade(true)
+    setNearbyError('')
+    setLoadingNearby(true)
 
     try {
+      let activeCoords = gpsCoords
+      if (!activeCoords) {
+        if (!navigator.geolocation) {
+          throw new Error('Location is not supported by your browser.')
+        }
+        activeCoords = await new Promise((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) =>
+              resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+            () =>
+              reject(
+                new Error(
+                  'Location permission denied. Enable location or add a parlor manually.'
+                )
+              ),
+            { enableHighAccuracy: true, timeout: 8000 }
+          )
+        })
+        setGpsCoords(activeCoords)
+      }
+
+      const payload = await searchNearbyParlors({
+        lat: activeCoords.lat,
+        lng: activeCoords.lng,
+        radiusMeters: 3219,
+      })
+      const spots = Array.isArray(payload?.results) ? payload.results : []
+      setNearbyParlors(spots.slice(0, 12))
+      if (spots.length === 0) {
+        setNearbyError(
+          'No parlors found within 2 miles. Try "+ Add New" to enter it manually.'
+        )
+      }
+    } catch (err) {
+      setNearbyError(err.message || 'Could not load nearby parlors.')
+      setNearbyParlors([])
+    } finally {
+      setLoadingNearby(false)
+    }
+  }
+
+  async function handlePickNearbyParlor(spot) {
+    setErrorMsg('')
+    if (isAtHome) {
+      setIsAtHome(false)
+      if (vessel === getDefaultAtHomeVessel() && VESSELS[0]) {
+        setVessel(VESSELS[0])
+      }
+    }
+
+    const normalized = spot.name.trim().toLowerCase()
+    const spotAddress = String(spot.street || spot.address || '').trim() || null
+
+    const existing = makers.find(
+      (m) => m.name.trim().toLowerCase() === normalized
+    )
+    if (existing) {
+      if (!existing.address && spotAddress) {
+        const { data: updated } = await supabase
+          .from('makers')
+          .update({ address: spotAddress })
+          .eq('id', existing.id)
+          .select()
+          .single()
+        if (updated) setMakers((prev) => mergeMakerList(prev, updated))
+      }
+      setSelectedMakerId(existing.id)
+      setMakerSearchQuery(existing.name)
+      setShowNearbyPicker(false)
+      return
+    }
+
+    setSelectingSpotId(spot.id)
+    try {
+      const { data: existingDb } = await supabase
+        .from('makers')
+        .select('*')
+        .ilike('name', spot.name.trim())
+        .limit(1)
+        .maybeSingle()
+
+      if (existingDb) {
+        setMakers((prev) => mergeMakerList(prev, existingDb))
+        setSelectedMakerId(existingDb.id)
+        setMakerSearchQuery(existingDb.name)
+        setShowNearbyPicker(false)
+        return
+      }
+
+      const spotLat = spot.lat
+      const spotLng = spot.lng ?? spot.lon
+      const { data, error } = await supabase
+        .from('makers')
+        .insert({
+          name: spot.name.trim(),
+          type: 'parlor',
+          address: spotAddress,
+          city: spot.city || null,
+          country: spot.country || null,
+          lat: hasValidCoords(spotLat, spotLng) ? spotLat : null,
+          lng: hasValidCoords(spotLat, spotLng) ? spotLng : null,
+          created_by: userId,
+        })
+        .select()
+        .single()
+
+      if (error) throw error
+      setMakers((prev) => mergeMakerList(prev, data))
+      setSelectedMakerId(data.id)
+      setMakerSearchQuery(data.name)
+      setShowNearbyPicker(false)
+    } catch (err) {
+      setErrorMsg(err.message)
+    } finally {
+      setSelectingSpotId(null)
+    }
+  }
+
+  async function handleToggleHomemade() {
+    setErrorMsg('')
+    setShowNewMaker(false)
+    setShowNearbyPicker(false)
+    setShowMakerDropdown(false)
+
+    const currentMaker = makers.find((m) => m.id === selectedMakerId)
+    const alreadyHomemade =
+      currentMaker?.name?.trim().toLowerCase() ===
+      HOMEMADE_MAKER_NAME.toLowerCase()
+
+    if (alreadyHomemade) {
+      const restore = makers.find((m) => m.id === previousNonHomemadeMakerId)
+      if (restore) {
+        setSelectedMakerId(restore.id)
+        setMakerSearchQuery(restore.name)
+      } else {
+        setSelectedMakerId('')
+        setMakerSearchQuery('')
+      }
+      return
+    }
+
+    if (selectedMakerId) {
+      setPreviousNonHomemadeMakerId(selectedMakerId)
+    }
+
+    setSelectingHomemade(true)
+    try {
       const normalized = HOMEMADE_MAKER_NAME.toLowerCase()
-      const existing = makers.find((m) => m.name.trim().toLowerCase() === normalized)
+      const existing = makers.find(
+        (m) => m.name.trim().toLowerCase() === normalized
+      )
       if (existing) {
         setSelectedMakerId(existing.id)
         setMakerSearchQuery(existing.name)
@@ -432,7 +584,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     setParlorSearchError('')
     setSearchingParlor(true)
     try {
-      const query = [cleanName, cleanCity, cleanCountry].filter(Boolean).join(', ')
+      const query = [cleanName, cleanCity, cleanCountry]
+        .filter(Boolean)
+        .join(', ')
       const suggestions = await suggestParlorLocations({ query })
       const list = Array.isArray(suggestions) ? suggestions : []
 
@@ -442,7 +596,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         const resolvedCountry = sug.country || parsed.country
         const streetAddress = String(sug.streetAddress || '').trim()
         const previewText =
-          [streetAddress, resolvedCity, resolvedCountry].filter(Boolean).join(', ') ||
+          [streetAddress, resolvedCity, resolvedCountry]
+            .filter(Boolean)
+            .join(', ') ||
           sug.label ||
           'Location match'
 
@@ -456,13 +612,17 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           previewText,
           lat: hasValidCoords(sug.lat, sug.lng) ? sug.lat : null,
           lng: hasValidCoords(sug.lat, sug.lng) ? sug.lng : null,
-          sourceLabel: sug.isSuggestedParlor ? 'Suggested parlor' : 'Location match',
+          sourceLabel: sug.isSuggestedParlor
+            ? 'Suggested parlor'
+            : 'Location match',
         }
       })
 
       setParlorMatches(mapped.slice(0, 6))
       if (mapped.length === 0) {
-        setParlorSearchError('No matching locations found. You can still save with the fields above.')
+        setParlorSearchError(
+          'No matching locations found. You can still save with the fields above.'
+        )
       }
     } catch (err) {
       setParlorSearchError(err.message || 'Could not search matching locations.')
@@ -490,7 +650,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     if (hasValidCoords(maker.lat, maker.lng)) {
       return { lat: maker.lat, lng: maker.lng }
     }
-    const query = [maker.address, maker.city, maker.country].filter(Boolean).join(', ')
+    const query = [maker.address, maker.city, maker.country]
+      .filter(Boolean)
+      .join(', ')
     if (!query) return null
 
     const matches = await geocodeLocationQuery(query)
@@ -498,7 +660,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       const first = matches.find((m) => hasValidCoords(m.lat, m.lng))
       if (first) {
         const coords = { lat: first.lat, lng: first.lng }
-        if (maker.id) await supabase.from('makers').update(coords).eq('id', maker.id)
+        if (maker.id) {
+          await supabase.from('makers').update(coords).eq('id', maker.id)
+        }
         return coords
       }
     }
@@ -524,7 +688,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     const cleanCity =
       isAtHome || safeMakerType === 'packaged_brand' ? '' : newMakerCity.trim()
     const cleanCountry =
-      isAtHome || safeMakerType === 'packaged_brand' ? '' : newMakerCountry.trim()
+      isAtHome || safeMakerType === 'packaged_brand'
+        ? ''
+        : newMakerCountry.trim()
 
     const alreadyExistsMessage =
       safeMakerType === 'packaged_brand'
@@ -592,8 +758,14 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           address: cleanAddress || null,
           city: cleanCity || null,
           country: cleanCountry || null,
-          lat: isAtHome || safeMakerType === 'packaged_brand' ? null : (coords?.lat ?? null),
-          lng: isAtHome || safeMakerType === 'packaged_brand' ? null : (coords?.lng ?? null),
+          lat:
+            isAtHome || safeMakerType === 'packaged_brand'
+              ? null
+              : (coords?.lat ?? null),
+          lng:
+            isAtHome || safeMakerType === 'packaged_brand'
+              ? null
+              : (coords?.lng ?? null),
           created_by: userId,
         })
         .select()
@@ -614,7 +786,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   }
 
   function updateFlavorRow(id, patch) {
-    setFlavorRows((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)))
+    setFlavorRows((prev) =>
+      prev.map((row) => (row.id === id ? { ...row, ...patch } : row))
+    )
   }
 
   function handleAddFlavorRow() {
@@ -642,11 +816,14 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     cleanBaseStyle,
     preferredFlavorId = null
   ) {
-    const currentFlavorId = preferredFlavorId || item.flavor_id || initialFlavor?.id || null
+    const currentFlavorId =
+      preferredFlavorId || item.flavor_id || initialFlavor?.id || null
     const originalMakerId = initialFlavor?.maker_id || initialMaker?.id || null
     const originalName = String(initialFlavor?.name || '').trim()
     const originalStyle =
-      normalizeIceCreamStyle(initialFlavor?.base_style) || ICE_CREAM_STYLES[0] || ''
+      normalizeIceCreamStyle(initialFlavor?.base_style) ||
+      ICE_CREAM_STYLES[0] ||
+      ''
 
     if (!targetMakerId) return currentFlavorId
 
@@ -731,7 +908,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       return
     }
 
-    const activeMaker = makers.find((m) => m.id === selectedMakerId) || initialMaker || null
+    const activeMaker =
+      makers.find((m) => m.id === selectedMakerId) || initialMaker || null
     if (!activeMaker?.id) {
       setErrorMsg('Please select or add a Brand, Parlor, or Homemade maker.')
       return
@@ -739,7 +917,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
     if (isAtHome && activeMaker.type === 'parlor') {
       setErrorMsg(
-        'Parlor-only spots are for visiting parlors. Switch to Parlor / Store or choose a Brand, Parlor & Brand, or Homemade.'
+        'Parlor-only spots are for visiting parlors. Switch off At Home or choose a Brand, Parlor & Brand, or Homemade.'
       )
       return
     }
@@ -793,7 +971,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         const resolvedItems = []
         for (const row of flavorRows) {
           const cleanName = row.name.trim()
-          const cleanStyle = normalizeIceCreamStyle(row.baseStyle) || ICE_CREAM_STYLES[0]
+          const cleanStyle =
+            normalizeIceCreamStyle(row.baseStyle) || ICE_CREAM_STYLES[0]
           const resolvedId = await resolveFlavorForMaker(
             activeMaker.id,
             cleanName,
@@ -810,8 +989,10 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         }
 
         const avgRating =
-          resolvedItems.reduce((sum, entry) => sum + Number(entry.rating || 0), 0) /
-          resolvedItems.length
+          resolvedItems.reduce(
+            (sum, entry) => sum + Number(entry.rating || 0),
+            0
+          ) / resolvedItems.length
         const exactAvg = sanitizeRating(avgRating, item?.rating)
 
         updatePayload = {
@@ -822,7 +1003,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         }
       } else if (isMultiFlavor && ratingMode === 'combo') {
         const comboName = flavorRows.map((row) => row.name.trim()).join(' + ')
-        const comboStyle = normalizeIceCreamStyle(flavorRows[0].baseStyle) || ICE_CREAM_STYLES[0]
+        const comboStyle =
+          normalizeIceCreamStyle(flavorRows[0].baseStyle) || ICE_CREAM_STYLES[0]
         const resolvedId = await resolveFlavorForMaker(
           activeMaker.id,
           comboName,
@@ -849,7 +1031,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         }
       } else {
         const singleName = flavorRows[0].name.trim()
-        const singleStyle = normalizeIceCreamStyle(flavorRows[0].baseStyle) || ICE_CREAM_STYLES[0]
+        const singleStyle =
+          normalizeIceCreamStyle(flavorRows[0].baseStyle) || ICE_CREAM_STYLES[0]
         const resolvedId = await resolveFlavorForMaker(
           activeMaker.id,
           singleName,
@@ -900,487 +1083,295 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
   const activeMaker = makers.find((m) => m.id === selectedMakerId) || initialMaker
   const isHomemadeSelected =
-    activeMaker?.name?.trim().toLowerCase() === HOMEMADE_MAKER_NAME.toLowerCase()
+    activeMaker?.name?.trim().toLowerCase() ===
+    HOMEMADE_MAKER_NAME.toLowerCase()
   const activeMakerAddress = isAtHome ? '' : formatStoreAddress(activeMaker)
   const headerFlavorLabel = isMultiFlavor
     ? ratingMode === 'individual'
       ? `${flavorRows.length} flavors`
-      : flavorRows.map((r) => r.name.trim()).filter(Boolean).join(' + ') || 'Multi-Flavor Scoop'
+      : flavorRows
+          .map((r) => r.name.trim())
+          .filter(Boolean)
+          .join(' + ') || 'Multi-Flavor Scoop'
     : flavorRows[0]?.name.trim() || item.flavors?.name || 'Scoop'
 
   return (
-    <div className="fixed inset-0 z-[1200] isolate bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="relative z-10 bg-white w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl shadow-xl">
-        {/* Sticky Header */}
-        <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs flex items-center justify-between gap-2 px-5 py-3.5 border-b border-gray-100">
-          <div className="min-w-0">
-            <h2 className="text-lg font-extrabold text-gray-900 leading-tight">Edit Scoop</h2>
-            <p className="text-[11px] text-pink-600 font-medium truncate">
-              {headerFlavorLabel} • {activeMaker?.name || item.flavors?.makers?.name}
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <AtHomeHeaderSwitch isAtHome={isAtHome} onToggle={handleToggleAtHome} />
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-full hover:bg-gray-100 text-gray-500"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
+    <ModalShell
+      title="Edit Scoop"
+      subtitle={`${headerFlavorLabel} • ${activeMaker?.name || item.flavors?.makers?.name || ''}`}
+      onClose={onClose}
+      errorMsg={errorMsg}
+      formRef={formRef}
+      onSubmit={handleSave}
+      footerLabel="Save Changes"
+      submittingLabel="Saving Changes..."
+      submitting={saving}
+    >
+      <div>
+        <MakerToolbar
+          isAtHome={isAtHome}
+          showNearbyPicker={showNearbyPicker}
+          onFindNearMe={handleFindNearMe}
+          onToggleAtHome={handleToggleAtHome}
+          isHomemadeSelected={isHomemadeSelected}
+          selectingHomemade={selectingHomemade}
+          onToggleHomemade={handleToggleHomemade}
+          showNewMaker={showNewMaker}
+          onToggleNewMaker={() =>
+            showNewMaker
+              ? setShowNewMaker(false)
+              : handleStartNewMaker(makerSearchQuery)
+          }
+        />
 
-        <form
-          ref={formRef}
-          onSubmit={handleSave}
-          className="flex-1 overflow-y-auto px-5 py-4 space-y-4"
-        >
-          {errorMsg && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-              {errorMsg}
-            </div>
-          )}
-
-          {/* Maker */}
-          <div>
-            <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
-              <label className="text-xs font-semibold text-gray-700">
-                {isAtHome ? 'Brand or DIY Maker' : 'Brand, Parlor, or DIY'}
-              </label>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={selectingHomemade}
-                  onClick={handleSelectHomemade}
-                  className="px-2.5 py-1 rounded-full bg-gray-50 border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-gray-100 flex items-center gap-1 transition disabled:opacity-50"
-                >
-                  {selectingHomemade ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <ChefHat className="w-3 h-3 text-pink-600" />
-                  )}
-                  <span>{HOMEMADE_MAKER_NAME}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    showNewMaker ? setShowNewMaker(false) : handleStartNewMaker(makerSearchQuery)
-                  }
-                  className="text-xs font-semibold text-pink-600 flex items-center gap-0.5"
-                >
-                  <Plus className="w-3.5 h-3.5" /> {showNewMaker ? 'Cancel' : 'Add New'}
-                </button>
-              </div>
-            </div>
-
-            {showNewMaker ? (
-              <div className="p-3 rounded-2xl bg-pink-50/60 border border-pink-100 space-y-2.5">
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    placeholder="Brand or parlor name"
-                    value={newMakerName}
-                    onChange={(e) => {
-                      setNewMakerName(e.target.value)
-                      setNewMakerCoords(null)
-                      setSelectedMatchAddress('')
-                    }}
-                    className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
-                  />
-                  {!isAtHome && newMakerType !== 'packaged_brand' && (
-                    <button
-                      type="button"
-                      disabled={searchingParlor}
-                      onClick={handleSearchMatchingParlor}
-                      className="px-3 py-2 rounded-xl bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center gap-1 shrink-0 disabled:opacity-50"
-                    >
-                      {searchingParlor ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Search className="w-3.5 h-3.5" />
-                      )}
-                      <span>Find Location</span>
-                    </button>
-                  )}
-                </div>
-
-                {!isAtHome && newMakerType !== 'packaged_brand' && parlorSearchError && (
-                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                    {parlorSearchError}
-                  </p>
-                )}
-
-                {!isAtHome && newMakerType !== 'packaged_brand' && parlorMatches.length > 0 && (
-                  <div className="rounded-xl border border-pink-200 bg-white divide-y divide-pink-100 max-h-40 overflow-y-auto">
-                    {parlorMatches.map((match) => (
-                      <button
-                        key={match.id}
-                        type="button"
-                        onClick={() => handleApplyParlorMatch(match)}
-                        className="w-full text-left px-3 py-2 hover:bg-pink-50/60 transition flex items-start justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-gray-900 truncate">{match.name}</p>
-                          <p className="text-[11px] text-gray-600 truncate">{match.previewText}</p>
-                        </div>
-                        <span className="text-[10px] font-bold text-pink-600 shrink-0 pt-0.5">
-                          {match.sourceLabel}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {!isAtHome && newMakerType !== 'packaged_brand' && (
-                  <input
-                    type="text"
-                    placeholder="Street address (optional)"
-                    value={newMakerAddress}
-                    onChange={(e) => {
-                      setNewMakerAddress(e.target.value)
-                      setSelectedMatchAddress('')
-                    }}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs"
-                  />
-                )}
-
-                <div
-                  className={
-                    isAtHome || newMakerType === 'packaged_brand'
-                      ? 'grid grid-cols-1 gap-2'
-                      : 'grid grid-cols-3 gap-2'
-                  }
-                >
-                  <select
-                    value={newMakerType}
-                    onChange={(e) => {
-                      const nextType = e.target.value
-                      setNewMakerType(nextType)
-                      if (nextType === 'packaged_brand') {
-                        setNewMakerCoords(null)
-                        setSelectedMatchAddress('')
-                        setParlorMatches([])
-                      }
-                    }}
-                    className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
-                  >
-                    {!isAtHome && <option value="parlor">Parlor</option>}
-                    <option value="packaged_brand">Packaged Brand</option>
-                    <option value="both">Parlor &amp; Brand</option>
-                  </select>
-
-                  {!isAtHome && newMakerType !== 'packaged_brand' && (
-                    <>
-                      <input
-                        type="text"
-                        placeholder="City"
-                        value={newMakerCity}
-                        onChange={(e) => {
-                          setNewMakerCity(e.target.value)
-                          setNewMakerCoords(null)
-                          setSelectedMatchAddress('')
-                        }}
-                        className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Country"
-                        value={newMakerCountry}
-                        onChange={(e) => {
-                          setNewMakerCountry(e.target.value)
-                          setNewMakerCoords(null)
-                          setSelectedMatchAddress('')
-                        }}
-                        className="px-2.5 py-2 rounded-xl border border-gray-200 bg-white text-xs"
-                      />
-                    </>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  disabled={creatingMaker}
-                  onClick={handleCreateMaker}
-                  className="w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-semibold disabled:opacity-50"
-                >
-                  {creatingMaker ? 'Checking & Saving...' : 'Save & Select Location'}
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <div ref={makerComboboxRef} className="relative">
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={makerSearchQuery}
-                      placeholder={
-                        isAtHome
-                          ? 'Search saved brands or Homemade...'
-                          : 'Search parlors, brands, or cities...'
-                      }
-                      onFocus={() => setShowMakerDropdown(true)}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        setMakerSearchQuery(val)
-                        setShowMakerDropdown(true)
-                        const exact = filteredMakers.find(
-                          (m) => m.name.trim().toLowerCase() === val.trim().toLowerCase()
-                        )
-                        if (exact) setSelectedMakerId(exact.id)
-                      }}
-                      className="w-full pl-9 pr-9 py-2 rounded-xl border border-gray-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-pink-400"
-                    />
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onClick={() => setShowMakerDropdown((prev) => !prev)}
-                      className="p-1 text-gray-400 hover:text-gray-600 absolute right-2 top-1/2 -translate-y-1/2"
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  {showMakerDropdown && (
-                    <div className="absolute left-0 right-0 z-30 mt-1 max-h-48 overflow-y-auto rounded-2xl border border-pink-200 bg-white shadow-xl divide-y divide-pink-50 text-xs">
-                      {filteredMakers.length > 0 ? (
-                        filteredMakers.map((m) => {
-                          const isSelected = m.id === selectedMakerId
-                          const addrText = isAtHome ? '' : formatStoreAddress(m)
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => handleSelectExistingMaker(m)}
-                              className={`w-full text-left px-3.5 py-2 hover:bg-pink-50/70 transition flex items-start justify-between gap-2 ${
-                                isSelected ? 'bg-pink-50/60' : ''
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <p className="font-extrabold text-gray-900 truncate">{m.name}</p>
-                                {addrText && (
-                                  <p className="text-[11px] text-gray-500 truncate">{addrText}</p>
-                                )}
-                              </div>
-                              {isSelected && (
-                                <Check className="w-4 h-4 text-pink-600 shrink-0 mt-0.5" />
-                              )}
-                            </button>
-                          )
-                        })
-                      ) : (
-                        <div className="px-3.5 py-2.5 text-gray-500">
-                          No matching saved {isAtHome ? 'brands' : 'places'}.
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {activeMaker && isHomemadeSelected && (
-                  <p className="text-[11px] text-amber-800 bg-amber-50/70 border border-amber-200/80 rounded-xl px-2.5 py-1.5">
-                    <strong>Homemade</strong> is for DIY scoops only.
-                  </p>
-                )}
-
-                {!isAtHome && activeMakerAddress && (
-                  <div className="px-2.5 py-1.5 rounded-xl bg-gray-50 border border-gray-100 flex items-center gap-1.5 text-[11px] text-gray-600">
-                    <MapPin className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-                    <span className="truncate">{activeMakerAddress}</span>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {isMultiFlavor && (
-            <div className="grid grid-cols-2 gap-2 p-2.5 rounded-2xl bg-pink-50/70 border border-pink-100">
-              <button
-                type="button"
-                onClick={() => setRatingMode('combo')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
-                  ratingMode === 'combo'
-                    ? 'bg-pink-500 text-white border-pink-500'
-                    : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
-                }`}
-              >
-                Combo Rating
-              </button>
-              <button
-                type="button"
-                onClick={() => setRatingMode('individual')}
-                className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
-                  ratingMode === 'individual'
-                    ? 'bg-pink-500 text-white border-pink-500'
-                    : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
-                }`}
-              >
-                Rate Individually
-              </button>
-            </div>
-          )}
-
-          {/* Flavors */}
-          <div className="space-y-2.5">
-            {flavorRows.map((row, idx) => (
-              <div
-                key={row.id}
-                className={
-                  isMultiFlavor
-                    ? 'p-3 rounded-2xl border border-gray-200 bg-gray-50/50 space-y-2.5'
-                    : 'space-y-2'
-                }
-              >
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-gray-700">
-                    {isMultiFlavor ? `Flavor #${idx + 1}` : 'Flavor Name'}
-                  </label>
-                  {isMultiFlavor && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveFlavorRow(row.id)}
-                      className="text-xs font-semibold text-gray-400 hover:text-red-600 flex items-center gap-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Remove
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    required
-                    placeholder={isMultiFlavor ? `Flavor #${idx + 1} name` : 'e.g., Honey Lavender'}
-                    value={row.name}
-                    onChange={(e) => updateFlavorRow(row.id, { name: e.target.value })}
-                    className="sm:col-span-2 w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm bg-white"
-                  />
-
-                  <select
-                    required
-                    value={row.baseStyle}
-                    onChange={(e) => updateFlavorRow(row.id, { baseStyle: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
-                  >
-                    {ICE_CREAM_STYLES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {isMultiFlavor && ratingMode === 'individual' && (
-                  <RatingSlider
-                    compact
-                    label={row.name.trim() || `Flavor #${idx + 1} Rating`}
-                    value={row.rating}
-                    onChange={(val) => updateFlavorRow(row.id, { rating: val })}
-                  />
-                )}
-              </div>
-            ))}
-
-            <button
-              type="button"
-              onClick={handleAddFlavorRow}
-              className="w-full py-2 rounded-xl border border-dashed border-pink-300 bg-pink-50/40 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center justify-center gap-1.5 transition"
-            >
-              <Plus className="w-3.5 h-3.5" /> Add Another Flavor
-            </button>
-          </div>
-
-          {(!isMultiFlavor || ratingMode === 'combo') && (
-            <RatingSlider
-              label={isMultiFlavor ? 'Combo Rating' : 'Rating'}
-              value={rating}
-              onChange={setRating}
-            />
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">Vessel</label>
-            <select
-              required
-              value={vessel}
-              onChange={(e) => setVessel(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
-            >
-              {VESSELS.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <TastingNotesPicker
-            selectedNotes={selectedNotes}
-            onToggleNote={toggleNote}
-            onAddCustomNote={handleAddCustomNote}
+        {showNearbyPicker && (
+          <NearbyParlorsPicker
+            parlors={nearbyParlors}
+            makers={makers}
+            loading={loadingNearby}
+            error={nearbyError}
+            selectingSpotId={selectingSpotId}
+            onPickParlor={handlePickNearbyParlor}
+            onClose={() => setShowNearbyPicker(false)}
           />
+        )}
 
-          <FriendTagPicker
-            candidates={mutualCandidates}
-            selectedUsers={selectedTaggedUsers}
-            onChangeSelectedUsers={setSelectedTaggedUsers}
+        {showNewMaker ? (
+          <NewMakerForm
+            isAtHome={isAtHome}
+            name={newMakerName}
+            type={newMakerType}
+            address={newMakerAddress}
+            city={newMakerCity}
+            country={newMakerCountry}
+            matches={parlorMatches}
+            searchError={parlorSearchError}
+            searching={searchingParlor}
+            submitting={creatingMaker}
+            submitLabel="Save & Select Location"
+            onNameChange={(val) => {
+              setNewMakerName(val)
+              setNewMakerCoords(null)
+              setSelectedMatchAddress('')
+            }}
+            onTypeChange={(nextType) => {
+              setNewMakerType(nextType)
+              if (nextType === 'packaged_brand') {
+                setNewMakerCoords(null)
+                setSelectedMatchAddress('')
+                setParlorMatches([])
+              }
+            }}
+            onAddressChange={(val) => {
+              setNewMakerAddress(val)
+              setSelectedMatchAddress('')
+            }}
+            onCityChange={(val) => {
+              setNewMakerCity(val)
+              setNewMakerCoords(null)
+              setSelectedMatchAddress('')
+            }}
+            onCountryChange={(val) => {
+              setNewMakerCountry(val)
+              setNewMakerCoords(null)
+              setSelectedMatchAddress('')
+            }}
+            onSearchLocation={handleSearchMatchingParlor}
+            onApplyMatch={handleApplyParlorMatch}
+            onSubmit={handleCreateMaker}
           />
+        ) : (
+          <MakerCombobox
+            makers={makers}
+            filteredMakers={filteredMakers}
+            selectedMakerId={selectedMakerId}
+            searchQuery={makerSearchQuery}
+            isOpen={showMakerDropdown}
+            isAtHome={isAtHome}
+            onOpenChange={setShowMakerDropdown}
+            onQueryChange={(val) => {
+              setMakerSearchQuery(val)
+              setShowMakerDropdown(true)
+              const exact = filteredMakers.find(
+                (m) => m.name.trim().toLowerCase() === val.trim().toLowerCase()
+              )
+              if (exact) setSelectedMakerId(exact.id)
+            }}
+            onSelectMaker={handleSelectExistingMaker}
+            homemadeHelperText={
+              activeMaker && isHomemadeSelected
+                ? 'Homemade is for DIY scoops only.'
+                : ''
+            }
+            footerAddress={activeMakerAddress}
+          />
+        )}
+      </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">
-              Comment <span className="text-gray-400 font-normal">(optional)</span>
-            </label>
-            <textarea
-              rows={2}
-              placeholder="Update your tasting notes..."
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm"
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <label className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-dashed border-gray-300 text-xs font-semibold text-gray-700 cursor-pointer hover:bg-gray-50">
-              <Camera className="w-4 h-4 text-pink-500" />
-              <span className="truncate max-w-[200px]">
-                {photoFile ? photoFile.name : photoUrl ? 'Replace Photo' : 'Add Photo'}
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
-              />
-            </label>
-
-            {(photoUrl || photoFile) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPhotoUrl(null)
-                  setPhotoFile(null)
-                }}
-                className="px-3 py-2 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 flex items-center gap-1"
-              >
-                <Trash2 className="w-3.5 h-3.5" /> Remove Photo
-              </button>
-            )}
-          </div>
-        </form>
-
-        {/* Sticky Footer */}
-        <div className="sticky bottom-0 z-20 bg-white/95 backdrop-blur-xs px-5 py-3.5 border-t border-gray-100">
+      {isMultiFlavor && (
+        <div className="grid grid-cols-2 gap-2 p-2.5 rounded-2xl bg-pink-50/70 border border-pink-100">
           <button
             type="button"
-            disabled={saving}
-            onClick={() => formRef.current?.requestSubmit()}
-            className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 text-white font-bold text-sm shadow-sm transition disabled:opacity-50"
+            onClick={() => setRatingMode('combo')}
+            className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+              ratingMode === 'combo'
+                ? 'bg-pink-500 text-white border-pink-500'
+                : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+            }`}
           >
-            {saving ? 'Saving Changes...' : 'Save Changes'}
+            Combo Rating
+          </button>
+          <button
+            type="button"
+            onClick={() => setRatingMode('individual')}
+            className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+              ratingMode === 'individual'
+                ? 'bg-pink-500 text-white border-pink-500'
+                : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+            }`}
+          >
+            Rate Individually
           </button>
         </div>
+      )}
+
+      <div className="space-y-2.5">
+        {flavorRows.map((row, idx) => (
+          <div
+            key={row.id}
+            className={
+              isMultiFlavor
+                ? 'p-3 rounded-2xl border border-gray-200 bg-gray-50/50 space-y-2.5'
+                : 'space-y-2'
+            }
+          >
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-gray-700">
+                {isMultiFlavor ? `Flavor #${idx + 1}` : 'Flavor Name'}
+              </label>
+              {isMultiFlavor && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveFlavorRow(row.id)}
+                  className="text-xs font-semibold text-gray-400 hover:text-red-600 flex items-center gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Remove
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="text"
+                required
+                placeholder={
+                  isMultiFlavor
+                    ? `Flavor #${idx + 1} name`
+                    : 'e.g., Honey Lavender'
+                }
+                value={row.name}
+                onChange={(e) =>
+                  updateFlavorRow(row.id, { name: e.target.value })
+                }
+                className="sm:col-span-2 w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm bg-white"
+              />
+
+              <select
+                required
+                value={row.baseStyle}
+                onChange={(e) =>
+                  updateFlavorRow(row.id, { baseStyle: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
+              >
+                {ICE_CREAM_STYLES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {isMultiFlavor && ratingMode === 'individual' && (
+              <RatingSlider
+                compact
+                label={row.name.trim() || `Flavor #${idx + 1} Rating`}
+                value={row.rating}
+                onChange={(val) => updateFlavorRow(row.id, { rating: val })}
+              />
+            )}
+          </div>
+        ))}
+
+        <button
+          type="button"
+          onClick={handleAddFlavorRow}
+          className="w-full py-2 rounded-xl border border-dashed border-pink-300 bg-pink-50/40 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+        >
+          <Plus className="w-3.5 h-3.5" /> Add Another Flavor
+        </button>
       </div>
-    </div>
+
+      {(!isMultiFlavor || ratingMode === 'combo') && (
+        <RatingSlider
+          label={isMultiFlavor ? 'Combo Rating' : 'Rating'}
+          value={rating}
+          onChange={setRating}
+        />
+      )}
+
+      <div>
+        <label className="block text-xs font-semibold text-gray-700 mb-1">
+          Vessel
+        </label>
+        <select
+          required
+          value={vessel}
+          onChange={(e) => setVessel(e.target.value)}
+          className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
+        >
+          {VESSELS.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <TastingNotesPicker
+        selectedNotes={selectedNotes}
+        onToggleNote={toggleNote}
+        onAddCustomNote={handleAddCustomNote}
+      />
+
+      <FriendTagPicker
+        candidates={mutualCandidates}
+        selectedUsers={selectedTaggedUsers}
+        onChangeSelectedUsers={setSelectedTaggedUsers}
+      />
+
+      <div>
+        <label className="block text-xs font-semibold text-gray-700 mb-1">
+          Comment <span className="text-gray-400 font-normal">(optional)</span>
+        </label>
+        <textarea
+          rows={2}
+          placeholder="Update your tasting notes..."
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+          className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm"
+        />
+      </div>
+
+      <PhotoUploadRow
+        photoFile={photoFile}
+        photoUrl={photoUrl}
+        onSelectFile={setPhotoFile}
+        onRemovePhoto={() => {
+          setPhotoUrl(null)
+          setPhotoFile(null)
+        }}
+      />
+    </ModalShell>
   )
 }
