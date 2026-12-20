@@ -4,6 +4,7 @@ import { compressScoopImage } from '../lib/imageUtils'
 import { geocodeLocationQuery, suggestParlorLocations } from '../lib/parlorSearch'
 import { normalizeIceCreamStyle } from '../lib/flavorBreakdown'
 import { ICE_CREAM_STYLES, VESSELS, DEFAULT_TASTING_NOTES } from '../constants/iceCreamOptions'
+import { getCheckInTags } from '../lib/checkinTags'
 import {
   formatStoreAddress,
   HOMEMADE_MAKER_NAME,
@@ -22,6 +23,7 @@ import {
   ChevronDown,
   ChefHat,
   Loader2,
+  UserPlus,
 } from 'lucide-react'
 
 const RATING_VALUES = Array.from({ length: 11 }, (_, idx) => idx * 0.5)
@@ -91,6 +93,41 @@ function formatMakerTypeLabel(type) {
   if (type === 'parlor') return 'Parlor'
   if (type === 'packaged_brand') return 'Brand'
   return 'Parlor & Brand'
+}
+
+async function syncCheckInTags(checkinId, taggedUserIds) {
+  const uniqueIds = Array.from(new Set((taggedUserIds || []).filter(Boolean)))
+  const { data: existingRows, error: readErr } = await supabase
+    .from('check_in_tags')
+    .select('tagged_user_id')
+    .eq('checkin_id', checkinId)
+
+  if (readErr) throw readErr
+
+  const existingIds = new Set((existingRows || []).map((r) => r.tagged_user_id))
+  const nextIds = new Set(uniqueIds)
+
+  const toDelete = [...existingIds].filter((id) => !nextIds.has(id))
+  const toInsert = [...nextIds].filter((id) => !existingIds.has(id))
+
+  if (toDelete.length > 0) {
+    const { error: delErr } = await supabase
+      .from('check_in_tags')
+      .delete()
+      .eq('checkin_id', checkinId)
+      .in('tagged_user_id', toDelete)
+    if (delErr) throw delErr
+  }
+
+  if (toInsert.length > 0) {
+    const { error: insErr } = await supabase.from('check_in_tags').insert(
+      toInsert.map((tagged_user_id) => ({
+        checkin_id: checkinId,
+        tagged_user_id,
+      }))
+    )
+    if (insErr) throw insErr
+  }
 }
 
 function buildInitialStateFromItem(item) {
@@ -206,6 +243,15 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [parlorSearchError, setParlorSearchError] = useState('')
   const [creatingMaker, setCreatingMaker] = useState(false)
 
+  // Tagged users (mutual follows)
+  const [mutualCandidates, setMutualCandidates] = useState([])
+  const [selectedTaggedUsers, setSelectedTaggedUsers] = useState(() => {
+    const pre = Array.isArray(item?.tagged_users) ? item.tagged_users : []
+    return pre.filter((u) => u?.id)
+  })
+  const [tagQuery, setTagQuery] = useState('')
+  const [showTagDropdown, setShowTagDropdown] = useState(false)
+
   const [vessel, setVessel] = useState(() => item.vessel || VESSELS[0] || '')
   const [selectedNotes, setSelectedNotes] = useState(
     Array.isArray(item.tasting_notes) ? item.tasting_notes : []
@@ -218,6 +264,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [errorMsg, setErrorMsg] = useState('')
 
   const makerComboboxRef = useRef(null)
+  const tagComboboxRef = useRef(null)
   const isMultiFlavor = flavorRows.length > 1
 
   useEffect(() => {
@@ -225,10 +272,71 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       if (makerComboboxRef.current && !makerComboboxRef.current.contains(e.target)) {
         setShowMakerDropdown(false)
       }
+      if (tagComboboxRef.current && !tagComboboxRef.current.contains(e.target)) {
+        setShowTagDropdown(false)
+      }
     }
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
+
+  useEffect(() => {
+    let active = true
+    async function loadMutualsAndExistingTags() {
+      if (!userId) return
+      const [{ data: followsRows }, existingTags] = await Promise.all([
+        supabase
+          .from('follows')
+          .select('follower_id, following_id')
+          .or(`follower_id.eq.${userId},following_id.eq.${userId}`),
+        (async () => {
+          try {
+            return await getCheckInTags(item.id)
+          } catch {
+            return []
+          }
+        })(),
+      ])
+
+      if (!active) return
+
+      const following = new Set()
+      const followers = new Set()
+      for (const row of followsRows || []) {
+        if (row.follower_id === userId) following.add(row.following_id)
+        if (row.following_id === userId) followers.add(row.follower_id)
+      }
+      const mutualIds = [...following].filter((id) => followers.has(id) && id !== userId)
+
+      if (mutualIds.length > 0) {
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('id, username, avatar_url')
+          .in('id', mutualIds)
+          .order('username', { ascending: true })
+        if (active && Array.isArray(profiles)) {
+          setMutualCandidates(profiles)
+        }
+      }
+
+      if (Array.isArray(existingTags) && existingTags.length > 0) {
+        const mapped = existingTags
+          .map((r) => {
+            const p = r?.profiles || r?.tagged_profile || r
+            const id = r?.tagged_user_id || p?.id
+            if (!id) return null
+            return { id, username: p?.username || 'scooper', avatar_url: p?.avatar_url || null }
+          })
+          .filter(Boolean)
+        if (active) setSelectedTaggedUsers(mapped)
+      }
+    }
+
+    loadMutualsAndExistingTags()
+    return () => {
+      active = false
+    }
+  }, [userId, item.id])
 
   useEffect(() => {
     let active = true
@@ -253,6 +361,14 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       active = false
     }
   }, [initialMaker?.name, selectedMakerId])
+
+  const filteredTagCandidates = useMemo(() => {
+    const selectedIds = new Set(selectedTaggedUsers.map((u) => u.id))
+    const q = tagQuery.trim().toLowerCase()
+    return mutualCandidates
+      .filter((u) => !selectedIds.has(u.id))
+      .filter((u) => !q || String(u.username || '').toLowerCase().includes(q))
+  }, [mutualCandidates, selectedTaggedUsers, tagQuery])
 
   function mergeMakerList(prev, incoming) {
     const normalizedIncoming = incoming.name.trim().toLowerCase()
@@ -836,6 +952,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         .eq('user_id', userId)
 
       if (updateError) throw updateError
+
+      await syncCheckInTags(
+        item.id,
+        selectedTaggedUsers.map((u) => u.id)
+      )
+
       onSaved()
       onClose()
     } catch (err) {
@@ -960,18 +1082,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
               </div>
             </div>
 
-            <p className="text-[11px] text-gray-500 mb-1.5">
-              <strong>Homemade (DIY)</strong> is only for ice cream you made yourself. For store-bought pints or brands, search or add the brand.
-            </p>
-
             {showNewMaker ? (
               <div className="p-3 rounded-2xl bg-pink-50/60 border border-pink-100 space-y-2.5">
-                {isAtHome && (
-                  <p className="text-[11px] font-semibold text-pink-800">
-                    At-home entries can only be saved as a Packaged Brand or Parlor &amp; Brand.
-                  </p>
-                )}
-
                 <div className="flex gap-1.5">
                   <input
                     type="text"
@@ -1347,6 +1459,78 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
               </div>
             </div>
           )}
+
+          {/* Tag Mutual Friends */}
+          <div ref={tagComboboxRef} className="space-y-1.5">
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+              <UserPlus className="w-3.5 h-3.5 text-pink-500" />
+              <span>Tagged Friends (Mutual Follows)</span>
+            </label>
+
+            {selectedTaggedUsers.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {selectedTaggedUsers.map((u) => (
+                  <span
+                    key={u.id}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pink-50 border border-pink-200 text-xs font-bold text-pink-700"
+                  >
+                    <span>@{u.username}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedTaggedUsers((prev) => prev.filter((item) => item.id !== u.id))
+                      }
+                      className="hover:text-pink-900"
+                      aria-label={`Remove @${u.username}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="relative">
+              <input
+                type="text"
+                value={tagQuery}
+                onFocus={() => setShowTagDropdown(true)}
+                onChange={(e) => {
+                  setTagQuery(e.target.value)
+                  setShowTagDropdown(true)
+                }}
+                placeholder="Search mutual followers to tag..."
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-pink-400"
+              />
+
+              {showTagDropdown && (
+                <div className="absolute left-0 right-0 z-30 mt-1 max-h-36 overflow-y-auto rounded-xl border border-pink-200 bg-white shadow-lg divide-y divide-pink-50 text-xs">
+                  {filteredTagCandidates.length > 0 ? (
+                    filteredTagCandidates.map((candidate) => (
+                      <button
+                        key={candidate.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTaggedUsers((prev) => [...prev, candidate])
+                          setTagQuery('')
+                          setShowTagDropdown(false)
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-pink-50 font-semibold text-gray-800"
+                      >
+                        @{candidate.username}
+                      </button>
+                    ))
+                  ) : (
+                    <div className="px-3 py-2 text-gray-400">
+                      {mutualCandidates.length === 0
+                        ? 'No mutual followers yet.'
+                        : 'No matching mutual followers.'}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
 
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1">Vessel (Required)</label>

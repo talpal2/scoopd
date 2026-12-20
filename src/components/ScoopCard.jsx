@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
 import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from './LogScoopModal'
 import ScoopReactionsModal from './ScoopReactionsModal'
+import { getCheckInTags } from '../lib/checkinTags'
 import {
   MessageCircle,
   Send,
@@ -17,6 +18,7 @@ import {
   MapPin,
   Maximize2,
   Sparkles,
+  UserPlus,
 } from 'lucide-react'
 
 function formatCheckInRating(value) {
@@ -71,6 +73,27 @@ function getBadgeDetailCopy(badge) {
   return tierLabel ? `${base} (${tierLabel})` : base
 }
 
+function normalizeInitialTags(item) {
+  const raw = Array.isArray(item?.tagged_users)
+    ? item.tagged_users
+    : Array.isArray(item?.check_in_tags)
+      ? item.check_in_tags
+      : []
+
+  return raw
+    .map((entry) => {
+      const profile = entry?.profiles || entry?.tagged_user || entry
+      const id = entry?.tagged_user_id || profile?.id || entry?.id
+      if (!id) return null
+      return {
+        id,
+        username: profile?.username || entry?.username || 'scooper',
+        avatar_url: profile?.avatar_url || entry?.avatar_url || null,
+      }
+    })
+    .filter(Boolean)
+}
+
 export default function ScoopCard({
   item,
   flavorStats,
@@ -94,6 +117,7 @@ export default function ScoopCard({
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [activeBadgeIndex, setActiveBadgeIndex] = useState(0)
+  const [taggedUsers, setTaggedUsers] = useState(() => normalizeInitialTags(item))
 
   const serverReactions = Array.isArray(item.reactions) ? item.reactions : []
   const [optimisticReactions, setOptimisticReactions] = useState(serverReactions)
@@ -101,6 +125,44 @@ export default function ScoopCard({
   useEffect(() => {
     setOptimisticReactions(Array.isArray(item.reactions) ? item.reactions : [])
   }, [item.id, item.reactions])
+
+  useEffect(() => {
+    const preloaded = normalizeInitialTags(item)
+    setTaggedUsers(preloaded)
+
+    if (
+      preloaded.length > 0 ||
+      Array.isArray(item?.tagged_users) ||
+      Array.isArray(item?.check_in_tags) ||
+      !item?.id
+    ) {
+      return
+    }
+
+    let active = true
+    getCheckInTags(item.id)
+      .then((rows) => {
+        if (!active || !Array.isArray(rows)) return
+        const mapped = rows
+          .map((r) => {
+            const p = r?.profiles || r?.tagged_profile || r
+            const id = r?.tagged_user_id || p?.id
+            if (!id) return null
+            return {
+              id,
+              username: p?.username || r?.username || 'scooper',
+              avatar_url: p?.avatar_url || null,
+            }
+          })
+          .filter(Boolean)
+        setTaggedUsers(mapped)
+      })
+      .catch(() => {})
+
+    return () => {
+      active = false
+    }
+  }, [item.id, item.tagged_users, item.check_in_tags])
 
   const cardMenuRef = useRef(null)
   const modalMenuRef = useRef(null)
@@ -360,6 +422,32 @@ export default function ScoopCard({
     }
   }
 
+  function renderTaggedUsersRow({ closeModalOnClick = false } = {}) {
+    if (!Array.isArray(taggedUsers) || taggedUsers.length === 0) return null
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-500">
+          <UserPlus className="w-3 h-3 text-pink-500" />
+          <span>With</span>
+        </span>
+        {taggedUsers.map((user) => (
+          <button
+            key={user.id}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              if (closeModalOnClick) closeExpandedCard()
+              onSelectUser && onSelectUser(user.id)
+            }}
+            className="px-2 py-0.5 rounded-full bg-pink-50/80 hover:bg-pink-100 border border-pink-200/80 text-[11px] font-bold text-pink-700 transition"
+          >
+            @{user.username}
+          </button>
+        ))}
+      </div>
+    )
+  }
+
   function renderAuthorSummary({ onUserClick } = {}) {
     return (
       <div className="min-w-0">
@@ -423,7 +511,7 @@ export default function ScoopCard({
                   type="button"
                   onClick={() => {
                     closeExpandedCard()
-                    onEdit(item)
+                    onEdit({ ...item, tagged_users: taggedUsers })
                   }}
                   className="w-full px-3 py-2 text-left text-gray-700 hover:bg-pink-50/70 font-semibold flex items-center gap-2"
                 >
@@ -577,6 +665,21 @@ export default function ScoopCard({
           <MessageCircle className="w-3.5 h-3.5" />
           <span>{comments.length}</span>
         </button>
+
+        {taggedUsers.length > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              openExpandedCard()
+            }}
+            title="View tagged scoopers"
+            className="ml-auto px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-pink-100 bg-pink-50/50 text-pink-700 hover:bg-pink-50 flex items-center gap-1"
+          >
+            <UserPlus className="w-3 h-3" />
+            <span>{taggedUsers.length}</span>
+          </button>
+        )}
       </div>
     )
   }
@@ -626,6 +729,7 @@ export default function ScoopCard({
           )}
 
           {renderParlorLine()}
+          {renderTaggedUsersRow()}
 
           {flavorAvg && (
             <button
@@ -858,6 +962,8 @@ export default function ScoopCard({
                 </button>
               )}
             </div>
+
+            {renderTaggedUsersRow({ closeModalOnClick: true })}
 
             {flavorAvg && (
               <p className="text-[11px] text-amber-800 font-semibold">

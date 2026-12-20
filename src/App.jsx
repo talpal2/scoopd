@@ -37,6 +37,10 @@ const PULL_THRESHOLD = 72
 const CHECK_IN_SELECT = `
   *,
   profiles (username, display_name, avatar_url),
+  check_in_tags (
+    tagged_user_id,
+    profiles (id, username, display_name, avatar_url)
+),
   flavors (
     name,
     base_style,

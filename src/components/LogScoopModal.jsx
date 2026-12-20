@@ -22,6 +22,7 @@ import {
   ChefHat,
   Check,
   ChevronDown,
+  UserPlus,
 } from 'lucide-react'
 
 export const SCOOPD_AT_HOME_LABEL = "Scoop'd at Home!"
@@ -414,6 +415,12 @@ export default function LogScoopModal({
   const [selectingSpotId, setSelectingSpotId] = useState(null)
   const [selectingHomemade, setSelectingHomemade] = useState(false)
 
+  // Tagged users (mutual follows)
+  const [mutualCandidates, setMutualCandidates] = useState([])
+  const [selectedTaggedUsers, setSelectedTaggedUsers] = useState([])
+  const [tagQuery, setTagQuery] = useState('')
+  const [showTagDropdown, setShowTagDropdown] = useState(false)
+
   const [flavors, setFlavors] = useState(() => [createFlavorEntry()])
   const [ratingMode, setRatingMode] = useState('combo')
   const [comboRating, setComboRating] = useState(4.0)
@@ -434,6 +441,7 @@ export default function LogScoopModal({
   const initializedRef = useRef(false)
   const cityDropdownRef = useRef(null)
   const makerComboboxRef = useRef(null)
+  const tagComboboxRef = useRef(null)
 
   const isMultiFlavor = flavors.length > 1
   const targetMakerName = (selectedParlor?.name || initialMakerName || '').trim()
@@ -460,10 +468,56 @@ export default function LogScoopModal({
       if (makerComboboxRef.current && !makerComboboxRef.current.contains(e.target)) {
         setShowMakerDropdown(false)
       }
+      if (tagComboboxRef.current && !tagComboboxRef.current.contains(e.target)) {
+        setShowTagDropdown(false)
+      }
     }
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
+
+  useEffect(() => {
+    let active = true
+    async function loadMutualFollowers() {
+      if (!userId) return
+      const { data: followsRows } = await supabase
+        .from('follows')
+        .select('follower_id, following_id')
+        .or(`follower_id.eq.${userId},following_id.eq.${userId}`)
+
+      if (!active) return
+      const following = new Set()
+      const followers = new Set()
+      for (const row of followsRows || []) {
+        if (row.follower_id === userId) following.add(row.following_id)
+        if (row.following_id === userId) followers.add(row.follower_id)
+      }
+      const mutualIds = [...following].filter((id) => followers.has(id) && id !== userId)
+      if (mutualIds.length === 0) return
+
+      const { data: profiles } = await supabase
+        .from('profiles')
+        .select('id, username, avatar_url')
+        .in('id', mutualIds)
+        .order('username', { ascending: true })
+
+      if (active && Array.isArray(profiles)) {
+        setMutualCandidates(profiles)
+      }
+    }
+    loadMutualFollowers()
+    return () => {
+      active = false
+    }
+  }, [userId])
+
+  const filteredTagCandidates = useMemo(() => {
+    const selectedIds = new Set(selectedTaggedUsers.map((u) => u.id))
+    const q = tagQuery.trim().toLowerCase()
+    return mutualCandidates
+      .filter((u) => !selectedIds.has(u.id))
+      .filter((u) => !q || String(u.username || '').toLowerCase().includes(q))
+  }, [mutualCandidates, selectedTaggedUsers, tagQuery])
 
   useEffect(() => {
     if (isAtHome) {
@@ -1533,6 +1587,8 @@ export default function LogScoopModal({
         checkin_lng: isAtHome ? null : (shopCoords?.lng ?? null),
       }
 
+      let createdCheckInId = null
+
       if (isMultiFlavor && ratingMode === 'individual') {
         const resolvedItems = []
         for (const entry of flavors) {
@@ -1552,60 +1608,85 @@ export default function LogScoopModal({
           resolvedItems.length
         const snappedAvg = sanitizeRating(avgRating, 4.0)
 
-        const { error: checkinError } = await supabase.from('check_ins').insert({
-          ...baseCheckInPayload,
-          flavor_id: resolvedItems[0].flavor_id,
-          rating: snappedAvg,
-          flavor_breakdown: {
-            mode: 'individual',
-            items: resolvedItems,
-          },
-        })
+        const { data: created, error: checkinError } = await supabase
+          .from('check_ins')
+          .insert({
+            ...baseCheckInPayload,
+            flavor_id: resolvedItems[0].flavor_id,
+            rating: snappedAvg,
+            flavor_breakdown: {
+              mode: 'individual',
+              items: resolvedItems,
+            },
+          })
+          .select('id')
+          .single()
         if (checkinError) throw checkinError
+        createdCheckInId = created?.id
       } else if (isMultiFlavor && ratingMode === 'combo') {
         const comboName = flavors.map((f) => f.name.trim()).join(' + ')
         const flavorId = await resolveFlavorId(flavors[0], comboName)
         const safeComboRating = sanitizeRating(comboRating, 4.0)
 
-        const { error: checkinError } = await supabase.from('check_ins').insert({
-          ...baseCheckInPayload,
-          flavor_id: flavorId,
-          rating: safeComboRating,
-          flavor_breakdown: {
-            mode: 'combo',
-            items: [
-              {
-                flavor_id: flavorId,
-                name: comboName,
-                base_style: flavors[0].baseStyle,
-                rating: safeComboRating,
-              },
-            ],
-          },
-        })
+        const { data: created, error: checkinError } = await supabase
+          .from('check_ins')
+          .insert({
+            ...baseCheckInPayload,
+            flavor_id: flavorId,
+            rating: safeComboRating,
+            flavor_breakdown: {
+              mode: 'combo',
+              items: [
+                {
+                  flavor_id: flavorId,
+                  name: comboName,
+                  base_style: flavors[0].baseStyle,
+                  rating: safeComboRating,
+                },
+              ],
+            },
+          })
+          .select('id')
+          .single()
         if (checkinError) throw checkinError
+        createdCheckInId = created?.id
       } else {
         const singleName = flavors[0].name.trim()
         const flavorId = await resolveFlavorId(flavors[0], singleName)
         const safeSingleRating = sanitizeRating(flavors[0].rating, 4.0)
 
-        const { error: checkinError } = await supabase.from('check_ins').insert({
-          ...baseCheckInPayload,
-          flavor_id: flavorId,
-          rating: safeSingleRating,
-          flavor_breakdown: {
-            mode: 'single',
-            items: [
-              {
-                flavor_id: flavorId,
-                name: singleName,
-                base_style: flavors[0].baseStyle,
-                rating: safeSingleRating,
-              },
-            ],
-          },
-        })
+        const { data: created, error: checkinError } = await supabase
+          .from('check_ins')
+          .insert({
+            ...baseCheckInPayload,
+            flavor_id: flavorId,
+            rating: safeSingleRating,
+            flavor_breakdown: {
+              mode: 'single',
+              items: [
+                {
+                  flavor_id: flavorId,
+                  name: singleName,
+                  base_style: flavors[0].baseStyle,
+                  rating: safeSingleRating,
+                },
+              ],
+            },
+          })
+          .select('id')
+          .single()
         if (checkinError) throw checkinError
+        createdCheckInId = created?.id
+      }
+
+      if (createdCheckInId && selectedTaggedUsers.length > 0) {
+        const { error: tagErr } = await supabase.from('check_in_tags').insert(
+          selectedTaggedUsers.map((u) => ({
+            checkin_id: createdCheckInId,
+            tagged_user_id: u.id,
+          }))
+        )
+        if (tagErr) throw tagErr
       }
 
       onSaved()
@@ -2447,6 +2528,74 @@ export default function LogScoopModal({
               </div>
             </div>
           )}
+
+          {/* Tag Mutual Friends */}
+          <div ref={tagComboboxRef} className="space-y-1.5">
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+              <UserPlus className="w-3.5 h-3.5 text-pink-500" />
+              <span>Tag Friends (Mutual Follows)</span>
+            </label>
+            {selectedTaggedUsers.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {selectedTaggedUsers.map((u) => (
+                  <span
+                    key={u.id}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pink-50 border border-pink-200 text-xs font-bold text-pink-700"
+                  >
+                    <span>@{u.username}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedTaggedUsers((prev) => prev.filter((item) => item.id !== u.id))
+                      }
+                      aria-label={`Remove @${u.username}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="relative">
+              <input
+                type="text"
+                value={tagQuery}
+                onFocus={() => setShowTagDropdown(true)}
+                onChange={(e) => {
+                  setTagQuery(e.target.value)
+                  setShowTagDropdown(true)
+                }}
+                placeholder="Search mutual followers to tag..."
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-pink-400"
+              />
+              {showTagDropdown && (
+                <div className="absolute left-0 right-0 z-30 mt-1 max-h-36 overflow-y-auto rounded-xl border border-pink-200 bg-white shadow-lg divide-y divide-pink-50 text-xs">
+                  {filteredTagCandidates.length > 0 ? (
+                    filteredTagCandidates.map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTaggedUsers((prev) => [...prev, u])
+                          setTagQuery('')
+                          setShowTagDropdown(false)
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-pink-50 font-semibold text-gray-800"
+                      >
+                        @{u.username}
+                      </button>
+                    ))
+                  ) : (
+                    <div className="px-3 py-2 text-gray-400">
+                      {mutualCandidates.length === 0
+                        ? 'No mutual followers yet.'
+                        : 'No matching mutual followers.'}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
