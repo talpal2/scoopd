@@ -257,12 +257,12 @@ export const BADGE_DEFINITIONS = [
     category: 'Scoop Volume Milestones',
     getCurrent: ({ checkIns }) => checkIns.length,
     tiers: [
-      { name: 'First Scoop', description: 'Log your very first check-in.', emoji: '🍦', target: 1 },
-      { name: 'Sundae Regular', description: 'Log 10 scoops.', emoji: '🍨', target: 10 },
-      { name: 'Pint Club', description: 'Log 25 scoops.', emoji: '🫙', target: 25 },
-      { name: 'Creamery Legend', description: 'Log 50 scoops.', emoji: '🏅', target: 50 },
-      { name: 'Ice Cream Archivist', description: 'Log 100 scoops.', emoji: '📚', target: 100 },
-      { name: "Scoop'd Grand Master", description: 'Log 175 scoops.', emoji: '👑', target: 175 },
+      { name: 'First Scoop', description: 'Log your very first check-in', emoji: '🍦', target: 1 },
+      { name: 'Sundae Regular', description: 'Log 10 scoops', emoji: '🍨', target: 10 },
+      { name: 'Pint Club', description: 'Log 25 scoops', emoji: '🫙', target: 25 },
+      { name: 'Creamery Legend', description: 'Log 50 scoops', emoji: '🏅', target: 50 },
+      { name: 'Ice Cream Archivist', description: 'Log 100 scoops', emoji: '📚', target: 100 },
+      { name: "Scoop'd Grand Master", description: 'Log 175 scoops', emoji: '👑', target: 175 },
     ],
   }),
 
@@ -274,31 +274,31 @@ export const BADGE_DEFINITIONS = [
     tiers: [
       {
         name: 'Just a taste',
-        description: "Log 1 check-in Scoop'd at Home.",
+        description: "Log 1 check-in Scoop'd at Home",
         emoji: '🏠',
         target: 1,
       },
       {
         name: "They won't notice one scoop",
-        description: "Log 5 check-ins Scoop'd at Home.",
+        description: "Log 5 check-ins Scoop'd at Home",
         emoji: '🥄',
         target: 5,
       },
       {
         name: 'Just one scoop',
-        description: "Log 10 check-ins Scoop'd at Home.",
+        description: "Log 10 check-ins Scoop'd at Home",
         emoji: '🍨',
         target: 10,
       },
       {
         name: 'The whole pint',
-        description: "Log 20 check-ins Scoop'd at Home.",
+        description: "Log 20 check-ins Scoop'd at Home",
         emoji: '🫙',
         target: 20,
       },
       {
         name: 'A whole Gallon!?',
-        description: "Log 45+ check-ins Scoop'd at Home.",
+        description: "Log 45+ check-ins Scoop'd at Home",
         emoji: '🫗',
         target: 45,
       },
@@ -312,10 +312,10 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ checkIns }) =>
       countByPredicate(checkIns, (c) => getVesselText(c).includes('waffle')),
     tiers: [
-      { name: 'Waffle Casual', description: 'Log 5 scoops in a waffle cone.', emoji: '🧇', target: 5 },
-      { name: 'Waffle Pro', description: 'Log 10 scoops in a waffle cone.', emoji: '🧇', target: 10 },
-      { name: 'Waffle All-Star', description: 'Log 25 scoops in a waffle cone.', emoji: '🧇', target: 25 },
-      { name: 'Waffle Connoisseur', description: 'Log 50 scoops in a waffle cone.', emoji: '🧇', target: 50 },
+      { name: 'Waffle Casual', description: 'Log 5 scoops in a waffle cone', emoji: '🧇', target: 5 },
+      { name: 'Waffle Pro', description: 'Log 10 scoops in a waffle cone', emoji: '🧇', target: 10 },
+      { name: 'Waffle All-Star', description: 'Log 25 scoops in a waffle cone', emoji: '🧇', target: 25 },
+      { name: 'Waffle Connoisseur', description: 'Log 50 scoops in a waffle cone', emoji: '🧇', target: 50 },
     ],
   }),
   makeTieredBadge({
@@ -324,16 +324,16 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ checkIns }) =>
       countByPredicate(checkIns, (c) => getVesselText(c).includes('cup')),
     tiers: [
-      { name: 'Kiddie Cup', description: 'Log 5 scoops in a cup.', emoji: '👶', target: 5 },
-      { name: 'Teenage Cup', description: 'Log 10 scoops in a cup.', emoji: '👦', target: 10 },
-      { name: 'Adult Cup', description: 'Log 25 scoops in a cup.', emoji: '👨', target: 25 },
-      { name: 'Grandfather Cup', description: 'Log 50 scoops in a cup.', emoji: '👴', target: 50 },
+      { name: 'Kiddie Cup', description: 'Log 5 scoops in a cup', emoji: '👶', target: 5 },
+      { name: 'Teenage Cup', description: 'Log 10 scoops in a cup', emoji: '👦', target: 10 },
+      { name: 'Adult Cup', description: 'Log 25 scoops in a cup', emoji: '👨', target: 25 },
+      { name: 'Grandfather Cup', description: 'Log 50 scoops in a cup', emoji: '👴', target: 50 },
     ],
   }),
   makeStandaloneBadge({
     id: 'sugar_cone_purist',
     name: 'Sugar Cone Purist',
-    description: 'Log 10 scoops in a sugar cone.',
+    description: 'Log 10 scoops in a sugar cone',
     category: 'Vessel & Cone Badges',
     emoji: '🍬',
     target: 10,
@@ -343,7 +343,7 @@ export const BADGE_DEFINITIONS = [
   makeStandaloneBadge({
     id: 'cake_cone_purist',
     name: 'Cake Cone Purist',
-    description: 'Log 10 scoops in a cake cone.',
+    description: 'Log 10 scoops in a cake cone',
     category: 'Vessel & Cone Badges',
     emoji: '🎂',
     target: 10,
@@ -353,7 +353,7 @@ export const BADGE_DEFINITIONS = [
   makeStandaloneBadge({
     id: 'dont_tell_mom',
     name: "Don't Tell Mom",
-    description: 'Log 5 scoops from a Pint vessel.',
+    description: 'Log 5 scoops from a Pint vessel',
     category: 'Vessel & Cone Badges',
     emoji: '🤫',
     target: 5,
@@ -367,9 +367,9 @@ export const BADGE_DEFINITIONS = [
     category: 'Flavor & Combo Creativity',
     getCurrent: ({ checkIns }) => countUniqueFlavors(checkIns),
     tiers: [
-      { name: 'Flavor Adventurer', description: 'Log 10 unique flavors.', emoji: '🧭', target: 10 },
-      { name: 'Flavor Chemist', description: 'Log 25 unique flavors.', emoji: '🧪', target: 25 },
-      { name: 'Flavor Thrill Seeker', description: 'Log 50 unique flavors.', emoji: '🎢', target: 50 },
+      { name: 'Flavor Adventurer', description: 'Log 10 unique flavors', emoji: '🧭', target: 10 },
+      { name: 'Flavor Chemist', description: 'Log 25 unique flavors', emoji: '🧪', target: 25 },
+      { name: 'Flavor Thrill Seeker', description: 'Log 50 unique flavors', emoji: '🎢', target: 50 },
     ],
   }),
   makeTieredBadge({
@@ -377,14 +377,14 @@ export const BADGE_DEFINITIONS = [
     category: 'Flavor & Combo Creativity',
     getCurrent: ({ checkIns }) => countByPredicate(checkIns, isComboScoop),
     tiers: [
-      { name: 'Double Trouble', description: 'Log 5 combo scoops.', emoji: '✌️', target: 5 },
-      { name: 'Combo Architect', description: 'Log 20 combo scoops.', emoji: '🏗️', target: 20 },
+      { name: 'Double Trouble', description: 'Log 5 combo scoops', emoji: '✌️', target: 5 },
+      { name: 'Combo Architect', description: 'Log 20 combo scoops', emoji: '🏗️', target: 20 },
     ],
   }),
   makeStandaloneBadge({
     id: 'style_hopper',
     name: 'Style Hopper',
-    description: 'Log scoops across 4+ base styles.',
+    description: 'Log scoops across 4+ base styles',
     category: 'Flavor & Combo Creativity',
     emoji: '🎨',
     target: 4,
@@ -394,7 +394,7 @@ export const BADGE_DEFINITIONS = [
   makeStandaloneBadge({
     id: 'tasting_note_poet',
     name: 'Tasting Note Poet',
-    description: 'Tag tasting notes on 15 different scoops.',
+    description: 'Tag tasting notes on 15 different scoops',
     category: 'Flavor & Combo Creativity',
     emoji: '✍️',
     target: 15,
@@ -403,7 +403,7 @@ export const BADGE_DEFINITIONS = [
   {
     id: 'no_skip_critic',
     name: 'No-Skip Critic',
-    description: 'Rate a full 5.0 and leave a 1.0 / 1.5 hot take.',
+    description: 'Rate a full 5.0 and leave a 1.0 / 1.5 hot take',
     category: 'Flavor & Combo Creativity',
     emoji: '⚖️',
     isTiered: false,
@@ -442,8 +442,8 @@ export const BADGE_DEFINITIONS = [
         (c) => normalizeStr(c?.flavors?.makers?.country)
       ),
     tiers: [
-      { name: 'Passport Scooper', description: 'Log scoops in 2+ countries.', emoji: '🛂', target: 2 },
-      { name: 'Globe Trotter', description: 'Log scoops in 5+ countries.', emoji: '🌍', target: 5 },
+      { name: 'Passport Scooper', description: 'Log scoops in 2+ countries', emoji: '🛂', target: 2 },
+      { name: 'Globe Trotter', description: 'Log scoops in 5+ countries', emoji: '🌍', target: 5 },
     ],
   }),
   makeTieredBadge({
@@ -455,14 +455,14 @@ export const BADGE_DEFINITIONS = [
         (c) => normalizeStr(c?.flavors?.makers?.city)
       ),
     tiers: [
-      { name: 'City Hopper', description: 'Log scoops in 10 different cities.', emoji: '🏙️', target: 10 },
-      { name: 'Rocky Road Warrior', description: 'Log scoops in 50 different cities.', emoji: '🗺️', target: 50 },
+      { name: 'City Hopper', description: 'Log scoops in 10 different cities', emoji: '🏙️', target: 10 },
+      { name: 'Rocky Road Warrior', description: 'Log scoops in 50 different cities', emoji: '🗺️', target: 50 },
     ],
   }),
   makeStandaloneBadge({
     id: 'parlor_regular',
     name: 'Parlor Regular',
-    description: 'Visit the same parlor/maker 5+ times.',
+    description: 'Visit the same parlor/maker 5+ times',
     category: 'Travel, Cities & Countries',
     emoji: '🏪',
     target: 5,
@@ -471,7 +471,7 @@ export const BADGE_DEFINITIONS = [
   makeStandaloneBadge({
     id: 'local_scout',
     name: 'Local Scout',
-    description: 'Log scoops at 10 different parlors/brands.',
+    description: 'Log scoops at 10 different parlors/brands',
     category: 'Travel, Cities & Countries',
     emoji: '🔎',
     target: 10,
@@ -485,14 +485,14 @@ export const BADGE_DEFINITIONS = [
     category: 'Social & Community Badges',
     getCurrent: ({ followingCount }) => followingCount || 0,
     tiers: [
-      { name: 'Circle Starter', description: 'Follow 3 friends.', emoji: '🤝', target: 3 },
-      { name: 'Scoop Squad', description: 'Follow 10+ friends.', emoji: '👯', target: 10 },
+      { name: 'Circle Starter', description: 'Follow 3 friends', emoji: '🤝', target: 3 },
+      { name: 'Scoop Squad', description: 'Follow 10+ friends', emoji: '👯', target: 10 },
     ],
   }),
   makeStandaloneBadge({
     id: 'hype_scooper',
     name: 'Hype Scooper',
-    description: 'Give 25 "Scoop! 🍦" reactions to other people\'s check-ins.',
+    description: 'Give 25 "Scoop! 🍦" reactions to other people\'s check-ins',
     category: 'Social & Community Badges',
     emoji: '📣',
     target: 25,
@@ -501,7 +501,7 @@ export const BADGE_DEFINITIONS = [
   makeStandaloneBadge({
     id: 'flavor_conversationalist',
     name: 'Flavor Conversationalist',
-    description: 'Leave 15 comments on scoops.',
+    description: 'Leave 15 comments on scoops',
     category: 'Social & Community Badges',
     emoji: '💬',
     target: 15,
@@ -512,7 +512,7 @@ export const BADGE_DEFINITIONS = [
   makeStandaloneBadge({
     id: 'late_night_craving',
     name: 'Late Night Craving',
-    description: 'Log a scoop after 9:00 PM local time.',
+    description: 'Log a scoop after 9:00 PM local time',
     category: 'Secret Scoops',
     emoji: '🌙',
     target: 1,
@@ -525,7 +525,7 @@ export const BADGE_DEFINITIONS = [
   makeStandaloneBadge({
     id: 'morning_brain_freeze',
     name: 'Morning Brain Freeze',
-    description: 'Log a scoop before 11:00 AM.',
+    description: 'Log a scoop before 11:00 AM',
     category: 'Secret Scoops',
     emoji: '🌅',
     target: 1,
@@ -538,7 +538,7 @@ export const BADGE_DEFINITIONS = [
   {
     id: 'weekend_indulgence',
     name: 'Weekend Indulgence',
-    description: 'Log scoops on both Saturday and Sunday in the same weekend.',
+    description: 'Log scoops on both Saturday and Sunday in the same weekend',
     category: 'Secret Scoops',
     emoji: '🗓️',
     isTiered: false,
@@ -563,7 +563,7 @@ export const BADGE_DEFINITIONS = [
   makeStandaloneBadge({
     id: 'lunch_dessert',
     name: 'Lunch Dessert',
-    description: 'Log a scoop between 11:00 AM and 4:00 PM local time.',
+    description: 'Log a scoop between 11:00 AM and 4:00 PM local time',
     category: 'Secret Scoops',
     emoji: '☀️',
     target: 1,
@@ -576,7 +576,7 @@ export const BADGE_DEFINITIONS = [
   makeStandaloneBadge({
     id: 'perfect_harmony',
     name: 'Perfect Harmony',
-    description: 'Log a combo scoop rated 4.5 or higher.',
+    description: 'Log a combo scoop rated 4.5 or higher',
     category: 'Secret Scoops',
     emoji: '🎶',
     target: 1,
@@ -590,10 +590,10 @@ export const BADGE_DEFINITIONS = [
     category: 'Photos',
     getCurrent: ({ checkIns }) => countByPredicate(checkIns, hasPhoto),
     tiers: [
-      { name: 'Amateurish Photographer', description: 'Log 5 scoops with a photo.', emoji: '📸', target: 5 },
-      { name: 'Photogenic', description: 'Log 10 scoops with a photo.', emoji: '✨', target: 10 },
-      { name: 'Local Art Gallery', description: 'Log 25 scoops with a photo.', emoji: '🖼️', target: 25 },
-      { name: 'Lactose Louvre', description: 'Log 50 scoops with a photo.', emoji: '🏛️', target: 50 },
+      { name: 'Amateurish Photographer', description: 'Log 5 scoops with a photo', emoji: '📸', target: 5 },
+      { name: 'Photogenic', description: 'Log 10 scoops with a photo', emoji: '✨', target: 10 },
+      { name: 'Local Art Gallery', description: 'Log 25 scoops with a photo', emoji: '🖼️', target: 25 },
+      { name: 'Lactose Louvre', description: 'Log 50 scoops with a photo', emoji: '🏛️', target: 50 },
     ],
   }),
 ]
