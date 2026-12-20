@@ -37,6 +37,20 @@ export function isCheckInAtHome(checkInOrMaker) {
 }
 
 const RATING_VALUES = Array.from({ length: 11 }, (_, idx) => idx * 0.5)
+const MIN_CHECK_IN_RATING = 0.5
+const MAX_CHECK_IN_RATING = 5.0
+
+function sanitizeRating(value, fallback = 4.0) {
+  const numeric = Number(value)
+  const fallbackNumeric = Number(fallback)
+  const base = Number.isFinite(numeric)
+    ? numeric
+    : Number.isFinite(fallbackNumeric)
+      ? fallbackNumeric
+      : 4.0
+  const clamped = Math.min(MAX_CHECK_IN_RATING, Math.max(MIN_CHECK_IN_RATING, base))
+  return Math.round(clamped * 2) / 2
+}
 
 const MAKER_STOP_WORDS = new Set([
   'ice',
@@ -423,6 +437,20 @@ export default function LogScoopModal({
 
   const isMultiFlavor = flavors.length > 1
   const targetMakerName = (selectedParlor?.name || initialMakerName || '').trim()
+
+  const individualAvgRating = useMemo(() => {
+    if (!isMultiFlavor || ratingMode !== 'individual') return null
+    const sum = flavors.reduce(
+      (acc, entry) => acc + sanitizeRating(entry.rating, 4.0),
+      0
+    )
+    return sum / flavors.length
+  }, [flavors, isMultiFlavor, ratingMode])
+
+  const snappedIndividualAvgRating = useMemo(() => {
+    if (individualAvgRating == null) return null
+    return sanitizeRating(individualAvgRating, 4.0)
+  }, [individualAvgRating])
 
   useEffect(() => {
     function handleClickOutside(e) {
@@ -1509,24 +1537,25 @@ export default function LogScoopModal({
         const resolvedItems = []
         for (const entry of flavors) {
           const cleanName = entry.name.trim()
+          const safeFlavorRating = sanitizeRating(entry.rating, 4.0)
           const flavorId = await resolveFlavorId(entry, cleanName)
           resolvedItems.push({
             flavor_id: flavorId,
             name: cleanName,
             base_style: entry.baseStyle,
-            rating: entry.rating,
+            rating: safeFlavorRating,
           })
         }
 
         const avgRating =
           resolvedItems.reduce((sum, item) => sum + Number(item.rating || 0), 0) /
           resolvedItems.length
-        const exactAvg = Number(avgRating.toFixed(2))
+        const snappedAvg = sanitizeRating(avgRating, 4.0)
 
         const { error: checkinError } = await supabase.from('check_ins').insert({
           ...baseCheckInPayload,
           flavor_id: resolvedItems[0].flavor_id,
-          rating: exactAvg,
+          rating: snappedAvg,
           flavor_breakdown: {
             mode: 'individual',
             items: resolvedItems,
@@ -1536,11 +1565,12 @@ export default function LogScoopModal({
       } else if (isMultiFlavor && ratingMode === 'combo') {
         const comboName = flavors.map((f) => f.name.trim()).join(' + ')
         const flavorId = await resolveFlavorId(flavors[0], comboName)
+        const safeComboRating = sanitizeRating(comboRating, 4.0)
 
         const { error: checkinError } = await supabase.from('check_ins').insert({
           ...baseCheckInPayload,
           flavor_id: flavorId,
-          rating: comboRating,
+          rating: safeComboRating,
           flavor_breakdown: {
             mode: 'combo',
             items: [
@@ -1548,7 +1578,7 @@ export default function LogScoopModal({
                 flavor_id: flavorId,
                 name: comboName,
                 base_style: flavors[0].baseStyle,
-                rating: comboRating,
+                rating: safeComboRating,
               },
             ],
           },
@@ -1557,11 +1587,12 @@ export default function LogScoopModal({
       } else {
         const singleName = flavors[0].name.trim()
         const flavorId = await resolveFlavorId(flavors[0], singleName)
+        const safeSingleRating = sanitizeRating(flavors[0].rating, 4.0)
 
         const { error: checkinError } = await supabase.from('check_ins').insert({
           ...baseCheckInPayload,
           flavor_id: flavorId,
-          rating: flavors[0].rating,
+          rating: safeSingleRating,
           flavor_breakdown: {
             mode: 'single',
             items: [
@@ -1569,7 +1600,7 @@ export default function LogScoopModal({
                 flavor_id: flavorId,
                 name: singleName,
                 base_style: flavors[0].baseStyle,
-                rating: flavors[0].rating,
+                rating: safeSingleRating,
               },
             ],
           },
@@ -2239,7 +2270,7 @@ export default function LogScoopModal({
               <p className="text-[11px] text-gray-500">
                 {ratingMode === 'combo'
                   ? 'Logs one card with a single combined combo flavor.'
-                  : 'Logs one card with each flavor rated and counted individually.'}
+                  : `Logs one card with each flavor rated individually; card average is ${individualAvgRating?.toFixed(2)}★ (saved as ${snappedIndividualAvgRating?.toFixed(1)} / 5.0).`}
               </p>
             </div>
           )}
@@ -2342,12 +2373,12 @@ export default function LogScoopModal({
                         Rating for {entry.name.trim() || `Flavor #${idx + 1}`}
                       </span>
                       <span className="text-xs font-extrabold text-pink-600">
-                        {entry.rating.toFixed(1)} / 5.0 🍦
+                        {sanitizeRating(entry.rating, 4.0).toFixed(1)} / 5.0 🍦
                       </span>
                     </div>
                     <div className="grid grid-cols-6 gap-1.5">
                       {RATING_VALUES.map((val) => {
-                        const active = entry.rating === val
+                        const active = sanitizeRating(entry.rating, 4.0) === val
                         return (
                           <button
                             key={val}
@@ -2385,12 +2416,13 @@ export default function LogScoopModal({
                   {isMultiFlavor ? 'Combo Rating (Required)' : 'Rating (Required)'}
                 </label>
                 <span className="text-sm font-extrabold text-pink-600">
-                  {(isMultiFlavor ? comboRating : flavors[0].rating).toFixed(1)} / 5.0 🍦
+                  {sanitizeRating(isMultiFlavor ? comboRating : flavors[0].rating, 4.0).toFixed(1)} / 5.0 🍦
                 </span>
               </div>
               <div className="grid grid-cols-6 gap-1.5">
                 {RATING_VALUES.map((val) => {
-                  const active = (isMultiFlavor ? comboRating : flavors[0].rating) === val
+                  const active =
+                    sanitizeRating(isMultiFlavor ? comboRating : flavors[0].rating, 4.0) === val
                   return (
                     <button
                       key={val}
