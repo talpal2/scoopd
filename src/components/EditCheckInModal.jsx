@@ -1029,7 +1029,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
               <p className="text-[11px] text-amber-900/80 mt-0.5">
                 {isAtHome
                   ? 'No location pin saved. Pick a store-bought brand, Parlor & Brand, or Homemade.'
-                  : 'Having a pint or takeaway at home? Turn this ON to skip location pins.'}
+                  : 'Having a pint or takeaway at home? Turn this ON'}
               </p>
             </div>
             <button
@@ -1308,7 +1308,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
                 {activeMaker && isHomemadeSelected && (
                   <p className="text-[11px] text-amber-800 bg-amber-50/70 border border-amber-200/80 rounded-xl px-2.5 py-1.5">
-                    <strong>Homemade</strong> is for ice cream you made yourself. If this was bought at a store, add or select that brand instead.
+                    <strong>Homemade</strong> is for ice cream you made yourself.
                   </p>
                 )}
 

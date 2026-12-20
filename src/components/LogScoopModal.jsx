@@ -1746,7 +1746,7 @@ export default function LogScoopModal({
               <p className="text-[11px] text-amber-900/80 mt-0.5">
                 {isAtHome
                   ? 'No location pin saved. Pick a store-bought brand, Parlor & Brand, or Homemade.'
-                  : 'Having a pint or takeaway at home? Turn this ON to skip location pins.'}
+                  : 'Having a pint or takeaway at home? Turn this ON!'}
               </p>
             </div>
             <button
@@ -1842,7 +1842,7 @@ export default function LogScoopModal({
             </div>
 
             <p className="text-[11px] text-gray-500 mb-1.5">
-              <strong>Homemade (DIY)</strong> is only for ice cream you made yourself. For store-bought pints or brands (like Oatly, Ben &amp; Jerry&apos;s, or Humphry Slocombe), search or add the brand.
+              <strong>Homemade (DIY)</strong> is only for ice cream you made yourself. For store-bought pints, search or add the brand.
             </p>
 
             {!isAtHome && showNearbyPicker && (
