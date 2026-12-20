@@ -165,6 +165,7 @@ export default function ProfileView({
   onRefreshFeed,
   seenBadgeKeys = [],
   onMarkBadgesSeen,
+  refreshKey = 0,
 }) {
   const isOwnProfile = !currentUserId || userId === currentUserId
 
@@ -433,6 +434,15 @@ export default function ProfileView({
   useEffect(() => {
     void loadAllUserCheckIns()
   }, [loadAllUserCheckIns])
+
+useEffect(() => {
+    if (!refreshKey) return
+    void loadViewedProfile()
+    void loadFollowCounts()
+    void loadSocialCounts()
+    void loadAllUserCheckIns()
+  }, [refreshKey, loadViewedProfile, loadFollowCounts, loadSocialCounts, loadAllUserCheckIns])
+
 
   // Preserve prop reference compatibility without triggering hydration loops
   useEffect(() => {

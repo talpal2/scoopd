@@ -71,6 +71,7 @@ export default function NearbyParlorsView({
   onSelectUser,
   followingIds = [],
   initialCenter = null,
+  refreshKey = 0,
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
@@ -406,6 +407,16 @@ export default function NearbyParlorsView({
     },
     []
   );
+
+  useEffect(() => {
+    if (!refreshKey) return;
+    runParlorSearch({
+      targetCenter: center,
+      targetRadius: radiusMeters,
+      targetQuery: searchQuery,
+      forceRefresh: true,
+    });
+  }, [refreshKey, center, radiusMeters, searchQuery, runParlorSearch]);
 
   const handleUseCurrentLocation = useCallback(
     ({ silentOnError = false } = {}) => {

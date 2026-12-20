@@ -11,7 +11,18 @@ import {
   computeCheckInBadgeMap,
   syncUserBadgesToSupabase,
 } from './lib/badgeAttribution'
-import { LogOut, Plus, Users, Flame, MapPin, User, Loader2, Award, X } from 'lucide-react'
+import {
+  LogOut,
+  Plus,
+  Users,
+  Flame,
+  MapPin,
+  User,
+  Loader2,
+  Award,
+  X,
+  RefreshCw,
+} from 'lucide-react'
 
 const LogScoopModal = lazy(() => import('./components/LogScoopModal'))
 const EditCheckInModal = lazy(() => import('./components/EditCheckInModal'))
@@ -21,6 +32,7 @@ const NearbyParlorsView = lazy(() => import('./components/NearbyParlorsView'))
 const ParlorDetailModal = lazy(() => import('./components/ParlorDetailModal'))
 
 const FEED_PAGE_SIZE = 25
+const PULL_THRESHOLD = 72
 
 const CHECK_IN_SELECT = `
   *,
@@ -128,6 +140,12 @@ export default function App() {
   const [loadingFeed, setLoadingFeed] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreCheckIns, setHasMoreCheckIns] = useState(true)
+
+  // Global refresh + pull-to-refresh state
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [pullDistance, setPullDistance] = useState(0)
+  const pullStartYRef = useRef(null)
 
   const [followingIds, setFollowingIds] = useState([])
   const [followingLoaded, setFollowingLoaded] = useState(false)
@@ -527,7 +545,7 @@ export default function App() {
   }, [session?.user?.id, feedTab, followingLoaded, fetchCheckIns])
 
   const refreshFeedFromTop = useCallback(() => {
-    if (!session?.user?.id) return
+    if (!session?.user?.id) return Promise.resolve()
     const targetCount = Math.max(FEED_PAGE_SIZE, checkInsCountRef.current)
 
     void refreshBadgeContext(session.user.id, { forceSync: true })
@@ -542,13 +560,54 @@ export default function App() {
       query = query.in('user_id', allowedUserIds)
     }
 
-    query.range(0, targetCount - 1).then(({ data, error }) => {
+    return query.range(0, targetCount - 1).then(({ data, error }) => {
       if (!error && Array.isArray(data)) {
         setCheckIns(data)
         setHasMoreCheckIns(data.length === targetCount)
       }
     })
   }, [session?.user?.id, feedTab, followingIds, refreshBadgeContext])
+
+  const handleGlobalRefresh = useCallback(async () => {
+    if (refreshing || !session?.user?.id) return
+    setRefreshing(true)
+    try {
+      setRefreshKey((k) => k + 1)
+      await Promise.allSettled([
+        Promise.resolve(refreshFeedFromTop()),
+        fetchProfile(session.user.id),
+        fetchFollowing(session.user.id),
+      ])
+    } finally {
+      window.setTimeout(() => setRefreshing(false), 300)
+    }
+  }, [refreshing, session?.user?.id, refreshFeedFromTop, fetchProfile, fetchFollowing])
+
+  function handleTouchStart(e) {
+    if (window.scrollY > 0 || refreshing) return
+    if (e.target?.closest?.('[role="dialog"], .fixed.inset-0')) return
+    pullStartYRef.current = e.touches[0].clientY
+  }
+
+  function handleTouchMove(e) {
+    if (pullStartYRef.current === null || refreshing) return
+    const delta = e.touches[0].clientY - pullStartYRef.current
+    if (delta <= 0 || window.scrollY > 0) {
+      setPullDistance(0)
+      return
+    }
+    setPullDistance(Math.min(110, delta * 0.5))
+  }
+
+  function handleTouchEnd() {
+    if (pullStartYRef.current === null) return
+    const shouldRefresh = pullDistance >= PULL_THRESHOLD
+    pullStartYRef.current = null
+    setPullDistance(0)
+    if (shouldRefresh) {
+      void handleGlobalRefresh()
+    }
+  }
 
   const handleOpenUserProfile = useCallback(
     (targetUserId) => {
@@ -944,6 +1003,16 @@ export default function App() {
           />
         </button>
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void handleGlobalRefresh()}
+            disabled={refreshing}
+            title="Refresh"
+            aria-label="Refresh"
+            className="p-2 rounded-full border border-pink-100 bg-white hover:bg-pink-50 text-gray-600 hover:text-pink-600 transition disabled:opacity-60"
+          >
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-pink-600' : ''}`} />
+          </button>
           <NotificationsMenu
             userId={session.user.id}
             badgeUnlocks={badgeNotificationHistory}
@@ -980,7 +1049,31 @@ export default function App() {
         </div>
       </header>
 
-      <main className="max-w-lg mx-auto p-4 space-y-3">
+      <main
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        className="max-w-lg mx-auto p-4 space-y-3"
+      >
+        {(pullDistance > 8 || refreshing) && (
+          <div
+            className="flex items-center justify-center overflow-hidden transition-all duration-150"
+            style={{ height: refreshing ? 40 : Math.min(48, pullDistance * 0.6) }}
+          >
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-pink-200 shadow-xs text-[11px] font-bold text-pink-600">
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>
+                {refreshing
+                  ? 'Refreshing...'
+                  : pullDistance >= PULL_THRESHOLD
+                    ? 'Release to refresh'
+                    : 'Pull to refresh'}
+              </span>
+            </div>
+          </div>
+        )}
+
         {activeBadgeBanner && (
           <div className="rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 via-pink-50 to-white p-3.5 shadow-sm flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -1129,6 +1222,7 @@ export default function App() {
             <NearbyParlorsView
               currentUserId={session.user.id}
               followingIds={followingIds}
+              refreshKey={refreshKey}
               onSelectUser={handleOpenUserProfile}
               onSelectParlor={(parlor) => {
                 setPrefilledMakerName(parlor.name)
@@ -1172,6 +1266,7 @@ export default function App() {
               seenBadgeKeys={seenBadgeKeys}
               onBadgesUnlocked={handleBadgesUnlocked}
               onMarkBadgesSeen={handleMarkBadgesSeen}
+              refreshKey={refreshKey}
             />
           </Suspense>
         )}
