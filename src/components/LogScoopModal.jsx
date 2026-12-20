@@ -15,6 +15,12 @@ import {
   findDidYouMeanMakers,
 } from '../lib/makerMatching'
 import {
+  filterCatalogAgainstMakers,
+  findCatalogBrandMatches,
+  resolveCatalogBrandToMaker,
+} from '../lib/brandMatching'
+import {
+  AcquisitionChannelControls,
   FriendTagPicker,
   HOMEMADE_MAKER_NAME,
   MakerCombobox,
@@ -26,6 +32,8 @@ import {
   RatingSlider,
   SCOOPD_AT_HOME_LABEL,
   TastingNotesPicker,
+  deriveAcquisitionChannel,
+  formatAcquisitionChannelLabel,
   formatMakerTypeLabel,
   formatStoreAddress,
   getDefaultAtHomeVessel,
@@ -70,8 +78,14 @@ export default function LogScoopModal({
   const [previousNonHomemadeMakerId, setPreviousNonHomemadeMakerId] = useState('')
   const [makerSearchQuery, setMakerSearchQuery] = useState('')
   const [showMakerDropdown, setShowMakerDropdown] = useState(false)
+  const [resolvingBrand, setResolvingBrand] = useState(false)
 
   const [isAtHome, setIsAtHome] = useState(initialAtHome)
+  const [acquisitionChannel, setAcquisitionChannel] = useState(() =>
+    initialAtHome ? 'retail' : 'in_shop'
+  )
+  const [sourceMakerId, setSourceMakerId] = useState('')
+
   const [showNewMaker, setShowNewMaker] = useState(false)
   const [newMakerName, setNewMakerName] = useState('')
   const [newMakerType, setNewMakerType] = useState(() =>
@@ -221,6 +235,13 @@ export default function LogScoopModal({
     })
   }, [eligibleMakers, makerSearchQuery, selectedMakerId])
 
+  const catalogSuggestions = useMemo(() => {
+  const trimmedQuery = makerSearchQuery.trim()
+  if (!isAtHome && !trimmedQuery) return []
+  const dedupedCatalog = filterCatalogAgainstMakers(undefined, makers)
+  return findCatalogBrandMatches(trimmedQuery, dedupedCatalog, 6)
+}, [isAtHome, makers, makerSearchQuery])
+
   const searchDidYouMeanMakers = useMemo(() => {
     const q = makerSearchQuery.trim()
     if (!q || selectedMakerId) return []
@@ -247,6 +268,21 @@ export default function LogScoopModal({
     const next = !isAtHome
     setIsAtHome(next)
     if (next) {
+      setShowNearbyPicker(false)
+      setNearbyError('')
+      setLoadingNearby(false)
+
+      const currentSelected = makers.find((m) => m.id === selectedMakerId)
+      const isHomemade =
+        currentSelected?.name?.trim().toLowerCase() ===
+        HOMEMADE_MAKER_NAME.toLowerCase()
+      setAcquisitionChannel(
+        deriveAcquisitionChannel({
+          isAtHome: true,
+          isHomemade,
+          hasSourceParlor: Boolean(sourceMakerId),
+        })
+      )
       setParlorMatches([])
       setParlorSearchError('')
       setShowCityDropdown(false)
@@ -258,7 +294,6 @@ export default function LogScoopModal({
       if (newMakerType === 'parlor') {
         setNewMakerType('packaged_brand')
       }
-      const currentSelected = makers.find((m) => m.id === selectedMakerId)
       if (currentSelected?.type === 'parlor') {
         setSelectedMakerId('')
         setMakerSearchQuery('')
@@ -267,6 +302,8 @@ export default function LogScoopModal({
         setVessel(getDefaultAtHomeVessel())
       }
     } else {
+      setAcquisitionChannel('in_shop')
+      setSourceMakerId('')
       const currentSelected = makers.find((m) => m.id === selectedMakerId)
       if (
         currentSelected?.name?.trim().toLowerCase() ===
@@ -289,14 +326,44 @@ export default function LogScoopModal({
 
   function handleSelectExistingMaker(maker) {
     setSelectedMakerId(maker.id)
-    if (maker.name?.trim().toLowerCase() !== HOMEMADE_MAKER_NAME.toLowerCase()) {
+    if (maker.id === sourceMakerId) setSourceMakerId('')
+    const isHomemade =
+      maker.name?.trim().toLowerCase() === HOMEMADE_MAKER_NAME.toLowerCase()
+    if (!isHomemade) {
       setPreviousNonHomemadeMakerId(maker.id)
     }
+    setAcquisitionChannel(
+      deriveAcquisitionChannel({
+        isAtHome,
+        isHomemade,
+        hasSourceParlor:
+          acquisitionChannel === 'parlor_takehome' && Boolean(sourceMakerId),
+      })
+    )
     setMakerSearchQuery(maker.name)
     setDidYouMeanDismissed(false)
     setShowMakerDropdown(false)
     setShowNewMaker(false)
     setShowNearbyPicker(false)
+  }
+
+  async function handleSelectCatalogBrand(entry) {
+    setErrorMsg('')
+    setResolvingBrand(true)
+    try {
+      const { maker } = await resolveCatalogBrandToMaker({
+        entry,
+        makers,
+        supabase,
+        userId,
+      })
+      setMakers((prev) => mergeMakerList(prev, maker))
+      handleSelectExistingMaker(maker)
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not select that brand.')
+    } finally {
+      setResolvingBrand(false)
+    }
   }
 
   function handleStartNewMakerWithName(prefillName = '') {
@@ -401,6 +468,8 @@ export default function LogScoopModal({
       HOMEMADE_MAKER_NAME.toLowerCase()
 
     if (alreadyHomemade) {
+      setSourceMakerId('')
+      setAcquisitionChannel(isAtHome ? 'retail' : 'in_shop')
       const prevMaker = makers.find((m) => m.id === previousNonHomemadeMakerId)
       if (prevMaker) {
         setSelectedMakerId(prevMaker.id)
@@ -425,6 +494,8 @@ export default function LogScoopModal({
       if (existing) {
         setSelectedMakerId(existing.id)
         setMakerSearchQuery(existing.name)
+        setSourceMakerId('')
+        setAcquisitionChannel('homemade')
         return
       }
 
@@ -439,6 +510,8 @@ export default function LogScoopModal({
         setMakers((prev) => mergeMakerList(prev, dbExisting))
         setSelectedMakerId(dbExisting.id)
         setMakerSearchQuery(dbExisting.name)
+        setSourceMakerId('')
+        setAcquisitionChannel('homemade')
         return
       }
 
@@ -461,6 +534,8 @@ export default function LogScoopModal({
       setMakers((prev) => mergeMakerList(prev, created))
       setSelectedMakerId(created.id)
       setMakerSearchQuery(created.name)
+      setSourceMakerId('')
+      setAcquisitionChannel('homemade')
     } catch (err) {
       setErrorMsg(err.message || 'Could not select Homemade.')
     } finally {
@@ -845,6 +920,40 @@ export default function LogScoopModal({
       return
     }
 
+    if (isAtHome) {
+      const currentSelected = makers.find((m) => m.id === selectedMakerId)
+      const isHomemade =
+        currentSelected?.name?.trim().toLowerCase() ===
+        HOMEMADE_MAKER_NAME.toLowerCase()
+
+      setIsAtHome(false)
+      setAcquisitionChannel('in_shop')
+      setSourceMakerId('')
+      setParlorMatches([])
+      setParlorSearchError('')
+      setShowCityDropdown(false)
+      setNewMakerAddress('')
+      setNewMakerCity('')
+      setNewMakerCountry('')
+      setNewMakerCoords(null)
+      setSelectedMatchAddress('')
+
+      if (isHomemade) {
+        const restore = makers.find((m) => m.id === previousNonHomemadeMakerId)
+        if (restore) {
+          setSelectedMakerId(restore.id)
+          setMakerSearchQuery(restore.name)
+        } else {
+          setSelectedMakerId('')
+          setMakerSearchQuery('')
+        }
+      }
+
+      if (vessel === getDefaultAtHomeVessel() && VESSELS[0]) {
+        setVessel(VESSELS[0])
+      }
+    }
+
     setShowNearbyPicker(true)
     setShowNewMaker(false)
     setShowMakerDropdown(false)
@@ -897,6 +1006,8 @@ export default function LogScoopModal({
     setErrorMsg('')
     if (isAtHome) {
       setIsAtHome(false)
+      setAcquisitionChannel('in_shop')
+      setSourceMakerId('')
       if (vessel === getDefaultAtHomeVessel() && VESSELS[0]) {
         setVessel(VESSELS[0])
       }
@@ -1248,7 +1359,7 @@ export default function LogScoopModal({
     const currentMaker = makers.find((m) => m.id === selectedMakerId) || null
     if (isAtHome && currentMaker?.type === 'parlor') {
       setErrorMsg(
-        'Parlor-only spots are for visiting parlors. Switch off At Home or choose a Brand, Parlor & Brand, or Homemade.'
+        'Spots without packaged pints are for visiting parlors. Switch off At Home, or choose a Brand, Parlor & Brand, or Homemade.'
       )
       return
     }
@@ -1289,6 +1400,26 @@ export default function LogScoopModal({
         photoUrl = publicUrlData.publicUrl
       }
 
+      const isHomemade =
+        currentMaker?.name?.trim().toLowerCase() ===
+        HOMEMADE_MAKER_NAME.toLowerCase()
+      const resolvedSourceMakerId =
+        isAtHome &&
+        !isHomemade &&
+        acquisitionChannel === 'parlor_takehome' &&
+        sourceMakerId &&
+        sourceMakerId !== currentMaker.id
+          ? sourceMakerId
+          : null
+
+      const resolvedChannel = deriveAcquisitionChannel({
+        isAtHome,
+        isHomemade,
+        hasSourceParlor:
+          acquisitionChannel === 'parlor_takehome' ||
+          Boolean(resolvedSourceMakerId),
+      })
+
       const shopCoords = isAtHome
         ? null
         : await getShopLocationCoords(currentMaker)
@@ -1300,6 +1431,8 @@ export default function LogScoopModal({
         tasting_notes: selectedNotes,
         photo_url: photoUrl,
         is_at_home: isAtHome,
+        acquisition_channel: resolvedChannel,
+        source_maker_id: resolvedSourceMakerId,
         location_label: isAtHome ? SCOOPD_AT_HOME_LABEL : null,
         checkin_lat: isAtHome ? null : (shopCoords?.lat ?? null),
         checkin_lng: isAtHome ? null : (shopCoords?.lng ?? null),
@@ -1415,13 +1548,19 @@ export default function LogScoopModal({
     activeMaker?.name?.trim().toLowerCase() ===
     HOMEMADE_MAKER_NAME.toLowerCase()
   const activeMakerAddress = isAtHome ? '' : formatStoreAddress(activeMaker)
+  const activeChannel = deriveAcquisitionChannel({
+    isAtHome,
+    isHomemade: isHomemadeSelected,
+    hasSourceParlor:
+      acquisitionChannel === 'parlor_takehome' || Boolean(sourceMakerId),
+  })
 
   return (
     <ModalShell
       title="Log a Scoop"
       subtitle={
         activeMaker
-          ? `${activeMaker.name}${activeMakerAddress ? ` • ${activeMakerAddress}` : ''}`
+          ? `${activeMaker.name} • ${formatAcquisitionChannelLabel(activeChannel)}${activeMakerAddress ? ` • ${activeMakerAddress}` : ''}`
           : ''
       }
       onClose={onClose}
@@ -1538,6 +1677,8 @@ export default function LogScoopModal({
           <MakerCombobox
             makers={makers}
             filteredMakers={filteredMakers}
+            catalogSuggestions={catalogSuggestions}
+            resolvingBrand={resolvingBrand}
             selectedMakerId={selectedMakerId}
             searchQuery={makerSearchQuery}
             isOpen={showMakerDropdown}
@@ -1569,6 +1710,7 @@ export default function LogScoopModal({
               setShowMakerDropdown(true)
             }}
             onSelectMaker={handleSelectExistingMaker}
+            onSelectCatalogBrand={handleSelectCatalogBrand}
             onStartNewMaker={handleStartNewMakerWithName}
             homemadeHelperText={
               activeMaker && isHomemadeSelected
@@ -1577,6 +1719,20 @@ export default function LogScoopModal({
             }
           />
         )}
+
+        <AcquisitionChannelControls
+          isAtHome={isAtHome}
+          isHomemadeSelected={isHomemadeSelected}
+          acquisitionChannel={activeChannel}
+          onChangeChannel={(nextChannel) => {
+            setAcquisitionChannel(nextChannel)
+            if (nextChannel !== 'parlor_takehome') setSourceMakerId('')
+          }}
+          makers={makers}
+          selectedMakerId={selectedMakerId}
+          sourceMakerId={sourceMakerId}
+          onChangeSourceMakerId={setSourceMakerId}
+        />
       </div>
 
       {isMultiFlavor && (
@@ -1811,7 +1967,9 @@ export default function LogScoopModal({
             {isAtHome ? (
               <>
                 <Home className="w-3.5 h-3.5 shrink-0 text-amber-700" />
-                <span className="truncate">{SCOOPD_AT_HOME_LABEL}</span>
+                <span className="truncate">
+                  {formatAcquisitionChannelLabel(activeChannel)}
+                </span>
               </>
             ) : (
               <>

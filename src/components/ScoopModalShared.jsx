@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Store,
   Trash2,
   UserPlus,
   X,
@@ -20,6 +21,13 @@ import { formatDistance } from '../lib/parlorSearch'
 
 export const SCOOPD_AT_HOME_LABEL = "Scoop'd at Home!"
 export const HOMEMADE_MAKER_NAME = 'Homemade'
+
+export const ACQUISITION_CHANNELS = [
+  'in_shop',
+  'parlor_takehome',
+  'retail',
+  'homemade',
+]
 
 export const MIN_CHECK_IN_RATING = 0
 export const MAX_CHECK_IN_RATING = 5.0
@@ -33,8 +41,29 @@ export const TOP_TASTING_NOTES = [
   'Fruity',
 ]
 
+export function deriveAcquisitionChannel({
+  isAtHome = false,
+  isHomemade = false,
+  hasSourceParlor = false,
+} = {}) {
+  if (isHomemade) return 'homemade'
+  if (!isAtHome) return 'in_shop'
+  if (hasSourceParlor) return 'parlor_takehome'
+  return 'retail'
+}
+
 export function isCheckInAtHome(checkInOrMaker) {
   if (!checkInOrMaker) return false
+  if (typeof checkInOrMaker.acquisition_channel === 'string') {
+    if (checkInOrMaker.acquisition_channel === 'in_shop') return false
+    if (
+      checkInOrMaker.acquisition_channel === 'retail' ||
+      checkInOrMaker.acquisition_channel === 'parlor_takehome' ||
+      checkInOrMaker.acquisition_channel === 'homemade'
+    ) {
+      return true
+    }
+  }
   if (typeof checkInOrMaker.is_at_home === 'boolean') {
     return checkInOrMaker.is_at_home
   }
@@ -42,6 +71,21 @@ export function isCheckInAtHome(checkInOrMaker) {
     .trim()
     .toLowerCase()
   return label === SCOOPD_AT_HOME_LABEL.toLowerCase()
+}
+
+export function formatAcquisitionChannelLabel(channel) {
+  switch (channel) {
+    case 'in_shop':
+      return 'In Shop'
+    case 'parlor_takehome':
+      return 'Parlor Pint'
+    case 'retail':
+      return 'Grocery / Retail'
+    case 'homemade':
+      return 'Homemade'
+    default:
+      return 'In Shop'
+  }
 }
 
 export function sanitizeRating(value, fallback = 4.0) {
@@ -104,6 +148,7 @@ export function parseCityAndCountry(label, fallbackCountry = '') {
 export function formatMakerTypeLabel(type) {
   if (type === 'parlor') return 'Parlor'
   if (type === 'packaged_brand') return 'Brand'
+  if (type === 'at_home') return 'At Home'
   return 'Parlor & Brand'
 }
 
@@ -284,6 +329,93 @@ export function AtHomeMakerControls({
   )
 }
 
+export function AcquisitionChannelControls({
+  isAtHome,
+  isHomemadeSelected,
+  acquisitionChannel,
+  onChangeChannel,
+  makers = [],
+  selectedMakerId = '',
+  sourceMakerId = '',
+  onChangeSourceMakerId,
+}) {
+  const parlorMakers = useMemo(
+    () =>
+      makers.filter(
+        (m) =>
+          (m.type === 'parlor' || m.type === 'both') &&
+          m.name?.trim().toLowerCase() !== HOMEMADE_MAKER_NAME.toLowerCase()
+      ),
+    [makers]
+  )
+
+  if (!isAtHome || isHomemadeSelected) return null
+
+  const activeChannel =
+    acquisitionChannel === 'parlor_takehome' ? 'parlor_takehome' : 'retail'
+
+  return (
+    <div className="mt-2 p-2.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <span className="text-[11px] font-bold text-amber-950 flex items-center gap-1">
+          <Store className="w-3 h-3 text-amber-700 shrink-0" />
+          <span>How did you get this pint?</span>
+        </span>
+        <div className="inline-flex rounded-full bg-white p-0.5 border border-amber-200">
+          <button
+            type="button"
+            onClick={() => onChangeChannel('retail')}
+            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold transition ${
+              activeChannel === 'retail'
+                ? 'bg-amber-500 text-white'
+                : 'text-amber-900 hover:bg-amber-50'
+            }`}
+          >
+            Grocery / Retail
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeChannel('parlor_takehome')}
+            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold transition ${
+              activeChannel === 'parlor_takehome'
+                ? 'bg-amber-500 text-white'
+                : 'text-amber-900 hover:bg-amber-50'
+            }`}
+          >
+            From a Parlor
+          </button>
+        </div>
+      </div>
+
+      {activeChannel === 'parlor_takehome' && onChangeSourceMakerId && (
+        <div className="space-y-1">
+          <label className="block text-[10px] font-semibold text-amber-900">
+            Bought from a different shop?{' '}
+            <span className="font-normal text-amber-700">
+              (leave blank if same as maker)
+            </span>
+          </label>
+          <select
+            value={sourceMakerId || ''}
+            onChange={(e) => onChangeSourceMakerId(e.target.value)}
+            className="w-full px-2.5 py-1.5 rounded-xl border border-amber-200 bg-white text-xs text-gray-800"
+          >
+            <option value="">Same as maker (default)</option>
+            {parlorMakers
+              .filter((m) => m.id !== selectedMakerId)
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                  {m.city ? ` (${m.city})` : ''}
+                </option>
+              ))}
+          </select>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function MakerToolbar({
   isAtHome,
   showNearbyPicker,
@@ -372,7 +504,8 @@ export function NearbyParlorsPicker({
         <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
           {safeParlors.slice(0, 12).map((spot) => {
             const alreadySaved = makers.some(
-              (m) => m.name.trim().toLowerCase() === spot.name.trim().toLowerCase()
+              (m) =>
+                m.name.trim().toLowerCase() === spot.name.trim().toLowerCase()
             )
             return (
               <button
@@ -414,6 +547,8 @@ export function NearbyParlorsPicker({
 export function MakerCombobox({
   makers,
   filteredMakers,
+  catalogSuggestions = [],
+  resolvingBrand = false,
   selectedMakerId,
   searchQuery,
   isOpen,
@@ -428,6 +563,7 @@ export function MakerCombobox({
   onQueryChange,
   onClear,
   onSelectMaker,
+  onSelectCatalogBrand,
   onStartNewMaker,
   homemadeHelperText = '',
   footerAddress = '',
@@ -525,6 +661,27 @@ export function MakerCombobox({
                       </button>
                     )
                   })}
+                </div>
+              </div>
+            )}
+
+            {catalogSuggestions.length > 0 && onSelectCatalogBrand && (
+              <div className="px-3.5 py-2 bg-pink-50/50 space-y-1.5">
+                <p className="text-[10px] font-extrabold uppercase tracking-wide text-pink-700">
+                  {resolvingBrand ? 'Adding brand...' : 'Suggested Brands'}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {catalogSuggestions.map((entry) => (
+                    <button
+                      key={entry.name}
+                      type="button"
+                      disabled={resolvingBrand}
+                      onClick={() => onSelectCatalogBrand(entry)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-pink-200 hover:bg-pink-50 text-xs font-bold text-gray-900 transition disabled:opacity-50"
+                    >
+                      + {entry.name}
+                    </button>
+                  ))}
                 </div>
               </div>
             )}

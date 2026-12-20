@@ -15,6 +15,12 @@ import {
   syncCheckInTags,
 } from '../lib/checkinTags'
 import {
+  filterCatalogAgainstMakers,
+  findCatalogBrandMatches,
+  resolveCatalogBrandToMaker,
+} from '../lib/brandMatching'
+import {
+  AcquisitionChannelControls,
   FriendTagPicker,
   HOMEMADE_MAKER_NAME,
   MakerCombobox,
@@ -26,6 +32,8 @@ import {
   RatingSlider,
   SCOOPD_AT_HOME_LABEL,
   TastingNotesPicker,
+  deriveAcquisitionChannel,
+  formatAcquisitionChannelLabel,
   formatMakerTypeLabel,
   formatStoreAddress,
   getDefaultAtHomeVessel,
@@ -139,6 +147,20 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [ratingMode, setRatingMode] = useState(initialState.ratingMode)
   const [rating, setRating] = useState(initialState.rating)
   const [isAtHome, setIsAtHome] = useState(initialAtHome)
+  const [acquisitionChannel, setAcquisitionChannel] = useState(() => {
+    if (item?.acquisition_channel) return item.acquisition_channel
+    const isHomemade =
+      initialMaker?.name?.trim().toLowerCase() ===
+      HOMEMADE_MAKER_NAME.toLowerCase()
+    return deriveAcquisitionChannel({
+      isAtHome: initialAtHome,
+      isHomemade,
+      hasSourceParlor: Boolean(item?.source_maker_id),
+    })
+  })
+  const [sourceMakerId, setSourceMakerId] = useState(
+    () => item?.source_maker_id || ''
+  )
 
   const [makers, setMakers] = useState(() =>
     initialMaker ? [initialMaker] : []
@@ -157,6 +179,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     () => initialMaker?.name || ''
   )
   const [showMakerDropdown, setShowMakerDropdown] = useState(false)
+  const [resolvingBrand, setResolvingBrand] = useState(false)
   const [selectingHomemade, setSelectingHomemade] = useState(false)
 
   const [showNearbyPicker, setShowNearbyPicker] = useState(false)
@@ -302,18 +325,52 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     )
   }, [makers, makerSearchQuery, selectedMakerId, isAtHome])
 
+  const catalogSuggestions = useMemo(() => {
+  const trimmedQuery = makerSearchQuery.trim()
+  if (!isAtHome && !trimmedQuery) return []
+  const dedupedCatalog = filterCatalogAgainstMakers(undefined, makers)
+  return findCatalogBrandMatches(trimmedQuery, dedupedCatalog, 6)
+}, [isAtHome, makers, makerSearchQuery])
+
   function handleToggleAtHome() {
     const next = !isAtHome
     setIsAtHome(next)
     if (next) {
-      if (newMakerType === 'parlor') setNewMakerType('packaged_brand')
+      setShowNearbyPicker(false)
+      setNearbyError('')
+      setLoadingNearby(false)
+
       const currentSelected = makers.find((m) => m.id === selectedMakerId)
+      const isHomemade =
+        currentSelected?.name?.trim().toLowerCase() ===
+        HOMEMADE_MAKER_NAME.toLowerCase()
+      setAcquisitionChannel(
+        deriveAcquisitionChannel({
+          isAtHome: true,
+          isHomemade,
+          hasSourceParlor: Boolean(sourceMakerId),
+        })
+      )
+      setParlorMatches([])
+      setParlorSearchError('')
+      setNewMakerAddress('')
+      setNewMakerCity('')
+      setNewMakerCountry('')
+      setNewMakerCoords(null)
+      setSelectedMatchAddress('')
+      if (newMakerType === 'parlor') {
+        setNewMakerType('packaged_brand')
+      }
       if (currentSelected?.type === 'parlor') {
         setSelectedMakerId('')
         setMakerSearchQuery('')
       }
-      if (!vessel || vessel === VESSELS[0]) setVessel(getDefaultAtHomeVessel())
+      if (!vessel || vessel === VESSELS[0]) {
+        setVessel(getDefaultAtHomeVessel())
+      }
     } else {
+      setAcquisitionChannel('in_shop')
+      setSourceMakerId('')
       const currentSelected = makers.find((m) => m.id === selectedMakerId)
       if (
         currentSelected?.name?.trim().toLowerCase() ===
@@ -336,13 +393,43 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
   function handleSelectExistingMaker(maker) {
     setSelectedMakerId(maker.id)
-    if (maker.name?.trim().toLowerCase() !== HOMEMADE_MAKER_NAME.toLowerCase()) {
+    if (maker.id === sourceMakerId) setSourceMakerId('')
+    const isHomemade =
+      maker.name?.trim().toLowerCase() === HOMEMADE_MAKER_NAME.toLowerCase()
+    if (!isHomemade) {
       setPreviousNonHomemadeMakerId(maker.id)
     }
+    setAcquisitionChannel(
+      deriveAcquisitionChannel({
+        isAtHome,
+        isHomemade,
+        hasSourceParlor:
+          acquisitionChannel === 'parlor_takehome' && Boolean(sourceMakerId),
+      })
+    )
     setMakerSearchQuery(maker.name)
     setShowMakerDropdown(false)
     setShowNewMaker(false)
     setShowNearbyPicker(false)
+  }
+
+  async function handleSelectCatalogBrand(entry) {
+    setErrorMsg('')
+    setResolvingBrand(true)
+    try {
+      const { maker } = await resolveCatalogBrandToMaker({
+        entry,
+        makers,
+        supabase,
+        userId,
+      })
+      setMakers((prev) => mergeMakerList(prev, maker))
+      handleSelectExistingMaker(maker)
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not select that brand.')
+    } finally {
+      setResolvingBrand(false)
+    }
   }
 
   function handleStartNewMaker(prefillName = '') {
@@ -364,6 +451,39 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     if (showNearbyPicker && nearbyParlors.length > 0) {
       setShowNearbyPicker(false)
       return
+    }
+
+    if (isAtHome) {
+      const currentSelected = makers.find((m) => m.id === selectedMakerId)
+      const isHomemade =
+        currentSelected?.name?.trim().toLowerCase() ===
+        HOMEMADE_MAKER_NAME.toLowerCase()
+
+      setIsAtHome(false)
+      setAcquisitionChannel('in_shop')
+      setSourceMakerId('')
+      setParlorMatches([])
+      setParlorSearchError('')
+      setNewMakerAddress('')
+      setNewMakerCity('')
+      setNewMakerCountry('')
+      setNewMakerCoords(null)
+      setSelectedMatchAddress('')
+
+      if (isHomemade) {
+        const restore = makers.find((m) => m.id === previousNonHomemadeMakerId)
+        if (restore) {
+          setSelectedMakerId(restore.id)
+          setMakerSearchQuery(restore.name)
+        } else {
+          setSelectedMakerId('')
+          setMakerSearchQuery('')
+        }
+      }
+
+      if (vessel === getDefaultAtHomeVessel() && VESSELS[0]) {
+        setVessel(VESSELS[0])
+      }
     }
 
     setShowNearbyPicker(true)
@@ -418,6 +538,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     setErrorMsg('')
     if (isAtHome) {
       setIsAtHome(false)
+      setAcquisitionChannel('in_shop')
+      setSourceMakerId('')
       if (vessel === getDefaultAtHomeVessel() && VESSELS[0]) {
         setVessel(VESSELS[0])
       }
@@ -503,6 +625,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       HOMEMADE_MAKER_NAME.toLowerCase()
 
     if (alreadyHomemade) {
+      setSourceMakerId('')
+      setAcquisitionChannel(isAtHome ? 'retail' : 'in_shop')
       const restore = makers.find((m) => m.id === previousNonHomemadeMakerId)
       if (restore) {
         setSelectedMakerId(restore.id)
@@ -527,6 +651,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       if (existing) {
         setSelectedMakerId(existing.id)
         setMakerSearchQuery(existing.name)
+        setSourceMakerId('')
+        setAcquisitionChannel('homemade')
         return
       }
 
@@ -541,6 +667,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         setMakers((prev) => mergeMakerList(prev, dbExisting))
         setSelectedMakerId(dbExisting.id)
         setMakerSearchQuery(dbExisting.name)
+        setSourceMakerId('')
+        setAcquisitionChannel('homemade')
         return
       }
 
@@ -563,6 +691,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       setMakers((prev) => mergeMakerList(prev, created))
       setSelectedMakerId(created.id)
       setMakerSearchQuery(created.name)
+      setSourceMakerId('')
+      setAcquisitionChannel('homemade')
     } catch (err) {
       setErrorMsg(err.message || 'Could not select Homemade.')
     } finally {
@@ -917,7 +1047,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
     if (isAtHome && activeMaker.type === 'parlor') {
       setErrorMsg(
-        'Parlor-only spots are for visiting parlors. Switch off At Home or choose a Brand, Parlor & Brand, or Homemade.'
+        'Spots without packaged pints are for visiting parlors. Switch off At Home, or choose a Brand, Parlor & Brand, or Homemade.'
       )
       return
     }
@@ -941,6 +1071,26 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         nextPhotoUrl = publicUrlData.publicUrl
       }
 
+      const isHomemade =
+        activeMaker.name?.trim().toLowerCase() ===
+        HOMEMADE_MAKER_NAME.toLowerCase()
+      const resolvedSourceMakerId =
+        isAtHome &&
+        !isHomemade &&
+        acquisitionChannel === 'parlor_takehome' &&
+        sourceMakerId &&
+        sourceMakerId !== activeMaker.id
+          ? sourceMakerId
+          : null
+
+      const resolvedChannel = deriveAcquisitionChannel({
+        isAtHome,
+        isHomemade,
+        hasSourceParlor:
+          acquisitionChannel === 'parlor_takehome' ||
+          Boolean(resolvedSourceMakerId),
+      })
+
       let nextLat = null
       let nextLng = null
       if (!isAtHome && activeMaker.type !== 'packaged_brand') {
@@ -960,6 +1110,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         tasting_notes: selectedNotes,
         photo_url: nextPhotoUrl,
         is_at_home: isAtHome,
+        acquisition_channel: resolvedChannel,
+        source_maker_id: resolvedSourceMakerId,
         location_label: isAtHome ? SCOOPD_AT_HOME_LABEL : null,
         checkin_lat: isAtHome ? null : nextLat,
         checkin_lng: isAtHome ? null : nextLng,
@@ -1086,6 +1238,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     activeMaker?.name?.trim().toLowerCase() ===
     HOMEMADE_MAKER_NAME.toLowerCase()
   const activeMakerAddress = isAtHome ? '' : formatStoreAddress(activeMaker)
+  const activeChannel = deriveAcquisitionChannel({
+    isAtHome,
+    isHomemade: isHomemadeSelected,
+    hasSourceParlor:
+      acquisitionChannel === 'parlor_takehome' || Boolean(sourceMakerId),
+  })
   const headerFlavorLabel = isMultiFlavor
     ? ratingMode === 'individual'
       ? `${flavorRows.length} flavors`
@@ -1098,7 +1256,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   return (
     <ModalShell
       title="Edit Scoop"
-      subtitle={`${headerFlavorLabel} • ${activeMaker?.name || item.flavors?.makers?.name || ''}`}
+      subtitle={`${headerFlavorLabel} • ${activeMaker?.name || item.flavors?.makers?.name || ''} • ${formatAcquisitionChannelLabel(activeChannel)}`}
       onClose={onClose}
       errorMsg={errorMsg}
       formRef={formRef}
@@ -1184,6 +1342,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           <MakerCombobox
             makers={makers}
             filteredMakers={filteredMakers}
+            catalogSuggestions={catalogSuggestions}
+            resolvingBrand={resolvingBrand}
             selectedMakerId={selectedMakerId}
             searchQuery={makerSearchQuery}
             isOpen={showMakerDropdown}
@@ -1198,6 +1358,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
               if (exact) setSelectedMakerId(exact.id)
             }}
             onSelectMaker={handleSelectExistingMaker}
+            onSelectCatalogBrand={handleSelectCatalogBrand}
             homemadeHelperText={
               activeMaker && isHomemadeSelected
                 ? 'Homemade is for DIY scoops only.'
@@ -1206,6 +1367,20 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             footerAddress={activeMakerAddress}
           />
         )}
+
+        <AcquisitionChannelControls
+          isAtHome={isAtHome}
+          isHomemadeSelected={isHomemadeSelected}
+          acquisitionChannel={activeChannel}
+          onChangeChannel={(nextChannel) => {
+            setAcquisitionChannel(nextChannel)
+            if (nextChannel !== 'parlor_takehome') setSourceMakerId('')
+          }}
+          makers={makers}
+          selectedMakerId={selectedMakerId}
+          sourceMakerId={sourceMakerId}
+          onChangeSourceMakerId={setSourceMakerId}
+        />
       </div>
 
       {isMultiFlavor && (
