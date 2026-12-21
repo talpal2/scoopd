@@ -17,8 +17,13 @@ import {
 import {
   filterCatalogAgainstMakers,
   findCatalogBrandMatches,
+  normalizeBrandKey,
   resolveCatalogBrandToMaker,
 } from '../lib/brandMatching'
+import {
+  extractStreetAddress,
+  isSameMakerLocation,
+} from '../lib/makerMatching'
 import {
   AcquisitionChannelControls,
   FriendTagPicker,
@@ -39,7 +44,6 @@ import {
   getDefaultAtHomeVessel,
   hasValidCoords,
   isCheckInAtHome,
-  normalizeForMatch,
   parseCityAndCountry,
   sanitizeRating,
 } from './ScoopModalShared'
@@ -278,11 +282,18 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       .then(({ data, error }) => {
         if (!active || error || !Array.isArray(data)) return
         setMakers(data)
+        if (!selectedMakerId && initialMaker?.id) {
+          const matchedById = data.find((m) => m.id === initialMaker.id)
+          if (matchedById) {
+            setSelectedMakerId(matchedById.id)
+            setMakerSearchQuery(matchedById.name)
+            return
+          }
+        }
         if (!selectedMakerId && initialMaker?.name) {
           const matched = data.find(
             (m) =>
-              m.name.trim().toLowerCase() ===
-              initialMaker.name.trim().toLowerCase()
+              normalizeBrandKey(m.name) === normalizeBrandKey(initialMaker.name)
           )
           if (matched) {
             setSelectedMakerId(matched.id)
@@ -293,16 +304,25 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     return () => {
       active = false
     }
-  }, [initialMaker?.name, selectedMakerId])
+  }, [initialMaker?.id, initialMaker?.name, selectedMakerId])
 
   function mergeMakerList(prev, incoming) {
-    const normalizedIncoming = incoming.name.trim().toLowerCase()
-    const filtered = prev.filter(
-      (m) =>
-        m.id !== incoming.id &&
-        m.name.trim().toLowerCase() !== normalizedIncoming
-    )
+    if (!incoming?.id) return prev
+    const filtered = prev.filter((m) => m.id !== incoming.id)
     return [...filtered, incoming].sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  function findParentBrandId(makerName, currentMakers = makers) {
+    const key = normalizeBrandKey(makerName)
+    if (!key) return null
+    const parent = currentMakers.find(
+      (m) =>
+        normalizeBrandKey(m.name) === key &&
+        !m.parent_maker_id &&
+        !m.address &&
+        !m.city
+    )
+    return parent?.id || null
   }
 
   const filteredMakers = useMemo(() => {
@@ -326,11 +346,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   }, [makers, makerSearchQuery, selectedMakerId, isAtHome])
 
   const catalogSuggestions = useMemo(() => {
-  const trimmedQuery = makerSearchQuery.trim()
-  if (!isAtHome && !trimmedQuery) return []
-  const dedupedCatalog = filterCatalogAgainstMakers(undefined, makers)
-  return findCatalogBrandMatches(trimmedQuery, dedupedCatalog, 6)
-}, [isAtHome, makers, makerSearchQuery])
+    const trimmedQuery = makerSearchQuery.trim()
+    if (!isAtHome && !trimmedQuery) return []
+    const dedupedCatalog = filterCatalogAgainstMakers(undefined, makers)
+    return findCatalogBrandMatches(trimmedQuery, dedupedCatalog, 6)
+  }, [isAtHome, makers, makerSearchQuery])
 
   function handleToggleAtHome() {
     const next = !isAtHome
@@ -545,12 +565,24 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       }
     }
 
-    const normalized = spot.name.trim().toLowerCase()
-    const spotAddress = String(spot.street || spot.address || '').trim() || null
+    const spotAddress =
+      (
+        spot.street ||
+        spot.address ||
+        extractStreetAddress(spot, spot.name)
+      ).trim() || null
+    const spotLat = spot.lat
+    const spotLng = spot.lng ?? spot.lon
+    const candidate = {
+      name: spot.name.trim(),
+      address: spotAddress,
+      city: spot.city || null,
+      country: spot.country || null,
+      lat: hasValidCoords(spotLat, spotLng) ? spotLat : null,
+      lng: hasValidCoords(spotLat, spotLng) ? spotLng : null,
+    }
 
-    const existing = makers.find(
-      (m) => m.name.trim().toLowerCase() === normalized
-    )
+    const existing = makers.find((m) => isSameMakerLocation(m, candidate))
     if (existing) {
       if (!existing.address && spotAddress) {
         const { data: updated } = await supabase
@@ -569,33 +601,35 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
     setSelectingSpotId(spot.id)
     try {
-      const { data: existingDb } = await supabase
+      const { data: existingRows } = await supabase
         .from('makers')
         .select('*')
         .ilike('name', spot.name.trim())
-        .limit(1)
-        .maybeSingle()
+        .limit(10)
 
-      if (existingDb) {
-        setMakers((prev) => mergeMakerList(prev, existingDb))
-        setSelectedMakerId(existingDb.id)
-        setMakerSearchQuery(existingDb.name)
+      const dbMatch = (existingRows || []).find((m) =>
+        isSameMakerLocation(m, candidate)
+      )
+      if (dbMatch) {
+        setMakers((prev) => mergeMakerList(prev, dbMatch))
+        setSelectedMakerId(dbMatch.id)
+        setMakerSearchQuery(dbMatch.name)
         setShowNearbyPicker(false)
         return
       }
 
-      const spotLat = spot.lat
-      const spotLng = spot.lng ?? spot.lon
+      const parentMakerId = findParentBrandId(candidate.name, makers)
       const { data, error } = await supabase
         .from('makers')
         .insert({
-          name: spot.name.trim(),
+          name: candidate.name,
           type: 'parlor',
-          address: spotAddress,
-          city: spot.city || null,
-          country: spot.country || null,
-          lat: hasValidCoords(spotLat, spotLng) ? spotLat : null,
-          lng: hasValidCoords(spotLat, spotLng) ? spotLng : null,
+          parent_maker_id: parentMakerId,
+          address: candidate.address,
+          city: candidate.city,
+          country: candidate.country,
+          lat: candidate.lat,
+          lng: candidate.lng,
           created_by: userId,
         })
         .select()
@@ -677,6 +711,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         .insert({
           name: HOMEMADE_MAKER_NAME,
           type: 'both',
+          parent_maker_id: null,
           address: null,
           city: null,
           country: null,
@@ -825,18 +860,25 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     const alreadyExistsMessage =
       safeMakerType === 'packaged_brand'
         ? 'This brand is already an option — search again!'
-        : 'This parlor is already an option — search again!'
+        : 'This parlor at that location is already an option — search again!'
 
-    const normNewName = normalizeForMatch(cleanName)
-    const normNewCity = normalizeForMatch(cleanCity)
+    const coordsSeed =
+      !isAtHome &&
+      safeMakerType !== 'packaged_brand' &&
+      hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
+        ? newMakerCoords
+        : null
 
-    const localDuplicate = makers.find((m) => {
-      if (normalizeForMatch(m.name) !== normNewName) return false
-      if (!normNewCity) return true
-      const mCity = normalizeForMatch(m.city)
-      return !mCity || mCity === normNewCity
-    })
+    const candidate = {
+      name: cleanName,
+      address: cleanAddress || null,
+      city: cleanCity || null,
+      country: cleanCountry || null,
+      lat: coordsSeed?.lat ?? null,
+      lng: coordsSeed?.lng ?? null,
+    }
 
+    const localDuplicate = makers.find((m) => isSameMakerLocation(m, candidate))
     if (localDuplicate) {
       setErrorMsg(alreadyExistsMessage)
       return
@@ -851,12 +893,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         .limit(10)
 
       if (Array.isArray(dbDuplicate) && dbDuplicate.length > 0) {
-        const matchedDb = dbDuplicate.find((row) => {
-          if (normalizeForMatch(row.name) !== normNewName) return false
-          if (!normNewCity) return true
-          const rowCity = normalizeForMatch(row.city)
-          return !rowCity || rowCity === normNewCity
-        })
+        const matchedDb = dbDuplicate.find((row) =>
+          isSameMakerLocation(row, candidate)
+        )
         if (matchedDb) {
           setMakers((prev) => mergeMakerList(prev, matchedDb))
           setErrorMsg(alreadyExistsMessage)
@@ -864,13 +903,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         }
       }
 
-      let coords =
-        !isAtHome &&
-        safeMakerType !== 'packaged_brand' &&
-        hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
-          ? newMakerCoords
-          : null
-
+      let coords = coordsSeed
       if (!isAtHome && safeMakerType !== 'packaged_brand' && !coords) {
         coords = await resolveCoordsForMaker({
           name: cleanName,
@@ -880,11 +913,20 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         })
       }
 
+      const isBrandEntry =
+        isAtHome ||
+        safeMakerType === 'packaged_brand' ||
+        (!cleanAddress && !cleanCity && !coords)
+      const parentMakerId = isBrandEntry
+        ? null
+        : findParentBrandId(cleanName, makers)
+
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: cleanName,
           type: safeMakerType,
+          parent_maker_id: parentMakerId,
           address: cleanAddress || null,
           city: cleanCity || null,
           country: cleanCountry || null,

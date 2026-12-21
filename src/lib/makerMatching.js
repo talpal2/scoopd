@@ -1,4 +1,5 @@
 import { normalizeForMatch } from '../components/ScoopModalShared'
+import { normalizeBrandKey } from './brandMatching'
 
 const MAKER_STOP_WORDS = new Set([
   'ice',
@@ -27,6 +28,12 @@ const MAKER_STOP_WORDS = new Set([
 
 const STREET_WORD_REGEX =
   /\b(st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|way|pl|place|ct|court|pkwy|parkway|cir|circle|ter|terrace|pde|parade|cres|crescent|esp|esplanade|qy|quay|hwy|highway|walk|grove|rise|mews|sq|square|alley|arcade|bnd|bend|cl|close|cct|circuit|pk|park|tce|trce)\b/i
+
+function toFiniteCoord(value) {
+  if (value === null || value === undefined || value === '') return null
+  const num = Number(value)
+  return Number.isFinite(num) ? num : null
+}
 
 function getDistinctiveTokens(value = '') {
   const tokens = normalizeForMatch(value).split(' ').filter(Boolean)
@@ -101,6 +108,7 @@ export function findDidYouMeanMakers(query = '', makerList = [], limit = 3) {
   const cleanQuery = String(query || '').trim()
   if (cleanQuery.length < 3) return []
 
+  const qKey = normalizeBrandKey(cleanQuery)
   const qLower = cleanQuery.toLowerCase()
   const scored = []
   const seenDisplay = new Set()
@@ -109,18 +117,16 @@ export function findDidYouMeanMakers(query = '', makerList = [], limit = 3) {
     const mName = String(maker?.name || '').trim()
     if (!mName) continue
     const mLower = mName.toLowerCase()
+    const mKey = normalizeBrandKey(mName)
 
-    if (
-      mLower === qLower ||
-      mLower.includes(qLower) ||
-      qLower.includes(mLower)
-    ) {
+    if (mLower === qLower || (qKey && mKey === qKey)) {
       continue
     }
 
     const score = getSimilarityScore(cleanQuery, mName)
     if (score >= 0.72) {
-      const displayKey = `${mLower}|${(maker.city || '').trim().toLowerCase()}`
+      const { address, city } = normalizeLocationKey(maker)
+      const displayKey = maker.id || `${mLower}|${address}|${city}`
       if (seenDisplay.has(displayKey)) continue
       seenDisplay.add(displayKey)
       scored.push({ maker, score })
@@ -232,4 +238,105 @@ export function buildAddressPreview({
   return (
     [city, country].filter(Boolean).join(', ') || 'No street address returned'
   )
+}
+
+function normalizeAddressKey(value = '') {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\b(shop|suite|ste|unit|floor|fl|apt)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ')
+}
+
+export function normalizeLocationKey(maker = {}) {
+  const address = normalizeAddressKey(
+    maker.address || maker.street_address || maker.formatted_address || ''
+  )
+  const city = normalizeAddressKey(maker.city || '')
+  const country = normalizeAddressKey(maker.country || '')
+  return { address, city, country }
+}
+
+export function hasMakerLocation(maker = {}) {
+  const { address, city } = normalizeLocationKey(maker)
+  const lat = toFiniteCoord(maker.lat)
+  const lng = toFiniteCoord(maker.lng)
+  return Boolean(address || city || (lat !== null && lng !== null))
+}
+
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180
+  const R = 6371000
+  const dLat = toRad(lat2 - lat1)
+  const dLng = toRad(lng2 - lng1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+export function getMakerRollupIds(targetMaker, allMakers = []) {
+  if (!targetMaker?.id) return []
+  const rootId = targetMaker.parent_maker_id || targetMaker.id
+  const ids = new Set([rootId, targetMaker.id])
+
+  for (const m of allMakers || []) {
+    if (m?.id === rootId || m?.parent_maker_id === rootId) {
+      ids.add(m.id)
+    }
+  }
+  return Array.from(ids)
+}
+
+/**
+ * Returns true only when two makers represent the SAME entity/location.
+ * Two rows with the same name at different addresses/cities/coords return false.
+ */
+export function isSameMakerLocation(a, b) {
+  if (!a?.name || !b?.name) return false
+  if (a.id && b.id && a.id === b.id) return true
+
+  const nameA = normalizeBrandKey(a.name)
+  const nameB = normalizeBrandKey(b.name)
+  if (!nameA || nameA !== nameB) return false
+
+  const locA = normalizeLocationKey(a)
+  const locB = normalizeLocationKey(b)
+  const hasLocA = hasMakerLocation(a)
+  const hasLocB = hasMakerLocation(b)
+
+  if (!hasLocA && !hasLocB) return true
+  if (hasLocA !== hasLocB) return false
+
+  if (locA.address && locB.address) {
+    if (locA.address !== locB.address) return false
+    if (locA.city && locB.city && locA.city !== locB.city) return false
+    return true
+  }
+
+  const latA = toFiniteCoord(a.lat)
+  const lngA = toFiniteCoord(a.lng)
+  const latB = toFiniteCoord(b.lat)
+  const lngB = toFiniteCoord(b.lng)
+  if (
+    latA !== null &&
+    lngA !== null &&
+    latB !== null &&
+    lngB !== null &&
+    haversineMeters(latA, lngA, latB, lngB) <= 75
+  ) {
+    return true
+  }
+
+  if (locA.city && locB.city) {
+    return (
+      locA.city === locB.city &&
+      (!locA.country || !locB.country || locA.country === locB.country)
+    )
+  }
+
+  return false
 }

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { VESSELS, DEFAULT_TASTING_NOTES } from '../constants/iceCreamOptions'
 import { formatDistance } from '../lib/parlorSearch'
+import { isSameMakerLocation, normalizeLocationKey } from '../lib/makerMatching'
 
 export const SCOOPD_AT_HOME_LABEL = "Scoop'd at Home!"
 export const HOMEMADE_MAKER_NAME = 'Homemade'
@@ -124,11 +125,17 @@ export function getUserDisplayName(user) {
 }
 
 export function hasValidCoords(lat, lng) {
+  const numLat = Number(lat)
+  const numLng = Number(lng)
   return (
-    typeof lat === 'number' &&
-    typeof lng === 'number' &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng)
+    lat !== null &&
+    lat !== undefined &&
+    lat !== '' &&
+    lng !== null &&
+    lng !== undefined &&
+    lng !== '' &&
+    Number.isFinite(numLat) &&
+    Number.isFinite(numLng)
   )
 }
 
@@ -339,15 +346,20 @@ export function AcquisitionChannelControls({
   sourceMakerId = '',
   onChangeSourceMakerId,
 }) {
-  const parlorMakers = useMemo(
-    () =>
-      makers.filter(
-        (m) =>
-          (m.type === 'parlor' || m.type === 'both') &&
-          m.name?.trim().toLowerCase() !== HOMEMADE_MAKER_NAME.toLowerCase()
-      ),
-    [makers]
-  )
+  const parlorMakers = useMemo(() => {
+    const seenIds = new Set()
+    return (makers || []).filter((m) => {
+      if (!m?.id || seenIds.has(m.id)) return false
+      if (
+        (m.type === 'parlor' || m.type === 'both') &&
+        m.name?.trim().toLowerCase() !== HOMEMADE_MAKER_NAME.toLowerCase()
+      ) {
+        seenIds.add(m.id)
+        return true
+      }
+      return false
+    })
+  }, [makers])
 
   if (!isAtHome || isHomemadeSelected) return null
 
@@ -406,7 +418,9 @@ export function AcquisitionChannelControls({
               .map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
-                  {m.city ? ` (${m.city})` : ''}
+                  {m.city || m.address
+                    ? ` (${[m.address, m.city].filter(Boolean).join(', ')})`
+                    : ''}
                 </option>
               ))}
           </select>
@@ -503,9 +517,20 @@ export function NearbyParlorsPicker({
       ) : (
         <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
           {safeParlors.slice(0, 12).map((spot) => {
-            const alreadySaved = makers.some(
-              (m) =>
-                m.name.trim().toLowerCase() === spot.name.trim().toLowerCase()
+            const spotAddress =
+              String(spot.street || spot.address || '').trim() || null
+            const spotLat = spot.lat
+            const spotLng = spot.lng ?? spot.lon
+            const candidate = {
+              name: spot.name,
+              address: spotAddress,
+              city: spot.city || null,
+              country: spot.country || null,
+              lat: hasValidCoords(spotLat, spotLng) ? Number(spotLat) : null,
+              lng: hasValidCoords(spotLat, spotLng) ? Number(spotLng) : null,
+            }
+            const alreadySaved = (makers || []).some((m) =>
+              isSameMakerLocation(m, candidate)
             )
             return (
               <button
@@ -646,9 +671,13 @@ export function MakerCombobox({
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {didYouMeanMakers.map((sug) => {
-                    const loc = [sug.city, sug.country]
-                      .filter(Boolean)
-                      .join(', ')
+                    const { address: normAddr, city: normCity } =
+                      normalizeLocationKey(sug)
+                    const loc =
+                      [sug.address, sug.city, sug.country]
+                        .filter(Boolean)
+                        .join(', ') ||
+                      [normAddr, normCity].filter(Boolean).join(', ')
                     return (
                       <button
                         key={sug.id}
@@ -691,6 +720,10 @@ export function MakerCombobox({
                 const isSelected = m.id === selectedMakerId
                 const addrText = isAtHome ? '' : formatStoreAddress(m)
                 const scoopCount = scoopCounts[m.id] || 0
+                const isBranch = Boolean(m.parent_maker_id)
+                const branchLabel = isBranch
+                  ? [m.city, m.address].filter(Boolean).join(' • ') || 'Branch'
+                  : ''
 
                 return (
                   <button
@@ -713,25 +746,44 @@ export function MakerCombobox({
                             <span className="px-1.5 py-0.5 rounded-full bg-gray-100 text-[10px] font-bold text-gray-600 shrink-0">
                               {formatMakerTypeLabel(m.type)}
                             </span>
+                            {isBranch && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700 shrink-0">
+                                Branch
+                              </span>
+                            )}
                             <span className="text-[10px] font-semibold text-pink-600 shrink-0">
                               {scoopCount}{' '}
                               {scoopCount === 1 ? 'scoop' : 'scoops'}
                             </span>
                           </div>
-                          {addrText && (
+                          {addrText ? (
                             <p className="text-[11px] text-gray-500 truncate mt-0.5">
                               {addrText}
                             </p>
+                          ) : (
+                            !isAtHome &&
+                            branchLabel && (
+                              <p className="text-[11px] text-gray-500 truncate mt-0.5">
+                                {branchLabel}
+                              </p>
+                            )
                           )}
                         </>
                       ) : (
                         <>
-                          <p className="font-extrabold text-gray-900 truncate">
-                            {m.name}
-                          </p>
-                          {addrText && (
+                          <div className="flex items-center gap-1.5">
+                            <p className="font-extrabold text-gray-900 truncate">
+                              {m.name}
+                            </p>
+                            {!isAtHome && isBranch && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700 shrink-0">
+                                Branch
+                              </span>
+                            )}
+                          </div>
+                          {(addrText || (!isAtHome && branchLabel)) && (
                             <p className="text-[11px] text-gray-500 truncate">
-                              {addrText}
+                              {addrText || branchLabel}
                             </p>
                           )}
                         </>
@@ -867,7 +919,9 @@ export function NewMakerForm({
             </div>
             <div className="flex flex-wrap gap-1.5">
               {didYouMeanMakers.map((sug) => {
-                const loc = [sug.city, sug.country].filter(Boolean).join(', ')
+                const loc = [sug.address, sug.city, sug.country]
+                  .filter(Boolean)
+                  .join(', ')
                 return (
                   <button
                     key={sug.id}

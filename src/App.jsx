@@ -40,12 +40,12 @@ const CHECK_IN_SELECT = `
   check_in_tags (
     tagged_user_id,
     profiles (id, username, display_name, avatar_url)
-),
+  ),
   flavors (
     name,
     base_style,
     maker_id,
-    makers (id, name, address, type, city, country, lat, lng)
+    makers (id, parent_maker_id, name, address, type, city, country, lat, lng)
   ),
   reactions (id, user_id),
   comments (
@@ -63,7 +63,7 @@ const OWN_BADGE_CHECK_IN_SELECT = `
     name,
     base_style,
     maker_id,
-    makers (id, name, address, type, city, country, lat, lng)
+    makers (id, parent_maker_id, name, address, type, city, country, lat, lng)
   )
 `
 
@@ -132,7 +132,7 @@ export default function App() {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState('feed') // 'feed' | 'nearby' | 'profile'
+  const [activeTab, setActiveTab] = useState('feed')
   const [viewedUserId, setViewedUserId] = useState(null)
   const [showLogModal, setShowLogModal] = useState(false)
   const [showFriendsModal, setShowFriendsModal] = useState(false)
@@ -145,7 +145,6 @@ export default function App() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreCheckIns, setHasMoreCheckIns] = useState(true)
 
-  // Global refresh + pull-to-refresh state
   const [refreshing, setRefreshing] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [pullDistance, setPullDistance] = useState(0)
@@ -157,7 +156,6 @@ export default function App() {
   const [prefilledMakerName, setPrefilledMakerName] = useState('')
   const [selectedParlor, setSelectedParlor] = useState(null)
 
-  // Global badge-tracking state (active across Feed, Nearby, and Profile)
   const [myCheckIns, setMyCheckIns] = useState([])
   const [myReactionsGivenCount, setMyReactionsGivenCount] = useState(0)
   const [myCommentsGivenCount, setMyCommentsGivenCount] = useState(0)
@@ -182,7 +180,6 @@ export default function App() {
   const [authError, setAuthError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  // Account recovery & password reset state
   const [showRecoveryForm, setShowRecoveryForm] = useState(false)
   const [recoveryEmail, setRecoveryEmail] = useState('')
   const [recoverySubmitting, setRecoverySubmitting] = useState(false)
@@ -1301,7 +1298,6 @@ export default function App() {
         )}
       </main>
 
-      {/* Bottom Navigation Bar */}
       <nav className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-pink-100 z-20 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <div className="max-w-lg mx-auto grid grid-cols-3">
           <button

@@ -13,6 +13,12 @@ function normalizeStr(val) {
   return String(val || '').trim().toLowerCase()
 }
 
+function getMakerGroupKey(checkIn) {
+  const maker = checkIn?.flavors?.makers
+  if (!maker) return ''
+  return maker.parent_maker_id || maker.id || normalizeStr(maker.name)
+}
+
 function isAtHomeCheckIn(checkIn) {
   if (!checkIn) return false
   if (typeof checkIn.is_at_home === 'boolean') {
@@ -83,7 +89,7 @@ function getLocalHourAndDay(checkIn) {
   return {
     date: d,
     hour: d.getHours(),
-    day: d.getDay(), // 0 = Sun, 6 = Sat
+    day: d.getDay(),
   }
 }
 
@@ -153,9 +159,9 @@ function countUniqueFlavors(checkIns) {
 function maxVisitsToSameMaker(checkIns) {
   const counts = new Map()
   for (const item of checkIns) {
-    const maker = normalizeStr(item?.flavors?.makers?.name)
-    if (!maker) continue
-    counts.set(maker, (counts.get(maker) || 0) + 1)
+    const makerKey = getMakerGroupKey(item)
+    if (!makerKey) continue
+    counts.set(makerKey, (counts.get(makerKey) || 0) + 1)
   }
   let max = 0
   for (const c of counts.values()) {
@@ -251,7 +257,6 @@ function makeStandaloneBadge({ id, name, description, category, emoji, target, g
 }
 
 export const BADGE_DEFINITIONS = [
-  // 1. Scoop Volume Milestones (Tiered Track)
   makeTieredBadge({
     id: 'scoop_volume_track',
     category: 'Scoop Volume Milestones',
@@ -266,7 +271,6 @@ export const BADGE_DEFINITIONS = [
     ],
   }),
 
-  // 2. Scoop'd at Home (Tiered Track — +1 per at-home check-in regardless of flavor count)
   makeTieredBadge({
     id: 'scoopd_at_home_track',
     category: "Scoop'd at Home",
@@ -305,7 +309,6 @@ export const BADGE_DEFINITIONS = [
     ],
   }),
 
-  // 3. Vessel & Cone Badges
   makeTieredBadge({
     id: 'waffle_cone_track',
     category: 'Vessel & Cone Badges',
@@ -361,7 +364,6 @@ export const BADGE_DEFINITIONS = [
       countByPredicate(checkIns, (c) => getVesselText(c).includes('pint')),
   }),
 
-  // 4. Flavor & Combo Creativity
   makeTieredBadge({
     id: 'unique_flavors_track',
     category: 'Flavor & Combo Creativity',
@@ -432,7 +434,6 @@ export const BADGE_DEFINITIONS = [
     },
   },
 
-  // 5. Travel, Cities & Countries (Out-of-home check-ins only)
   makeTieredBadge({
     id: 'country_explorer_track',
     category: 'Travel, Cities & Countries',
@@ -475,11 +476,9 @@ export const BADGE_DEFINITIONS = [
     category: 'Travel, Cities & Countries',
     emoji: '🔎',
     target: 10,
-    getCurrent: ({ checkIns }) =>
-      countUnique(checkIns, (c) => normalizeStr(c?.flavors?.makers?.name)),
+    getCurrent: ({ checkIns }) => countUnique(checkIns, getMakerGroupKey),
   }),
 
-  // 6. Social & Community Badges
   makeTieredBadge({
     id: 'social_circle_track',
     category: 'Social & Community Badges',
@@ -508,7 +507,6 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ commentsGivenCount }) => commentsGivenCount || 0,
   }),
 
-  // 7. Secret Scoops
   makeStandaloneBadge({
     id: 'late_night_craving',
     name: 'Late Night Craving',
@@ -584,7 +582,6 @@ export const BADGE_DEFINITIONS = [
       countByPredicate(checkIns, (c) => isComboScoop(c) && getComboRating(c) >= 4.5),
   }),
 
-  // 8. Photos (Tiered Track)
   makeTieredBadge({
     id: 'scoop_photography_track',
     category: 'Photos',

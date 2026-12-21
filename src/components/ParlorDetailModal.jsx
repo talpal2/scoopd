@@ -95,6 +95,7 @@ export default function ParlorDetailModal({
 
   const [makerDetails, setMakerDetails] = useState(() => ({
     id: initialMakerId,
+    parent_maker_id: makerFromProp?.parent_maker_id || null,
     name: makerFromProp?.name || 'Ice Cream Parlor',
     type: makerFromProp?.type || 'parlor',
     address: makerFromProp?.address || '',
@@ -114,11 +115,13 @@ export default function ParlorDetailModal({
           : null,
   }))
 
-  const [parlorCheckIns, setParlorCheckIns] = useState([])
+  const [relatedMakers, setRelatedMakers] = useState([])
+  const [allGroupCheckIns, setAllGroupCheckIns] = useState([])
+  const [rollupAllLocations, setRollupAllLocations] = useState(true)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
   const [selectedFlavorKey, setSelectedFlavorKey] = useState('all')
-  const [sortFlavorsBy, setSortFlavorsBy] = useState('top') // 'top' | 'popular' | 'recent'
+  const [sortFlavorsBy, setSortFlavorsBy] = useState('top')
   const [showAllCheckIns, setShowAllCheckIns] = useState(false)
 
   const mapContainerRef = useRef(null)
@@ -151,6 +154,7 @@ export default function ParlorDetailModal({
 
         let latestMaker = {
           id: resolvedMakerId,
+          parent_maker_id: makerFromProp?.parent_maker_id || null,
           name: makerFromProp?.name || 'Ice Cream Parlor',
           type: makerFromProp?.type || 'parlor',
           address: makerFromProp?.address || '',
@@ -165,6 +169,9 @@ export default function ParlorDetailModal({
               ? makerFromProp.lng
               : null,
         }
+
+        let groupMakers = []
+        let groupIds = resolvedMakerId ? [resolvedMakerId] : []
 
         if (resolvedMakerId) {
           const { data: dbMaker } = await supabase
@@ -192,6 +199,17 @@ export default function ParlorDetailModal({
             }
           }
 
+          const rootId = latestMaker.parent_maker_id || latestMaker.id
+          const { data: familyRows } = await supabase
+            .from('makers')
+            .select('*')
+            .or(`id.eq.${rootId},parent_maker_id.eq.${rootId}`)
+
+          if (Array.isArray(familyRows) && familyRows.length > 0) {
+            groupMakers = familyRows
+            groupIds = Array.from(new Set(familyRows.map((m) => m.id).filter(Boolean)))
+          }
+
           const { data: rows, error: rowsError } = await supabase
             .from('check_ins')
             .select(`
@@ -202,17 +220,18 @@ export default function ParlorDetailModal({
                 name,
                 base_style,
                 maker_id,
-                makers (id, name, address, type, city, country, lat, lng)
+                makers (id, parent_maker_id, name, address, type, city, country, lat, lng)
               )
             `)
-            .eq('flavors.maker_id', resolvedMakerId)
+            .in('flavors.maker_id', groupIds)
             .order('created_at', { ascending: false })
 
           if (rowsError) throw rowsError
 
           const list = Array.isArray(rows) ? rows : []
           if (active) {
-            setParlorCheckIns(list)
+            setAllGroupCheckIns(list)
+            setRelatedMakers(groupMakers)
           }
 
           const isHomemade =
@@ -257,7 +276,8 @@ export default function ParlorDetailModal({
             }
           }
         } else if (checkIn && active) {
-          setParlorCheckIns([checkIn])
+          setAllGroupCheckIns([checkIn])
+          setRelatedMakers([])
         }
 
         if (active) {
@@ -279,6 +299,17 @@ export default function ParlorDetailModal({
       active = false
     }
   }, [checkIn, initialMakerId, initialCanShowMap, openedFromAtHomeCheckIn])
+
+  const hasMultipleLocations = relatedMakers.length > 1
+
+  const parlorCheckIns = useMemo(() => {
+    if (rollupAllLocations || !makerDetails.id || !hasMultipleLocations) {
+      return allGroupCheckIns
+    }
+    return allGroupCheckIns.filter(
+      (row) => (row?.flavors?.maker_id || row?.flavors?.makers?.id) === makerDetails.id
+    )
+  }, [allGroupCheckIns, rollupAllLocations, makerDetails.id, hasMultipleLocations])
 
   const aggregatedFlavors = useMemo(() => {
     const map = new Map()
@@ -382,15 +413,41 @@ export default function ParlorDetailModal({
   const formattedAddress = shouldShowMap ? formatStoreAddress(makerDetails) : ''
   const hasCoords = shouldShowMap && hasValidCoords(makerDetails.lat, makerDetails.lng)
 
+  const branchPins = useMemo(() => {
+    const pins = []
+    const seen = new Set()
+
+    for (const m of relatedMakers) {
+      if (m.type === 'packaged_brand') continue
+      if (hasValidCoords(m.lat, m.lng)) {
+        const key = `${Number(m.lat).toFixed(5)},${Number(m.lng).toFixed(5)}`
+        if (!seen.has(key)) {
+          seen.add(key)
+          pins.push(m)
+        }
+      }
+    }
+
+    if (pins.length === 0 && hasCoords) {
+      pins.push(makerDetails)
+    }
+    return pins
+  }, [relatedMakers, hasCoords, makerDetails])
+
   const resetMapView = useCallback(() => {
     const map = mapInstanceRef.current
     if (!map) return
-    if (hasCoords) {
+    if (branchPins.length > 1) {
+      const bounds = L.latLngBounds(branchPins.map((p) => [p.lat, p.lng]))
+      map.fitBounds(bounds, { padding: [28, 28], maxZoom: 15 })
+    } else if (branchPins.length === 1) {
+      map.setView([branchPins[0].lat, branchPins[0].lng], 15, { animate: true })
+    } else if (hasCoords) {
       map.setView([makerDetails.lat, makerDetails.lng], 15, { animate: true })
     } else {
       map.setView([25, 10], 2, { animate: true })
     }
-  }, [hasCoords, makerDetails.lat, makerDetails.lng])
+  }, [branchPins, hasCoords, makerDetails.lat, makerDetails.lng])
 
   const handleGoToCurrentLocation = useCallback(() => {
     const map = mapInstanceRef.current
@@ -454,35 +511,48 @@ export default function ParlorDetailModal({
 
     pinLayer.clearLayers()
 
-    if (hasCoords) {
-      const popupHtml = [
-        `<div style="min-width:150px">`,
-        `<strong>${escapeHtml(makerDetails.name)}</strong>`,
-        formattedAddress
-          ? `<div style="color:#6b7280;font-size:11px;margin-top:2px">${escapeHtml(formattedAddress)}</div>`
-          : '',
-        overallParlorAvg
-          ? `<div style="margin-top:4px;font-weight:700;color:#db2777">${escapeHtml(overallParlorAvg)} / 5.0 avg 🍦</div>`
-          : '',
-        `</div>`,
-      ]
-        .filter(Boolean)
-        .join('')
+    if (branchPins.length > 0) {
+      branchPins.forEach((pin) => {
+        const isCurrent = pin.id === makerDetails.id
+        const addr = formatStoreAddress(pin)
+        const popupHtml = [
+          `<div style="min-width:150px">`,
+          `<strong>${escapeHtml(pin.name)}</strong>`,
+          addr
+            ? `<div style="color:#6b7280;font-size:11px;margin-top:2px">${escapeHtml(addr)}</div>`
+            : '',
+          overallParlorAvg
+            ? `<div style="margin-top:4px;font-weight:700;color:#db2777">${escapeHtml(overallParlorAvg)} / 5.0 avg 🍦</div>`
+            : '',
+          `</div>`,
+        ]
+          .filter(Boolean)
+          .join('')
 
-      L.circleMarker([makerDetails.lat, makerDetails.lng], {
-        radius: 9,
-        color: '#9d174d',
-        weight: 2.5,
-        fillColor: '#ec4899',
-        fillOpacity: 0.92,
+        const marker = L.circleMarker([pin.lat, pin.lng], {
+          radius: isCurrent ? 9 : 7,
+          color: '#9d174d',
+          weight: isCurrent ? 2.5 : 2,
+          fillColor: isCurrent ? '#ec4899' : '#f472b6',
+          fillOpacity: isCurrent ? 0.92 : 0.72,
+        }).bindPopup(popupHtml)
+
+        if (isCurrent) {
+          marker.openPopup()
+        }
+        marker.addTo(pinLayer)
       })
-        .bindPopup(popupHtml)
-        .addTo(pinLayer)
-        .openPopup()
 
-      map.setView([makerDetails.lat, makerDetails.lng], 15)
+      if (branchPins.length > 1) {
+        map.fitBounds(
+          L.latLngBounds(branchPins.map((p) => [p.lat, p.lng])),
+          { padding: [28, 28], maxZoom: 15 }
+        )
+      } else {
+        map.setView([branchPins[0].lat, branchPins[0].lng], 15)
+      }
     }
-  }, [hasCoords, makerDetails.lat, makerDetails.lng, makerDetails.name, formattedAddress, overallParlorAvg])
+  }, [branchPins, makerDetails.id, overallParlorAvg])
 
   const typeBadge = isHomemadeMaker
     ? 'DIY Homemade'
@@ -501,6 +571,7 @@ export default function ParlorDetailModal({
         : formattedAddress || 'No street address on file yet'
 
   const displayedRows = showAllCheckIns ? visibleCheckIns : visibleCheckIns.slice(0, 5)
+  const branchLocations = relatedMakers.filter((m) => m.address || m.city)
 
   return (
     <div
@@ -511,7 +582,6 @@ export default function ParlorDetailModal({
         onClick={(e) => e.stopPropagation()}
         className="relative z-10 bg-white w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 shadow-xl space-y-4"
       >
-        {/* Header */}
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-100">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -543,6 +613,33 @@ export default function ParlorDetailModal({
               )}
               <span className="truncate">{subtitleText}</span>
             </p>
+
+            {hasMultipleLocations && (
+              <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setRollupAllLocations(true)}
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition ${
+                    rollupAllLocations
+                      ? 'bg-pink-500 text-white border-pink-500'
+                      : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                  }`}
+                >
+                  All Locations ({allGroupCheckIns.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRollupAllLocations(false)}
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition ${
+                    !rollupAllLocations
+                      ? 'bg-pink-500 text-white border-pink-500'
+                      : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                  }`}
+                >
+                  This Location
+                </button>
+              </div>
+            )}
           </div>
 
           <button
@@ -560,11 +657,12 @@ export default function ParlorDetailModal({
           </div>
         )}
 
-        {/* Map Section (only for physical parlors/brands outside at-home/brand-only views) */}
         {shouldShowMap && (
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-gray-800">Location</span>
+              <span className="text-xs font-bold text-gray-800">
+                Location{branchPins.length > 1 ? `s (${branchPins.length})` : ''}
+              </span>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -585,7 +683,7 @@ export default function ParlorDetailModal({
                   className="px-2 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 text-[11px] font-bold flex items-center gap-1"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>Pin</span>
+                  <span>{branchPins.length > 1 ? 'Pins' : 'Pin'}</span>
                 </button>
               </div>
             </div>
@@ -600,7 +698,20 @@ export default function ParlorDetailModal({
               <div ref={mapContainerRef} className="h-48 w-full" />
             </div>
 
-            {!loading && !hasCoords && (
+            {branchLocations.length > 1 && (
+              <div className="flex flex-wrap gap-1.5">
+                {branchLocations.map((loc) => (
+                  <span
+                    key={loc.id}
+                    className="px-2 py-0.5 rounded-full bg-gray-100 text-[10px] font-medium text-gray-700"
+                  >
+                    {formatStoreAddress(loc) || loc.name}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {!loading && branchPins.length === 0 && !hasCoords && (
               <p className="text-[11px] text-gray-400 text-center">
                 No map coordinates available for this maker yet.
               </p>
@@ -608,7 +719,6 @@ export default function ParlorDetailModal({
           </div>
         )}
 
-        {/* All Flavors Logged for This Maker */}
         <div className="space-y-2.5 pt-1">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
@@ -617,6 +727,7 @@ export default function ParlorDetailModal({
               </h3>
               <p className="text-[11px] text-gray-500">
                 Tap a flavor to filter check-ins for {makerDetails.name}
+                {rollupAllLocations && hasMultipleLocations ? ' (all linked locations)' : ''}
               </p>
             </div>
 
@@ -723,7 +834,6 @@ export default function ParlorDetailModal({
           )}
         </div>
 
-        {/* Recent Check-Ins */}
         {!loading && visibleCheckIns.length > 0 && (
           <div className="space-y-2 pt-2 border-t border-gray-100">
             <div className="flex items-center justify-between">
@@ -764,6 +874,11 @@ export default function ParlorDetailModal({
                 const rowRating = getRowRatingValue(row)
                 const rowAtHome = isCheckInAtHome(row)
                 const formattedRowDate = formatCheckInDate(row.created_at)
+                const rowMaker = row?.flavors?.makers
+                const rowLocationLabel =
+                  hasMultipleLocations && rowMaker?.address
+                    ? rowMaker.address
+                    : ''
 
                 return (
                   <div
@@ -786,6 +901,11 @@ export default function ParlorDetailModal({
                         </button>
                         <span className="text-gray-600">logged</span>
                         <strong className="text-gray-900">{labelText}</strong>
+                        {rowLocationLabel && (
+                          <span className="text-[10px] text-gray-500">
+                            • {rowLocationLabel}
+                          </span>
+                        )}
                         {rowAtHome && (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[10px]">
                             <Home className="w-2.5 h-2.5 text-amber-700" />
@@ -815,7 +935,6 @@ export default function ParlorDetailModal({
           </div>
         )}
 
-        {/* Footer Action */}
         <div className="pt-2 border-t border-gray-100 flex items-center justify-end gap-2">
           <button
             type="button"

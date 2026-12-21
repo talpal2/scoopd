@@ -3,6 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Users } from "lucide-react";
 import { supabase } from "../lib/supabase";
+import { normalizeBrandKey } from "../lib/brandMatching";
 import {
   geocodeLocationQuery,
   searchNearbyParlors,
@@ -22,13 +23,6 @@ const SCOOP_TREAT_REGEX =
 
 const NON_SCOOP_BLOCK_REGEX =
   /\b(burger|burgers|chipotle|taco|tacos|burrito|burritos|quesadilla|mexican\s+restaurant|pizza|pizzeria|sushi|ramen|pho|bbq|barbecue|steak|steakhouse|wing|wings|sandwich|sandwiches|sub|subs|hoagie|deli|bagel|bagels|brewery|brewpub|cocktail|bar\b|pub\b|tavern|winery|salad|poke|noodle|dumpling|thai\s+restaurant|indian\s+restaurant|chinese\s+restaurant|italian\s+restaurant|vegetarian\s+restaurant)\b/i;
-
-function normalizeName(value) {
-  return String(value || "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ");
-}
 
 function formatSpotBadgeLabel(spot) {
   const raw = String(spot?.sourceLabel || "").trim();
@@ -64,6 +58,15 @@ function buildCacheKey(lat, lng, radiusMeters, query) {
     radiusMeters,
     (query || "").trim().toLowerCase(),
   ].join("|");
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 export default function NearbyParlorsView({
@@ -112,7 +115,7 @@ export default function NearbyParlorsView({
         profiles (id, username, display_name),
         flavors (
           name,
-          makers (name, city, country, lat, lng)
+          makers (id, parent_maker_id, name, city, country, lat, lng)
         )
       `)
       .in("user_id", cleanFollowing)
@@ -130,23 +133,24 @@ export default function NearbyParlorsView({
     };
   }, [followingIds]);
 
-  const friendVisitsByMaker = useMemo(() => {
+  const friendVisitsByBrandKey = useMemo(() => {
     const grouped = new Map();
 
     for (const row of friendCheckIns) {
-      const makerName = row?.flavors?.makers?.name;
-      const key = normalizeName(makerName);
-      if (!key) continue;
+      const maker = row?.flavors?.makers;
+      const makerName = maker?.name;
+      const brandKey = normalizeBrandKey(makerName);
+      if (!brandKey) continue;
 
-      if (!grouped.has(key)) {
-        grouped.set(key, {
+      if (!grouped.has(brandKey)) {
+        grouped.set(brandKey, {
           makerName: makerName.trim(),
           byUser: new Map(),
           totalScoops: 0,
         });
       }
 
-      const bucket = grouped.get(key);
+      const bucket = grouped.get(brandKey);
       bucket.totalScoops += 1;
 
       const uid = row.user_id;
@@ -186,14 +190,14 @@ export default function NearbyParlorsView({
 
   const getFriendsForSpot = useCallback(
     (spot) => {
-      const spotKey = normalizeName(spot?.name);
+      const spotKey = normalizeBrandKey(spot?.name);
       if (!spotKey) return null;
 
-      if (friendVisitsByMaker.has(spotKey)) {
-        return friendVisitsByMaker.get(spotKey);
+      if (friendVisitsByBrandKey.has(spotKey)) {
+        return friendVisitsByBrandKey.get(spotKey);
       }
 
-      for (const [makerKey, entry] of friendVisitsByMaker.entries()) {
+      for (const [makerKey, entry] of friendVisitsByBrandKey.entries()) {
         if (makerKey.length >= 4 && (spotKey.includes(makerKey) || makerKey.includes(spotKey))) {
           return entry;
         }
@@ -201,7 +205,7 @@ export default function NearbyParlorsView({
 
       return null;
     },
-    [friendVisitsByMaker]
+    [friendVisitsByBrandKey]
   );
 
   const visibleSpots = useMemo(() => {
@@ -745,13 +749,4 @@ export default function NearbyParlorsView({
       )}
     </section>
   );
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }

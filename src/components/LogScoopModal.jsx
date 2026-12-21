@@ -13,10 +13,12 @@ import {
   buildAddressPreview,
   extractStreetAddress,
   findDidYouMeanMakers,
+  isSameMakerLocation,
 } from '../lib/makerMatching'
 import {
   filterCatalogAgainstMakers,
   findCatalogBrandMatches,
+  normalizeBrandKey,
   resolveCatalogBrandToMaker,
 } from '../lib/brandMatching'
 import {
@@ -39,7 +41,6 @@ import {
   getDefaultAtHomeVessel,
   hasValidCoords,
   isCheckInAtHome,
-  normalizeForMatch,
   parseCityAndCountry,
   sanitizeRating,
 } from './ScoopModalShared'
@@ -129,6 +130,7 @@ export default function LogScoopModal({
   const [photoFile, setPhotoFile] = useState(null)
   const [gpsCoords, setGpsCoords] = useState(null)
 
+  const [creatingMaker, setCreatingMaker] = useState(false)
   const [saving, setSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
@@ -236,11 +238,11 @@ export default function LogScoopModal({
   }, [eligibleMakers, makerSearchQuery, selectedMakerId])
 
   const catalogSuggestions = useMemo(() => {
-  const trimmedQuery = makerSearchQuery.trim()
-  if (!isAtHome && !trimmedQuery) return []
-  const dedupedCatalog = filterCatalogAgainstMakers(undefined, makers)
-  return findCatalogBrandMatches(trimmedQuery, dedupedCatalog, 6)
-}, [isAtHome, makers, makerSearchQuery])
+    const trimmedQuery = makerSearchQuery.trim()
+    if (!isAtHome && !trimmedQuery) return []
+    const dedupedCatalog = filterCatalogAgainstMakers(undefined, makers)
+    return findCatalogBrandMatches(trimmedQuery, dedupedCatalog, 6)
+  }, [isAtHome, makers, makerSearchQuery])
 
   const searchDidYouMeanMakers = useMemo(() => {
     const q = makerSearchQuery.trim()
@@ -263,6 +265,25 @@ export default function LogScoopModal({
     if (exactOrContains) return []
     return findDidYouMeanMakers(name, eligibleMakers, 3)
   }, [newMakerName, eligibleMakers])
+
+  function mergeMakerList(prev, incoming) {
+    if (!incoming?.id) return prev
+    const filtered = prev.filter((m) => m.id !== incoming.id)
+    return [...filtered, incoming].sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  function findParentBrandId(makerName, currentMakers = makers) {
+    const key = normalizeBrandKey(makerName)
+    if (!key) return null
+    const parent = currentMakers.find(
+      (m) =>
+        normalizeBrandKey(m.name) === key &&
+        !m.parent_maker_id &&
+        !m.address &&
+        !m.city
+    )
+    return parent?.id || null
+  }
 
   function handleToggleAtHome() {
     const next = !isAtHome
@@ -520,6 +541,7 @@ export default function LogScoopModal({
         .insert({
           name: HOMEMADE_MAKER_NAME,
           type: 'both',
+          parent_maker_id: null,
           address: null,
           city: null,
           country: null,
@@ -731,16 +753,6 @@ export default function LogScoopModal({
     }
   }, [flavors, selectedMakerId])
 
-  function mergeMakerList(prev, incoming) {
-    const normalizedIncomingName = incoming.name.trim().toLowerCase()
-    const filtered = prev.filter(
-      (m) =>
-        m.id !== incoming.id &&
-        m.name.trim().toLowerCase() !== normalizedIncomingName
-    )
-    return [...filtered, incoming].sort((a, b) => a.name.localeCompare(b.name))
-  }
-
   async function resolveCityLevelCoords(city, country) {
     const cleanCity = (city || '').trim()
     const cleanCountry = (country || '').trim()
@@ -778,9 +790,26 @@ export default function LogScoopModal({
         extractStreetAddress(selectedParlor, nameToMatch)
       ).trim() || null
 
-    const matched = currentMakers.find(
-      (m) => m.name.trim().toLowerCase() === normalized
-    )
+    const parlorLat = selectedParlor?.lat
+    const parlorLng = selectedParlor?.lng ?? selectedParlor?.lon
+    const candidate = {
+      name: nameToMatch.trim(),
+      address: isAtHome ? null : incomingAddress,
+      city: isAtHome ? null : selectedParlor?.city || null,
+      country: isAtHome ? null : selectedParlor?.country || null,
+      lat: !isAtHome && hasValidCoords(parlorLat, parlorLng) ? parlorLat : null,
+      lng: !isAtHome && hasValidCoords(parlorLat, parlorLng) ? parlorLng : null,
+    }
+
+    const matched =
+      (selectedParlor?.id
+        ? currentMakers.find((m) => m.id === selectedParlor.id)
+        : null) ||
+      currentMakers.find((m) => isSameMakerLocation(m, candidate)) ||
+      currentMakers.find(
+        (m) => normalizeBrandKey(m.name) === normalizeBrandKey(nameToMatch)
+      )
+
     if (matched) {
       setSelectedMakerId(matched.id)
       setMakerSearchQuery(matched.name)
@@ -800,12 +829,15 @@ export default function LogScoopModal({
 
     creatingMakerRef.current.add(normalized)
     try {
-      const { data: existingDb } = await supabase
+      const { data: existingRows } = await supabase
         .from('makers')
         .select('*')
         .ilike('name', nameToMatch.trim())
-        .limit(1)
-        .maybeSingle()
+        .limit(10)
+
+      const existingDb = (existingRows || []).find((m) =>
+        isSameMakerLocation(m, candidate)
+      )
 
       if (existingDb) {
         let resolvedMaker = existingDb
@@ -824,11 +856,9 @@ export default function LogScoopModal({
         return resolvedMaker.id
       }
 
-      const parlorLat = selectedParlor?.lat
-      const parlorLng = selectedParlor?.lng ?? selectedParlor?.lon
       let resolvedCoords =
-        !isAtHome && hasValidCoords(parlorLat, parlorLng)
-          ? { lat: parlorLat, lng: parlorLng }
+        candidate.lat !== null && candidate.lng !== null
+          ? { lat: candidate.lat, lng: candidate.lng }
           : null
 
       if (
@@ -848,11 +878,20 @@ export default function LogScoopModal({
           : 'packaged_brand'
         : 'parlor'
 
+      const isBrandEntry =
+        isAtHome ||
+        resolvedType === 'packaged_brand' ||
+        (!incomingAddress && !selectedParlor?.city && !resolvedCoords)
+      const parentMakerId = isBrandEntry
+        ? null
+        : findParentBrandId(nameToMatch, currentMakers)
+
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: nameToMatch.trim(),
           type: resolvedType,
+          parent_maker_id: parentMakerId,
           address: isAtHome ? null : incomingAddress,
           city: isAtHome ? null : selectedParlor?.city || null,
           country: isAtHome ? null : selectedParlor?.country || null,
@@ -899,6 +938,15 @@ export default function LogScoopModal({
     ])
     const list = Array.isArray(data) ? data : []
     setMakers(list)
+
+    if (selectedParlor?.id) {
+      const byId = list.find((m) => m.id === selectedParlor.id)
+      if (byId) {
+        setSelectedMakerId(byId.id)
+        setMakerSearchQuery(byId.name)
+        return list
+      }
+    }
 
     if (targetMakerName) {
       const matched = list.find(
@@ -1013,17 +1061,24 @@ export default function LogScoopModal({
       }
     }
 
-    const normalized = spot.name.trim().toLowerCase()
     const spotAddress =
       (
         spot.street ||
         spot.address ||
         extractStreetAddress(spot, spot.name)
       ).trim() || null
+    const spotLat = spot.lat
+    const spotLng = spot.lng ?? spot.lon
+    const candidate = {
+      name: spot.name.trim(),
+      address: spotAddress,
+      city: spot.city || null,
+      country: spot.country || null,
+      lat: hasValidCoords(spotLat, spotLng) ? spotLat : null,
+      lng: hasValidCoords(spotLat, spotLng) ? spotLng : null,
+    }
 
-    const existing = makers.find(
-      (m) => m.name.trim().toLowerCase() === normalized
-    )
+    const existing = makers.find((m) => isSameMakerLocation(m, candidate))
     if (existing) {
       if (!existing.address && spotAddress) {
         const { data: updated } = await supabase
@@ -1040,16 +1095,20 @@ export default function LogScoopModal({
       return
     }
 
-    if (creatingMakerRef.current.has(normalized)) return
-    creatingMakerRef.current.add(normalized)
+    const lockKey = `${normalizeBrandKey(candidate.name)}|${normalizeBrandKey(spotAddress || '')}|${normalizeBrandKey(candidate.city || '')}`
+    if (creatingMakerRef.current.has(lockKey)) return
+    creatingMakerRef.current.add(lockKey)
     setSelectingSpotId(spot.id)
     try {
-      const { data: existingDb } = await supabase
+      const { data: existingRows } = await supabase
         .from('makers')
         .select('*')
         .ilike('name', spot.name.trim())
-        .limit(1)
-        .maybeSingle()
+        .limit(10)
+
+      const existingDb = (existingRows || []).find((m) =>
+        isSameMakerLocation(m, candidate)
+      )
 
       if (existingDb) {
         let resolvedMaker = existingDb
@@ -1069,21 +1128,22 @@ export default function LogScoopModal({
         return
       }
 
-      const spotLat = spot.lat
-      const spotLng = spot.lng ?? spot.lon
-      let resolvedCoords = hasValidCoords(spotLat, spotLng)
-        ? { lat: spotLat, lng: spotLng }
-        : null
+      let resolvedCoords =
+        candidate.lat !== null && candidate.lng !== null
+          ? { lat: candidate.lat, lng: candidate.lng }
+          : null
 
       if (!resolvedCoords && (spot.city || spot.country)) {
         resolvedCoords = await resolveCityLevelCoords(spot.city, spot.country)
       }
 
+      const parentMakerId = findParentBrandId(candidate.name, makers)
       const { data, error } = await supabase
         .from('makers')
         .insert({
-          name: spot.name.trim(),
+          name: candidate.name,
           type: 'parlor',
+          parent_maker_id: parentMakerId,
           address: spotAddress,
           city: spot.city || null,
           country: spot.country || null,
@@ -1103,7 +1163,7 @@ export default function LogScoopModal({
     } catch (err) {
       setErrorMsg(err.message)
     } finally {
-      creatingMakerRef.current.delete(normalized)
+      creatingMakerRef.current.delete(lockKey)
       setSelectingSpotId(null)
     }
   }
@@ -1145,6 +1205,7 @@ export default function LogScoopModal({
   }
 
   async function handleCreateMaker() {
+    if (creatingMaker) return
     setErrorMsg('')
     const cleanName = newMakerName.trim()
     const cleanAddress = isAtHome
@@ -1157,129 +1218,146 @@ export default function LogScoopModal({
     const safeMakerType =
       isAtHome && newMakerType === 'parlor' ? 'packaged_brand' : newMakerType
 
-    const normNewName = normalizeForMatch(cleanName)
-    const normNewCity = normalizeForMatch(cleanCity)
-    const localDuplicate = makers.find((m) => {
-      const sameName = normalizeForMatch(m.name) === normNewName
-      if (!sameName) return false
-      if (!normNewCity) return true
-      const mCity = normalizeForMatch(m.city)
-      return !mCity || mCity === normNewCity
-    })
-
-    if (localDuplicate) {
-      setErrorMsg(
-        safeMakerType === 'packaged_brand'
-          ? 'This brand is already an option — search again!'
-          : 'This parlor is already an option — search again!'
-      )
-      return
-    }
-
-    const { data: dbDuplicate } = await supabase
-      .from('makers')
-      .select('id, name, city')
-      .ilike('name', cleanName)
-      .limit(10)
-
-    if (Array.isArray(dbDuplicate) && dbDuplicate.length > 0) {
-      const matchedDb = dbDuplicate.find((row) => {
-        if (normalizeForMatch(row.name) !== normNewName) return false
-        if (!normNewCity) return true
-        const rowCity = normalizeForMatch(row.city)
-        return !rowCity || rowCity === normNewCity
-      })
-      if (matchedDb) {
-        setMakers((prev) => mergeMakerList(prev, matchedDb))
-        setErrorMsg(
-          safeMakerType === 'packaged_brand'
-            ? 'This brand is already an option — search again!'
-            : 'This parlor is already an option — search again!'
-        )
-        return
-      }
-    }
-
-    const lookupKey = `${cleanName.toLowerCase()}|${cleanAddress.toLowerCase()}|${cleanCity.toLowerCase()}|${cleanCountry.toLowerCase()}`
-    if (
-      !isAtHome &&
-      safeMakerType !== 'packaged_brand' &&
-      !selectedMatchAddress &&
-      !hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng) &&
-      (cleanCity || cleanAddress || cleanName.length >= 4) &&
-      locationCheckedForKey !== lookupKey
-    ) {
-      const foundMatches = await runLocationLookup({
-        name: cleanName,
-        address: cleanAddress,
-        city: cleanCity,
-        country: cleanCountry,
-      })
-      if (foundMatches.length > 0) return
-    }
-
-    let resolvedCoords =
+    const coordsSeed =
       !isAtHome &&
       safeMakerType !== 'packaged_brand' &&
       hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
         ? newMakerCoords
         : null
 
-    if (
-      !isAtHome &&
-      safeMakerType !== 'packaged_brand' &&
-      !resolvedCoords &&
-      (cleanAddress || cleanCity || cleanCountry)
-    ) {
-      const geoQuery = [cleanAddress, cleanCity, cleanCountry]
-        .filter(Boolean)
-        .join(', ')
-      resolvedCoords = await resolveCityLevelCoords(geoQuery, cleanCountry)
+    const candidate = {
+      name: cleanName,
+      address: cleanAddress || null,
+      city: cleanCity || null,
+      country: cleanCountry || null,
+      lat: coordsSeed?.lat ?? null,
+      lng: coordsSeed?.lng ?? null,
     }
 
-    const { data, error } = await supabase
-      .from('makers')
-      .insert({
-        name: cleanName,
-        type: safeMakerType,
-        address: cleanAddress || null,
-        city: cleanCity || null,
-        country: cleanCountry || null,
-        lat:
-          isAtHome || safeMakerType === 'packaged_brand'
-            ? null
-            : (resolvedCoords?.lat ?? null),
-        lng:
-          isAtHome || safeMakerType === 'packaged_brand'
-            ? null
-            : (resolvedCoords?.lng ?? null),
-        created_by: userId,
-      })
-      .select()
-      .single()
-
-    if (error) {
-      setErrorMsg(error.message)
+    const localDuplicate = makers.find((m) => isSameMakerLocation(m, candidate))
+    if (localDuplicate) {
+      setErrorMsg(
+        safeMakerType === 'packaged_brand'
+          ? 'This brand is already an option — search again!'
+          : 'This parlor at that location is already an option — search again!'
+      )
       return
     }
 
-    setMakers((prev) => mergeMakerList(prev, data))
-    setSelectedMakerId(data.id)
-    setMakerSearchQuery(data.name)
-    setShowNewMaker(false)
-    setNewMakerName('')
-    setNewMakerType(isAtHome ? 'packaged_brand' : 'parlor')
-    setNewMakerAddress('')
-    setNewMakerCity('')
-    setNewMakerCountry('')
-    setNewMakerCoords(null)
-    setSelectedMatchAddress('')
-    setLocationCheckedForKey('')
-    setDidYouMeanDismissed(false)
-    setParlorMatches([])
-    setParlorSearchError('')
-    setCitySuggestions([])
-    setShowCityDropdown(false)
+    const lockKey = `create:${normalizeBrandKey(cleanName)}|${normalizeBrandKey(cleanAddress)}|${normalizeBrandKey(cleanCity)}`
+    if (creatingMakerRef.current.has(lockKey)) return
+    creatingMakerRef.current.add(lockKey)
+    setCreatingMaker(true)
+
+    try {
+      const { data: dbDuplicate } = await supabase
+        .from('makers')
+        .select('*')
+        .ilike('name', cleanName)
+        .limit(10)
+
+      if (Array.isArray(dbDuplicate) && dbDuplicate.length > 0) {
+        const matchedDb = dbDuplicate.find((row) =>
+          isSameMakerLocation(row, candidate)
+        )
+        if (matchedDb) {
+          setMakers((prev) => mergeMakerList(prev, matchedDb))
+          setErrorMsg(
+            safeMakerType === 'packaged_brand'
+              ? 'This brand is already an option — search again!'
+              : 'This parlor at that location is already an option — search again!'
+          )
+          return
+        }
+      }
+
+      const lookupKey = `${cleanName.toLowerCase()}|${cleanAddress.toLowerCase()}|${cleanCity.toLowerCase()}|${cleanCountry.toLowerCase()}`
+      if (
+        !isAtHome &&
+        safeMakerType !== 'packaged_brand' &&
+        !selectedMatchAddress &&
+        !hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng) &&
+        (cleanCity || cleanAddress || cleanName.length >= 4) &&
+        locationCheckedForKey !== lookupKey
+      ) {
+        const foundMatches = await runLocationLookup({
+          name: cleanName,
+          address: cleanAddress,
+          city: cleanCity,
+          country: cleanCountry,
+        })
+        if (foundMatches.length > 0) return
+      }
+
+      let resolvedCoords = coordsSeed
+      if (
+        !isAtHome &&
+        safeMakerType !== 'packaged_brand' &&
+        !resolvedCoords &&
+        (cleanAddress || cleanCity || cleanCountry)
+      ) {
+        const geoQuery = [cleanAddress, cleanCity, cleanCountry]
+          .filter(Boolean)
+          .join(', ')
+        resolvedCoords = await resolveCityLevelCoords(geoQuery, cleanCountry)
+      }
+
+      const isBrandEntry =
+        isAtHome ||
+        safeMakerType === 'packaged_brand' ||
+        (!cleanAddress && !cleanCity && !resolvedCoords)
+      const parentMakerId = isBrandEntry
+        ? null
+        : findParentBrandId(cleanName, makers)
+
+      const { data, error } = await supabase
+        .from('makers')
+        .insert({
+          name: cleanName,
+          type: safeMakerType,
+          parent_maker_id: parentMakerId,
+          address: cleanAddress || null,
+          city: cleanCity || null,
+          country: cleanCountry || null,
+          lat:
+            isAtHome || safeMakerType === 'packaged_brand'
+              ? null
+              : (resolvedCoords?.lat ?? null),
+          lng:
+            isAtHome || safeMakerType === 'packaged_brand'
+              ? null
+              : (resolvedCoords?.lng ?? null),
+          created_by: userId,
+        })
+        .select()
+        .single()
+
+      if (error) {
+        setErrorMsg(error.message)
+        return
+      }
+
+      setMakers((prev) => mergeMakerList(prev, data))
+      setSelectedMakerId(data.id)
+      setMakerSearchQuery(data.name)
+      setShowNewMaker(false)
+      setNewMakerName('')
+      setNewMakerType(isAtHome ? 'packaged_brand' : 'parlor')
+      setNewMakerAddress('')
+      setNewMakerCity('')
+      setNewMakerCountry('')
+      setNewMakerCoords(null)
+      setSelectedMatchAddress('')
+      setLocationCheckedForKey('')
+      setDidYouMeanDismissed(false)
+      setParlorMatches([])
+      setParlorSearchError('')
+      setCitySuggestions([])
+      setShowCityDropdown(false)
+    } finally {
+      creatingMakerRef.current.delete(lockKey)
+      setCreatingMaker(false)
+    }
   }
 
   async function resolveFlavorId(entry, overrideName = null) {
@@ -1611,6 +1689,7 @@ export default function LogScoopModal({
             matches={parlorMatches}
             searchError={parlorSearchError}
             searching={searchingParlor}
+            submitting={creatingMaker}
             submitLabel="Save Brand / Parlor"
             namePlaceholder={
               isAtHome

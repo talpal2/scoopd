@@ -7,8 +7,11 @@ const VALID_MAKER_TYPES = new Set([
   'at_home',
 ])
 
+const BRAND_SUFFIX_PATTERN =
+  /\b(ice\s*cream|icecream|gelato|gelateria|creamery|parlor|parlour|frozen\s*yogurt|froyo|custard|sorbet|shoppe|shop|company|co)\b/g
+
 export function normalizeBrandKey(value = '') {
-  return String(value || '')
+  const base = String(value || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
@@ -16,10 +19,29 @@ export function normalizeBrandKey(value = '') {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ')
+
+  if (!base) return ''
+
+  const stripped = base
+    .replace(BRAND_SUFFIX_PATTERN, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  // Keep the original normalized key if stripping would wipe out the entire name
+  return (stripped || base).replace(/\s+/g, ' ')
 }
 
 function normalizeMakerType(type) {
   return VALID_MAKER_TYPES.has(type) ? type : 'packaged_brand'
+}
+
+function isCanonicalBrandRow(maker) {
+  return Boolean(
+    maker &&
+      !maker.parent_maker_id &&
+      !String(maker.address || '').trim() &&
+      !String(maker.city || '').trim()
+  )
 }
 
 export function findCatalogBrandMatches(
@@ -57,9 +79,11 @@ export function filterCatalogAgainstMakers(
   const savedKeys = new Set()
 
   for (const maker of makers || []) {
-    // Don't let a parlor-only row suppress a packaged-brand suggestion at home
-    if (!maker?.name || maker.type === 'parlor') continue
-    savedKeys.add(normalizeBrandKey(maker.name))
+    if (!maker?.name || maker.type === 'parlor' || maker.parent_maker_id) {
+      continue
+    }
+    const key = normalizeBrandKey(maker.name)
+    if (key) savedKeys.add(key)
   }
 
   return safeCatalog.filter((entry) => {
@@ -72,10 +96,10 @@ export function filterCatalogAgainstMakers(
 }
 
 /**
- * Resolves a catalog/suggestion brand entry into a real `public.makers` row:
- * 1. Matches existing `makers` state by normalized name or alias.
- * 2. Checks Supabase `makers` case-insensitively in case another client added it.
- * 3. Inserts a new `makers` row if missing, returning `{ maker, created }`.
+ * Resolves a catalog/suggestion brand entry into a canonical `public.makers` row:
+ * 1. Prefers an existing canonical (non-branch) row in `makers` state.
+ * 2. Checks Supabase `makers` case-insensitively, preferring canonical rows.
+ * 3. Inserts a new canonical maker row (`parent_maker_id: null`) if missing.
  */
 export async function resolveCatalogBrandToMaker({
   entry,
@@ -97,41 +121,46 @@ export async function resolveCatalogBrandToMaker({
   )
   const targetType = normalizeMakerType(entry?.type || entry?.maker_type)
 
-  // 1. Check in-memory makers first (name or alias match)
-  const localMatch = (makers || []).find((m) =>
-    candidateKeys.has(normalizeBrandKey(m?.name))
+  const localCanonicalMatch = (makers || []).find(
+    (m) =>
+      candidateKeys.has(normalizeBrandKey(m?.name)) && isCanonicalBrandRow(m)
   )
-  if (localMatch) {
-    return { maker: localMatch, created: false }
+  if (localCanonicalMatch) {
+    return { maker: localCanonicalMatch, created: false }
   }
 
   if (!supabase) {
     return {
-      maker: { name: canonicalName, type: targetType },
+      maker: {
+        name: canonicalName,
+        type: targetType,
+        parent_maker_id: null,
+      },
       created: false,
     }
   }
 
-  // 2. Check Supabase makers (case-insensitive exact match)
   const { data: existingRows, error: lookupError } = await supabase
     .from('makers')
     .select('*')
-    .ilike('name', canonicalName)
-    .limit(5)
+    .ilike('name', `%${canonicalName}%`)
+    .limit(20)
 
   if (lookupError) throw lookupError
 
-  const dbMatch = (existingRows || []).find((m) =>
+  const matchingRows = (existingRows || []).filter((m) =>
     candidateKeys.has(normalizeBrandKey(m?.name))
   )
-  if (dbMatch) {
-    return { maker: dbMatch, created: false }
+  const dbCanonicalMatch =
+    matchingRows.find(isCanonicalBrandRow) || matchingRows[0]
+  if (dbCanonicalMatch) {
+    return { maker: dbCanonicalMatch, created: false }
   }
 
-  // 3. Insert new maker row
   const payload = {
     name: canonicalName,
     type: targetType,
+    parent_maker_id: null,
     ...(userId ? { created_by: userId } : {}),
   }
 
@@ -143,15 +172,16 @@ export async function resolveCatalogBrandToMaker({
 
   if (insertError) {
     if (insertError.code === '23505') {
-      const { data: raced, error: raceLookupError } = await supabase
+      const { data: racedRows, error: raceLookupError } = await supabase
         .from('makers')
         .select('*')
         .ilike('name', canonicalName)
-        .limit(1)
-        .maybeSingle()
+        .limit(10)
 
-      if (!raceLookupError && raced) {
-        return { maker: raced, created: false }
+      if (!raceLookupError && racedRows?.length) {
+        const racedMatch =
+          racedRows.find(isCanonicalBrandRow) || racedRows[0]
+        return { maker: racedMatch, created: false }
       }
     }
     throw insertError
