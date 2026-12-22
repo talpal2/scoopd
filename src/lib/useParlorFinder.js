@@ -3,6 +3,7 @@ import { getCurrentCoords } from './useNearbyParlors'
 import { geocodeLocationQuery, reverseGeocodeAddress } from './parlorSearch'
 import {
   buildAddressPreview,
+  findLikelyDuplicates,
   getSpotStreet,
   isSameMakerLocation,
 } from './makerMatching'
@@ -26,23 +27,27 @@ function toSavedMatch(maker) {
 
 /** A named place with a full address, or null for towns, streets and the like. */
 function toPlaceMatch(place) {
-  const spot = {
+  return toSpotMatch({
     id: place.id,
     name: String(place.placeName || '').trim(),
     street: place.streetAddress,
     city: place.city,
+    region: place.state,
     country: place.country,
     lat: place.lat,
     lng: place.lng,
-  }
+  })
+}
+
+function toSpotMatch(spot) {
   const street = getSpotStreet(spot)
   if (!spot.name || !street || !spot.city) return null
   return {
     ...spot,
     previewText: buildAddressPreview({
       streetAddress: street,
-      city: [place.city, place.state].filter(Boolean).join(', '),
-      country: place.country,
+      city: [spot.city, spot.region].filter(Boolean).join(', '),
+      country: spot.country,
     }),
     sourceLabel: '+ Add',
   }
@@ -59,6 +64,8 @@ export function useParlorFinder() {
   const [message, setMessage] = useState('')
   const [hasSearched, setHasSearched] = useState(false)
   const [customOpen, setCustomOpen] = useState(false)
+  // Parlors a hand-typed one may already be: { matches, isExact }
+  const [duplicates, setDuplicates] = useState(null)
   const controllerRef = useRef(null)
 
   const resetFinder = useCallback(() => {
@@ -70,10 +77,12 @@ export function useParlorFinder() {
     setMessage('')
     setHasSearched(false)
     setCustomOpen(false)
+    setDuplicates(null)
   }, [])
 
   const openCustom = useCallback((open = true) => {
     setCustomOpen(open)
+    setDuplicates(null)
     setMessage('')
   }, [])
 
@@ -127,9 +136,43 @@ export function useParlorFinder() {
     }
   }
 
+  const clearDuplicates = useCallback(() => setDuplicates(null), [])
+
+  /** Shows parlors the typed one may already be. True if there are any. */
+  function checkDuplicates({ candidate, makers = [], spots = [] }) {
+    const savedPlaces = makers.filter(
+      (m) => m.address && m.type !== 'packaged_brand'
+    )
+    const exact = savedPlaces.find((m) => isSameMakerLocation(m, candidate))
+    const unsaved = [...spots.map(toSpotMatch), ...matches]
+      .filter((spot) => spot && !spot.maker)
+      .map((spot) => ({ ...spot, address: spot.street }))
+      .filter(
+        (spot, index, all) =>
+          !savedPlaces.some((m) => isSameMakerLocation(m, spot)) &&
+          all.findIndex((other) => isSameMakerLocation(other, spot)) === index
+      )
+    const likely = exact
+      ? [exact]
+      : findLikelyDuplicates(candidate, [...savedPlaces, ...unsaved])
+    if (likely.length === 0) {
+      setDuplicates(null)
+      return false
+    }
+    setMessage('')
+    setDuplicates({
+      isExact: Boolean(exact),
+      matches: likely.map((place) =>
+        place.sourceLabel ? place : toSavedMatch(place)
+      ),
+    })
+    return true
+  }
+
   /** Address where the person is standing, or null (with a message) if unknown. */
   async function findCurrentAddress() {
     setMessage('')
+    setDuplicates(null)
     setLocating(true)
     try {
       const coords = await getCurrentCoords()
@@ -156,6 +199,9 @@ export function useParlorFinder() {
     setMessage,
     hasSearched,
     customOpen,
+    duplicates,
+    checkDuplicates,
+    clearDuplicates,
     openCustom,
     resetFinder,
     searchByName,

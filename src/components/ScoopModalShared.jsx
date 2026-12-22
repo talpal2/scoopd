@@ -878,6 +878,7 @@ export function NewMakerForm({
   onPickMatch,
   onFindCurrentAddress,
   onSubmit,
+  onConfirmNew,
   cityDropdownRef,
   showCityDropdown = false,
   onCityFocus,
@@ -886,8 +887,15 @@ export function NewMakerForm({
   onPickCitySuggestion,
 }) {
   const needsAddress = makerTypeNeedsAddress(type)
-  const { matches, searching, locating, message, hasSearched, customOpen } =
-    finder
+  const {
+    matches,
+    searching,
+    locating,
+    message,
+    hasSearched,
+    customOpen,
+    duplicates,
+  } = finder
   // Find it first; typing in a parlor by hand is the last resort
   const isFinding = needsAddress && !customOpen
   const showLocationControls = needsAddress && customOpen
@@ -941,7 +949,8 @@ export function NewMakerForm({
         )}
       </div>
 
-      {!didYouMeanDismissed &&
+      {!duplicates &&
+        !didYouMeanDismissed &&
         didYouMeanMakers.length > 0 &&
         onSelectDidYouMean && (
           <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
@@ -1122,7 +1131,46 @@ export function NewMakerForm({
         )}
       </div>
 
-      {!isFinding && (
+      {duplicates && (
+        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+          <p className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+            <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            <span>
+              {duplicates.isExact
+                ? 'This parlor is already in Scoop’d. Tap it to use it.'
+                : 'Is it one of these? Tap it to use it.'}
+            </span>
+          </p>
+          {duplicates.matches.map((match) => (
+            <button
+              key={match.id}
+              type="button"
+              disabled={selectingSpotId === match.id}
+              onClick={() => onPickMatch(match)}
+              className="w-full text-left px-3 py-2 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 transition disabled:opacity-50"
+            >
+              <p className="text-xs font-bold text-gray-900 truncate">
+                {match.name}
+              </p>
+              <p className="text-[11px] text-gray-600 truncate">
+                {match.previewText}
+              </p>
+            </button>
+          ))}
+          {!duplicates.isExact && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onConfirmNew}
+              className="w-full py-2 text-xs font-bold text-amber-900 disabled:opacity-50"
+            >
+              {submitting ? 'Checking & Saving...' : 'No, mine is a different parlor'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {!isFinding && !duplicates && (
         <button
           type="button"
           disabled={submitting || locating}

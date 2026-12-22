@@ -1053,7 +1053,7 @@ export default function LogScoopModal({
     }
   }
 
-  async function handleCreateMaker() {
+  async function handleCreateMaker({ confirmedNew = false } = {}) {
     if (creatingMaker) return
     setErrorMsg('')
     const cleanName = newMakerName.trim()
@@ -1087,6 +1087,14 @@ export default function LogScoopModal({
       country: cleanCountry || null,
       lat: coordsSeed?.lat ?? null,
       lng: coordsSeed?.lng ?? null,
+    }
+
+    if (
+      needsAddress &&
+      !confirmedNew &&
+      finder.checkDuplicates({ candidate, makers, spots: nearbyParlors })
+    ) {
+      return
     }
 
     const localDuplicate = makers.find((m) => isSameMakerLocation(m, candidate))
@@ -1537,6 +1545,7 @@ export default function LogScoopModal({
             onSelectDidYouMean={handleSelectExistingMaker}
             onNameChange={(val) => {
               setNewMakerName(val)
+              finder.clearDuplicates()
               setNewMakerCoords(null)
               setDidYouMeanDismissed(false)
             }}
@@ -1549,9 +1558,11 @@ export default function LogScoopModal({
             }}
             onAddressChange={(val) => {
               setNewMakerAddress(val)
+              finder.clearDuplicates()
             }}
             onCityChange={(val) => {
               setNewMakerCity(val)
+              finder.clearDuplicates()
               setNewMakerCoords(null)
               setShowCityDropdown(true)
             }}
@@ -1568,7 +1579,8 @@ export default function LogScoopModal({
             }
             onPickMatch={handlePickMatch}
             onFindCurrentAddress={handleFindCurrentAddress}
-            onSubmit={handleCreateMaker}
+            onSubmit={() => handleCreateMaker()}
+            onConfirmNew={() => handleCreateMaker({ confirmedNew: true })}
             cityDropdownRef={cityDropdownRef}
             showCityDropdown={showCityDropdown}
             onCityFocus={() => setShowCityDropdown(true)}

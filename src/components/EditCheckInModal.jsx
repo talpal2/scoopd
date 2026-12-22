@@ -763,7 +763,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     return null
   }
 
-  async function handleCreateMaker() {
+  async function handleCreateMaker({ confirmedNew = false } = {}) {
     if (creatingMaker) return
     setErrorMsg('')
     const cleanName = newMakerName.trim()
@@ -803,6 +803,14 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       country: cleanCountry || null,
       lat: coordsSeed?.lat ?? null,
       lng: coordsSeed?.lng ?? null,
+    }
+
+    if (
+      needsAddress &&
+      !confirmedNew &&
+      finder.checkDuplicates({ candidate, makers, spots: nearbyParlors })
+    ) {
+      return
     }
 
     const localDuplicate = makers.find((m) => isSameMakerLocation(m, candidate))
@@ -1282,6 +1290,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             submitLabel="Save & Select Location"
             onNameChange={(val) => {
               setNewMakerName(val)
+              finder.clearDuplicates()
               setNewMakerCoords(null)
             }}
             onTypeChange={(nextType) => {
@@ -1293,9 +1302,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             }}
             onAddressChange={(val) => {
               setNewMakerAddress(val)
+              finder.clearDuplicates()
             }}
             onCityChange={(val) => {
               setNewMakerCity(val)
+              finder.clearDuplicates()
               setNewMakerCoords(null)
             }}
             onCountryChange={(val) => {
@@ -1311,7 +1322,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             }
             onPickMatch={handlePickMatch}
             onFindCurrentAddress={handleFindCurrentAddress}
-            onSubmit={handleCreateMaker}
+            onSubmit={() => handleCreateMaker()}
+            onConfirmNew={() => handleCreateMaker({ confirmedNew: true })}
           />
         ) : (
           <MakerCombobox

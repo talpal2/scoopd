@@ -255,6 +255,26 @@ export function buildAddressPreview({
   )
 }
 
+const ADDRESS_ABBREVIATIONS = {
+  street: 'st',
+  avenue: 'ave',
+  boulevard: 'blvd',
+  road: 'rd',
+  drive: 'dr',
+  lane: 'ln',
+  place: 'pl',
+  court: 'ct',
+  parkway: 'pkwy',
+  highway: 'hwy',
+  square: 'sq',
+  terrace: 'ter',
+  circle: 'cir',
+  north: 'n',
+  south: 's',
+  east: 'e',
+  west: 'w',
+}
+
 function normalizeAddressKey(value = '') {
   return String(value || '')
     .normalize('NFD')
@@ -264,6 +284,7 @@ function normalizeAddressKey(value = '') {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ')
+    .replace(/[a-z]+/g, (word) => ADDRESS_ABBREVIATIONS[word] || word)
 }
 
 export function normalizeLocationKey(maker = {}) {
@@ -326,12 +347,6 @@ export function isSameMakerLocation(a, b) {
   if (!hasLocA && !hasLocB) return true
   if (hasLocA !== hasLocB) return false
 
-  if (locA.address && locB.address) {
-    if (locA.address !== locB.address) return false
-    if (locA.city && locB.city && locA.city !== locB.city) return false
-    return true
-  }
-
   const latA = toFiniteCoord(a.lat)
   const lngA = toFiniteCoord(a.lng)
   const latB = toFiniteCoord(b.lat)
@@ -346,6 +361,12 @@ export function isSameMakerLocation(a, b) {
     return true
   }
 
+  if (locA.address && locB.address) {
+    if (locA.address !== locB.address) return false
+    if (locA.city && locB.city && locA.city !== locB.city) return false
+    return true
+  }
+
   if (locA.city && locB.city) {
     return (
       locA.city === locB.city &&
@@ -354,4 +375,42 @@ export function isSameMakerLocation(a, b) {
   }
 
   return false
+}
+
+const SIMILAR_NAME_SCORE = 0.72
+const SAME_AREA_METERS = 1000
+
+/**
+ * Saved parlors and place-search results that a hand-typed parlor may already
+ * be: a similar name in the same area, or any parlor at the same address.
+ */
+export function findLikelyDuplicates(candidate, places = [], limit = 3) {
+  const target = normalizeLocationKey(candidate)
+  const lat = toFiniteCoord(candidate.lat)
+  const lng = toFiniteCoord(candidate.lng)
+
+  return places
+    .map((place) => {
+      const loc = normalizeLocationKey(place)
+      if (!loc.address) return null
+      const placeLat = toFiniteCoord(place.lat)
+      const placeLng = toFiniteCoord(place.lng)
+      const meters =
+        lat !== null && lng !== null && placeLat !== null && placeLng !== null
+          ? haversineMeters(lat, lng, placeLat, placeLng)
+          : null
+      const sameCity = Boolean(target.city) && target.city === loc.city
+      const sameArea =
+        sameCity || (meters !== null && meters <= SAME_AREA_METERS)
+      const sameAddress = sameCity && target.address === loc.address
+      const score = getSimilarityScore(candidate.name, place.name)
+      if (!sameAddress && !(sameArea && score >= SIMILAR_NAME_SCORE)) {
+        return null
+      }
+      return { place, rank: score + (sameAddress ? 1 : 0) }
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, limit)
+    .map((entry) => entry.place)
 }
