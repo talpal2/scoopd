@@ -15,7 +15,7 @@ import {
   LogOut,
   Plus,
   Users,
-  Flame,
+  IceCreamCone,
   MapPin,
   User,
   Loader2,
@@ -1341,7 +1341,7 @@ export default function App() {
               activeTab === 'feed' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
             }`}
           >
-            <Flame className="w-5 h-5" />
+            <IceCreamCone className="w-5 h-5" />
             <span>Feed</span>
           </button>
           <button

@@ -40,6 +40,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 - **`TagMutualsPicker.jsx` (`src/components/TagMutualsPicker.jsx`)** — Standalone/alternative mutual-follower tag picker UI.
 - **`ConfirmModal.jsx` (`src/components/ConfirmModal.jsx`)** — Reusable confirmation dialog (`z-[1300]`) for destructive actions.
 - **`ProfileView.jsx` (`src/components/ProfileView.jsx`)** — Overview and Past Scoops tabs, stats grid, Following/Followers modal trigger, World Scoop Map modal trigger, interactive Scoop'd Stack tower with rating drill-down, badge display, and multi-facet past scoop filtering/editing/deleting.
+- **`ScoopStack.jsx` (`src/components/ScoopStack.jsx`)** — The Scoop'd Stack drawing used by `ProfileView`: a waffle cone with one scoop per rating, all the same width. A scoop's height grows with its count but is scaled to fixed limits, so the tower keeps its size with thousands of logs. Unused ratings show as small buttons underneath.
 
 ### Core Libraries & Constants
 - **`badgeAttribution_2.js` (`src/lib/badgeAttribution.js`)** — Chronologically sorts a user's check-ins, evaluates badge prefixes to attribute newly unlocked badges to specific `checkin_id`s (skipping `Social & Community Badges`), and upserts `public.user_badges` idempotently on `(user_id, badge_key)`.
