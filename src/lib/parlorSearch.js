@@ -107,6 +107,11 @@ function toCountryName(country = "") {
     : value;
 }
 
+/** Map data can list several numbers for one door ("949;951"); keep the first. */
+function firstHouseNumber(value = "") {
+  return String(value || "").split(";")[0].trim();
+}
+
 function createCombinedSignal(parentSignal, timeoutMs) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
@@ -452,7 +457,10 @@ function normalizeOverpassElement(el, originLat, originLng) {
   const tags = el.tags || {};
   const name = tags.name || tags["name:en"] || "Ice Cream Spot";
   const amenity = tags.amenity || tags.shop || "ice_cream";
-  const street = [tags["addr:housenumber"], tags["addr:street"]]
+  const street = [
+    firstHouseNumber(tags["addr:housenumber"]),
+    tags["addr:street"],
+  ]
     .filter(Boolean)
     .join(" ");
   const city = tags["addr:city"] || tags["addr:suburb"] || "";
@@ -500,45 +508,46 @@ async function queryOverpassFallback({ lat, lng, radiusMeters, signal }) {
     out center 50;
   `;
 
-  let lastError = null;
+  // Ask every mirror at once and use the first good answer, so one stalled
+  // server doesn't hold up the search. The slower requests are then cancelled.
+  const race = new AbortController();
+  const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 10000);
+  const stopRace = () => race.abort();
+  reqSignal.addEventListener("abort", stopRace, { once: true });
 
-  for (const endpoint of OVERPASS_URLS) {
-    const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 10000);
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-        },
-        body: `data=${encodeURIComponent(overpassQuery)}`,
-        signal: reqSignal,
-      });
+  try {
+    const data = await Promise.any(
+      OVERPASS_URLS.map(async (endpoint) => {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          },
+          body: `data=${encodeURIComponent(overpassQuery)}`,
+          signal: race.signal,
+        });
+        if (!response.ok) {
+          throw new Error(
+            `Fallback request failed (${response.status}) at ${endpoint}`
+          );
+        }
+        return response.json();
+      })
+    );
+    const elements = Array.isArray(data?.elements) ? data.elements : [];
 
-      const rawText = await response.text();
-      if (!response.ok) {
-        lastError = new Error(
-          `Fallback request failed (${response.status}) at ${endpoint}`
-        );
-        continue;
-      }
-
-      const data = JSON.parse(rawText);
-      const elements = Array.isArray(data?.elements) ? data.elements : [];
-
-      return elements
-        .map((el) => normalizeOverpassElement(el, lat, lng))
-        .filter(Boolean);
-    } catch (err) {
-      if (err?.name === "AbortError" && signal?.aborted) {
-        throw err;
-      }
-      lastError = err;
-    } finally {
-      cleanup();
+    return elements
+      .map((el) => normalizeOverpassElement(el, lat, lng))
+      .filter(Boolean);
+  } catch (err) {
+    if (signal?.aborted) {
+      throw new DOMException("Search cancelled", "AbortError");
     }
+    throw err;
+  } finally {
+    cleanup();
+    race.abort();
   }
-
-  throw lastError || new Error("All fallback endpoints failed");
 }
 
 async function queryNominatimFallback({
@@ -601,7 +610,7 @@ async function queryNominatimFallback({
           item.name ||
           (item.display_name ? item.display_name.split(",")[0].trim() : "") ||
           "Ice Cream Spot";
-        const street = [addr.house_number, addr.road]
+        const street = [firstHouseNumber(addr.house_number), addr.road]
           .filter(Boolean)
           .join(" ");
         const city =
@@ -804,7 +813,7 @@ function buildPhotonFeatureResult(feature, index, fallbackQuery) {
 
   const p = feature?.properties || {};
   const rawName = String(p.name || "").trim();
-  const houseNumber = String(p.housenumber || p.house_number || "").trim();
+  const houseNumber = firstHouseNumber(p.housenumber || p.house_number);
   const road = String(p.street || p.road || p.pedestrian || "").trim();
 
   const streetAddress =
@@ -892,7 +901,7 @@ async function queryGeoapifyGeocode(trimmed, signal) {
         const lng = Number(item?.lon);
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
-        const houseNumber = String(item?.housenumber || "").trim();
+        const houseNumber = firstHouseNumber(item?.housenumber);
         const road = String(item?.street || "").trim();
         const streetAddress =
           houseNumber && road ? `${houseNumber} ${road}` : road || houseNumber || "";
@@ -990,7 +999,7 @@ async function queryNominatimGeocode(trimmed, signal) {
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
         const addr = item?.address || {};
-        const houseNumber = String(addr.house_number || "").trim();
+        const houseNumber = firstHouseNumber(addr.house_number);
         const road = String(addr.road || addr.pedestrian || "").trim();
         const streetAddress =
           houseNumber && road
@@ -1085,7 +1094,7 @@ export async function reverseGeocodeAddress({ lat, lng, signal }) {
     const row = data?.results?.[0];
     if (row?.street) {
       return {
-        street: [row.housenumber, row.street].filter(Boolean).join(" "),
+        street: [firstHouseNumber(row.housenumber), row.street].filter(Boolean).join(" "),
         city: row.city || row.suburb || row.county || "",
         country: row.country || "",
       };
@@ -1106,7 +1115,7 @@ export async function reverseGeocodeAddress({ lat, lng, signal }) {
   const road = addr?.road || addr?.pedestrian;
   if (!road) return null;
   return {
-    street: [addr.house_number, road].filter(Boolean).join(" "),
+    street: [firstHouseNumber(addr.house_number), road].filter(Boolean).join(" "),
     city: addr.city || addr.town || addr.village || addr.suburb || "",
     country: addr.country || "",
   };
