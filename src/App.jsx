@@ -23,6 +23,7 @@ import {
   X,
   RefreshCw,
 } from 'lucide-react'
+import { Analytics } from '@vercel/analytics/react'
 
 const LogScoopModal = lazy(() => import('./components/LogScoopModal'))
 const EditCheckInModal = lazy(() => import('./components/EditCheckInModal'))
@@ -1400,6 +1401,8 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      <Analytics />
     </div>
   )
 }
