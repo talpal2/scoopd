@@ -37,6 +37,15 @@ function writeIdSetToStorage(key, set) {
   }
 }
 
+// Joins each reaction or comment to its scoop, so only the ones on your own scoops load
+const MY_CHECK_IN_JOIN = 'check_ins!inner(user_id, flavor_breakdown, flavors(name))'
+
+function getScoopLabel(checkIn) {
+  return (
+    checkIn?.flavor_breakdown?.items?.[0]?.name || checkIn?.flavors?.name || 'your scoop'
+  )
+}
+
 export default function NotificationsMenu({
   userId,
   badgeUnlocks = [],
@@ -108,22 +117,6 @@ export default function NotificationsMenu({
 
     setLoading(true)
     try {
-      const { data: myCheckIns } = await supabase
-        .from('check_ins')
-        .select('id, flavor_breakdown, flavors(name)')
-        .eq('user_id', userId)
-        .limit(250)
-
-      const checkInMap = new Map()
-      for (const row of myCheckIns || []) {
-        const label =
-          row?.flavor_breakdown?.items?.[0]?.name ||
-          row?.flavors?.name ||
-          'your scoop'
-        checkInMap.set(row.id, label)
-      }
-      const myCheckInIds = Array.from(checkInMap.keys())
-
       const [followsRes, reactionsRes, commentsRes] = await Promise.all([
         supabase
           .from('follows')
@@ -131,24 +124,20 @@ export default function NotificationsMenu({
           .eq('following_id', userId)
           .order('created_at', { ascending: false })
           .limit(20),
-        myCheckInIds.length > 0
-          ? supabase
-              .from('reactions')
-              .select('id, checkin_id, user_id, created_at')
-              .in('checkin_id', myCheckInIds)
-              .neq('user_id', userId)
-              .order('created_at', { ascending: false })
-              .limit(25)
-          : Promise.resolve({ data: [] }),
-        myCheckInIds.length > 0
-          ? supabase
-              .from('comments')
-              .select('id, checkin_id, user_id, body, created_at')
-              .in('checkin_id', myCheckInIds)
-              .neq('user_id', userId)
-              .order('created_at', { ascending: false })
-              .limit(25)
-          : Promise.resolve({ data: [] }),
+        supabase
+          .from('reactions')
+          .select(`id, checkin_id, user_id, created_at, ${MY_CHECK_IN_JOIN}`)
+          .eq('check_ins.user_id', userId)
+          .neq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(25),
+        supabase
+          .from('comments')
+          .select(`id, checkin_id, user_id, body, created_at, ${MY_CHECK_IN_JOIN}`)
+          .eq('check_ins.user_id', userId)
+          .neq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(25),
       ])
 
       const actorIds = new Set()
@@ -188,7 +177,7 @@ export default function NotificationsMenu({
 
       for (const r of reactionsRes.data || []) {
         const handle = profileMap.get(r.user_id) || 'Someone'
-        const scoopLabel = checkInMap.get(r.checkin_id) || 'your scoop'
+        const scoopLabel = getScoopLabel(r.check_ins)
         next.push({
           id: `reaction-${r.id}`,
           type: 'reaction',
@@ -201,7 +190,7 @@ export default function NotificationsMenu({
 
       for (const c of commentsRes.data || []) {
         const handle = profileMap.get(c.user_id) || 'Someone'
-        const scoopLabel = checkInMap.get(c.checkin_id) || 'your scoop'
+        const scoopLabel = getScoopLabel(c.check_ins)
         const commentText = String(c.body || '').trim()
         next.push({
           id: `comment-${c.id}`,

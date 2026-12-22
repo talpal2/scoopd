@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { fetchAllByIds, fetchAllRows } from '../lib/fetchAll'
 import { X, Users, UserPlus, UserCheck } from 'lucide-react'
 
 export default function FollowingListModal({
@@ -27,11 +28,17 @@ export default function FollowingListModal({
     setErrorMsg('')
 
     async function loadFollowUsers() {
-      const query = isFollowersMode
-        ? supabase.from('follows').select('follower_id').eq('following_id', targetUserId)
-        : supabase.from('follows').select('following_id').eq('follower_id', targetUserId)
+      const [personColumn, targetColumn] = isFollowersMode
+        ? ['follower_id', 'following_id']
+        : ['following_id', 'follower_id']
 
-      const { data: followRows, error: followErr } = await query
+      const { data: followRows, error: followErr } = await fetchAllRows(() =>
+        supabase
+          .from('follows')
+          .select(personColumn)
+          .eq(targetColumn, targetUserId)
+          .order(personColumn)
+      )
 
       if (!active) return
 
@@ -45,7 +52,7 @@ export default function FollowingListModal({
       const relatedIds = Array.from(
         new Set(
           (followRows || [])
-            .map((row) => (isFollowersMode ? row.follower_id : row.following_id))
+            .map((row) => row[personColumn])
             .filter(Boolean)
         )
       )
@@ -56,10 +63,13 @@ export default function FollowingListModal({
         return
       }
 
-      const { data: profilesData, error: profErr } = await supabase
-        .from('profiles')
-        .select('id, username, display_name, avatar_url')
-        .in('id', relatedIds)
+      const { data: profilesData, error: profErr } = await fetchAllByIds(relatedIds, (ids) =>
+        supabase
+          .from('profiles')
+          .select('id, username, display_name, avatar_url')
+          .in('id', ids)
+          .order('id')
+      )
 
       if (!active) return
 

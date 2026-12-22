@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { fetchAllRows } from '../lib/fetchAll'
 import { compressScoopImage } from '../lib/imageUtils'
 import {
   geocodeLocationQuery,
@@ -275,11 +276,13 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
   useEffect(() => {
     let active = true
-    supabase
-      .from('makers')
-      .select('*')
-      .order('name', { ascending: true })
-      .then(({ data, error }) => {
+    fetchAllRows(() =>
+      supabase
+        .from('makers')
+        .select('*')
+        .order('name', { ascending: true })
+        .order('id')
+    ).then(({ data, error }) => {
         if (!active || error || !Array.isArray(data)) return
         setMakers(data)
         if (!selectedMakerId && initialMaker?.id) {

@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { fetchAllByIds, fetchAllRows } from './fetchAll'
 
 export async function getCheckInTags(item) {
   if (!item?.id) return []
@@ -24,10 +25,14 @@ export async function getCheckInTags(item) {
 export async function loadMutualFollowers(userId) {
   if (!userId) return []
 
-  const { data: followsRows, error } = await supabase
-    .from('follows')
-    .select('follower_id, following_id')
-    .or(`follower_id.eq.${userId},following_id.eq.${userId}`)
+  const { data: followsRows, error } = await fetchAllRows(() =>
+    supabase
+      .from('follows')
+      .select('follower_id, following_id')
+      .or(`follower_id.eq.${userId},following_id.eq.${userId}`)
+      .order('follower_id')
+      .order('following_id')
+  )
 
   if (error) throw error
 
@@ -43,14 +48,18 @@ export async function loadMutualFollowers(userId) {
   )
   if (mutualIds.length === 0) return []
 
-  const { data: profiles, error: profilesErr } = await supabase
-    .from('profiles')
-    .select('id, username, display_name, avatar_url')
-    .in('id', mutualIds)
-    .order('display_name', { ascending: true })
+  const { data: profiles, error: profilesErr } = await fetchAllByIds(mutualIds, (ids) =>
+    supabase
+      .from('profiles')
+      .select('id, username, display_name, avatar_url')
+      .in('id', ids)
+      .order('id')
+  )
 
   if (profilesErr) throw profilesErr
-  return Array.isArray(profiles) ? profiles : []
+  return profiles.sort((a, b) =>
+    (a.display_name || a.username || '').localeCompare(b.display_name || b.username || '')
+  )
 }
 
 export async function syncCheckInTags(checkinId, taggedUserIds) {

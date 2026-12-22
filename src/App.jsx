@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
+import { fetchAllByIds, fetchAllRows } from './lib/fetchAll'
 import ScoopCard from './components/ScoopCard'
 import NotificationsMenu from './components/NotificationsMenu'
 import {
@@ -256,11 +257,14 @@ export default function App() {
     const run = (async () => {
       try {
         const [ownScoopsRes, reactionsRes, commentsRes] = await Promise.all([
-          supabase
-            .from('check_ins')
-            .select(OWN_BADGE_CHECK_IN_SELECT)
-            .eq('user_id', userId)
-            .order('created_at', { ascending: false }),
+          fetchAllRows(() =>
+            supabase
+              .from('check_ins')
+              .select(OWN_BADGE_CHECK_IN_SELECT)
+              .eq('user_id', userId)
+              .order('created_at', { ascending: false })
+              .order('id')
+          ),
           supabase
             .from('reactions')
             .select('id', { count: 'exact', head: true })
@@ -353,12 +357,15 @@ export default function App() {
         }
 
         if (userIds.length > 0) {
-          const { data: badgeRows, error } = await supabase
-            .from('user_badges')
-            .select('id, badge_key, badge_id, tier_level, name, emoji, category, unlocked_checkin_id')
-            .in('user_id', userIds)
-            .not('unlocked_checkin_id', 'is', null)
-            .neq('category', 'Social & Community Badges')
+          const { data: badgeRows, error } = await fetchAllByIds(userIds, (ids) =>
+            supabase
+              .from('user_badges')
+              .select('id, badge_key, badge_id, tier_level, name, emoji, category, unlocked_checkin_id')
+              .in('user_id', ids)
+              .not('unlocked_checkin_id', 'is', null)
+              .neq('category', 'Social & Community Badges')
+              .order('id')
+          )
 
           if (!error && Array.isArray(badgeRows)) {
             for (const row of badgeRows) {
@@ -441,10 +448,13 @@ export default function App() {
   }, [])
 
   const fetchFollowing = useCallback(async (userId) => {
-    const { data } = await supabase
-      .from('follows')
-      .select('following_id')
-      .eq('follower_id', userId)
+    const { data } = await fetchAllRows(() =>
+      supabase
+        .from('follows')
+        .select('following_id')
+        .eq('follower_id', userId)
+        .order('following_id')
+    )
     if (data) {
       setFollowingIds(data.map((row) => row.following_id))
     }
@@ -543,6 +553,7 @@ export default function App() {
           .from('check_ins')
           .select(CHECK_IN_SELECT)
           .order('created_at', { ascending: false })
+          .order('id')
 
         if (feedTab === 'following') {
           const allowedUserIds = Array.from(new Set([session.user.id, ...followingIds]))
@@ -580,17 +591,19 @@ export default function App() {
 
     void refreshBadgeContext(session.user.id, { forceSync: true })
 
-    let query = supabase
-      .from('check_ins')
-      .select(CHECK_IN_SELECT)
-      .order('created_at', { ascending: false })
+    const buildQuery = () => {
+      const query = supabase
+        .from('check_ins')
+        .select(CHECK_IN_SELECT)
+        .order('created_at', { ascending: false })
+        .order('id')
 
-    if (feedTab === 'following') {
+      if (feedTab !== 'following') return query
       const allowedUserIds = Array.from(new Set([session.user.id, ...followingIds]))
-      query = query.in('user_id', allowedUserIds)
+      return query.in('user_id', allowedUserIds)
     }
 
-    return query.range(0, targetCount - 1).then(({ data, error }) => {
+    return fetchAllRows(buildQuery, { limit: targetCount }).then(({ data, error }) => {
       if (!error && Array.isArray(data)) {
         setCheckIns(data)
         setHasMoreCheckIns(data.length === targetCount)

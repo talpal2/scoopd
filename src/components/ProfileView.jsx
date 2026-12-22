@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { fetchAllByIds, fetchAllRows } from '../lib/fetchAll'
 import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
 import { evaluateBadges, getBadgeUnlockKey } from '../lib/badges'
 import { formatStoreAddress, isCheckInAtHome } from './LogScoopModal'
@@ -337,18 +338,21 @@ export default function ProfileView({
       if (isOwnProfile && Array.isArray(latestOwn) && latestOwn.length > 0) {
         baseRows = latestOwn
       } else {
-        const { data, error } = await supabase
-          .from('check_ins')
-          .select(`
-            *,
-            flavors (
-              name,
-              base_style,
-              makers (name, address, type, city, country, lat, lng)
-            )
-          `)
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false })
+        const { data, error } = await fetchAllRows(() =>
+          supabase
+            .from('check_ins')
+            .select(`
+              *,
+              flavors (
+                name,
+                base_style,
+                makers (name, address, type, city, country, lat, lng)
+              )
+            `)
+            .eq('user_id', userId)
+            .order('created_at', { ascending: false })
+            .order('id')
+        )
 
         if (!error && Array.isArray(data)) {
           baseRows = data
@@ -358,24 +362,28 @@ export default function ProfileView({
       if (seq !== loadSeqRef.current) return
 
       if (Array.isArray(baseRows)) {
-        const checkInIds = baseRows.map((c) => c.id).filter(Boolean)
-
-        if (checkInIds.length === 0) {
+        if (baseRows.length === 0) {
           setUserCheckIns([])
           setBadgeRefreshVersion((v) => v + 1)
           return
         }
 
         const [reactionsRes, commentsRes] = await Promise.all([
-          supabase
-            .from('reactions')
-            .select('id, checkin_id, user_id')
-            .in('checkin_id', checkInIds),
-          supabase
-            .from('comments')
-            .select('id, checkin_id, user_id, body, created_at')
-            .in('checkin_id', checkInIds)
-            .order('created_at', { ascending: true }),
+          fetchAllRows(() =>
+            supabase
+              .from('reactions')
+              .select('id, checkin_id, user_id, check_ins!inner()')
+              .eq('check_ins.user_id', userId)
+              .order('id')
+          ),
+          fetchAllRows(() =>
+            supabase
+              .from('comments')
+              .select('id, checkin_id, user_id, body, created_at, check_ins!inner()')
+              .eq('check_ins.user_id', userId)
+              .order('created_at', { ascending: true })
+              .order('id')
+          ),
         ])
 
         if (seq !== loadSeqRef.current) return
@@ -387,10 +395,13 @@ export default function ProfileView({
 
         let profileById = new Map()
         if (commenterIds.length > 0) {
-          const { data: profilesData } = await supabase
-            .from('profiles')
-            .select('id, username, display_name')
-            .in('id', commenterIds)
+          const { data: profilesData } = await fetchAllByIds(commenterIds, (ids) =>
+            supabase
+              .from('profiles')
+              .select('id, username, display_name')
+              .in('id', ids)
+              .order('id')
+          )
           profileById = new Map((profilesData || []).map((p) => [p.id, p]))
         }
 
