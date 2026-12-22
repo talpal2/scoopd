@@ -65,7 +65,8 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 - **Client-side local time & offline/cache state:** Time-based secret badges (`Late Night Craving`, `Morning Brain Freeze`, `Lunch Dessert`, `Weekend Indulgence`) use browser local time, and badge unlock history relies on `localStorage` alongside `user_badges`.
 - **External geocoding/OSM variance:** Overpass/Nominatim/Geoapify responses vary in address formatting; preserve `AbortController`, parallel mirror racing, caching, and strict `1 mi` / `2 mi` radius filtering in `NearbyParlorsView`.
 - **Schema-first changes & security:** Apply DB columns, RPCs, or RLS policies in Supabase before pushing frontend changes; never hardcode secrets or commit `.env` files; always run `npm run build` before pushing to `main`.
-- **Never hardcode secrets:** Always read `import.meta.env.VITE_SUPABASE_URL` and `import.meta.env.VITE_SUPABASE_ANON_KEY` (and optional `import.meta.env.VITE_CARTO_API_KEY`). Never commit `.env` files or API keys.
+- **Try it locally before publishing:** Pushing or merging to `main` publishes the live site. Work on a separate branch, let the user try the change on localhost, and only push or merge to `main` after they say yes.
+- **Never hardcode secrets:** Always read `import.meta.env.VITE_SUPABASE_URL` and `import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY` (and optional `import.meta.env.VITE_CARTO_API_KEY`). Never commit `.env` files or API keys.
 
 Old version of AGENTS.md (Dated Dec 14, 2026) below. Use the below to add context to yourself only.
 
@@ -115,18 +116,25 @@ npm run build
 
 ## Pushing Updates to Git
 
-Use these commands in the terminal when ready to commit and push updates:
+Pushing or merging to `main` publishes the live site, so try every change on localhost first (see above). Save work to a separate branch, and only publish once the user has tried it and said yes.
 
-* Stage all source and `App.jsx` files, commit, and push to the current branch (`main`):
+* Start a separate branch before making changes (pick a short name for the change):
 ```bash
-git add 'src/**/*.jsx' 'src/**/*.js' src/App.jsx && git commit -m "Update Scoop'd components and parlor detail view" && git push
+git checkout -b your-branch-name
 
 ```
 
 
-* Stage all modified/tracked files (including `AGENTS.md` or config files if updated), commit with a custom message, and push:
+* Stage all source and `App.jsx` files, commit, and push to your branch (this does not change the live site):
 ```bash
-git add -A && git commit -m "Your commit message here" && git push
+git add 'src/**/*.jsx' 'src/**/*.js' src/App.jsx && git commit -m "Update Scoop'd components and parlor detail view" && git push -u origin HEAD
+
+```
+
+
+* Stage all modified/tracked files (including `AGENTS.md` or config files if updated), commit with a custom message, and push to your branch:
+```bash
+git add -A && git commit -m "Your commit message here" && git push -u origin HEAD
 
 ```
 
@@ -138,6 +146,9 @@ git status -s
 ```
 
 
+* Publish to the live site, only after the user has tried the change locally and said yes: open a pull request from the branch on GitHub and merge it into `main`.
+
+
 
 ## Key Repository Structure
 
@@ -146,7 +157,7 @@ git status -s
 * `public/manifest.webmanifest` — Web app manifest (`standalone` mode, pink theme)
 * `vercel.json` — SPA fallback rewrite (`/(.*)` -> `/index.html`) so client routes never 404 on refresh
 * `.github/workflows/keep-alive.yml` — Scheduled workflow (every 3 days) pinging Supabase REST API using repo secrets so the free-tier database stays active
-* `src/lib/supabase.js` — Initialized Supabase client (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`)
+* `src/lib/supabase.js` — Initialized Supabase client (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`)
 * `src/lib/flavorBreakdown.js` — Helper utilities for expanding and normalizing check-in flavor entries (`getCheckInFlavorEntries`), supporting `'individual'` and `'combo'` breakdown modes
 * `src/lib/parlorSearch.js` — Location geocoding (`geocodeLocationQuery`, Geoapify primary with automatic fallbacks) and parlor/OSM search helpers
 * `src/lib/badges.js` — Badge evaluation (`evaluateBadges`), categories, and unlock keys (`getBadgeUnlockKey`)
@@ -186,8 +197,8 @@ git status -s
 
 ## Architecture Guardrails & Conventions
 
-1. **Never hardcode secrets:** Always read `import.meta.env.VITE_SUPABASE_URL` and `import.meta.env.VITE_SUPABASE_ANON_KEY` (and optional `import.meta.env.VITE_CARTO_API_KEY`). Never commit `.env` files or API keys.
+1. **Never hardcode secrets:** Always read `import.meta.env.VITE_SUPABASE_URL` and `import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY` (and optional `import.meta.env.VITE_CARTO_API_KEY`). Never commit `.env` files or API keys.
 2. **Preserve `NearbyParlorsView` performance patterns:** Keep `AbortController` request cancellation, parallel Overpass mirror racing (`Promise.any`), generous client timeouts, in-memory query caching, strict `1 mi` and `2 mi` radius filters, and local `useMemo` merging of Supabase `makers` with OSM results.
 3. **Database changes come first:** Any new columns, views, or Row-Level Security (RLS) policies must be applied in the Supabase SQL Editor *before* pushing frontend code that queries them.
 4. **Mobile-first PWA UI:** Keep layouts constrained cleanly (`max-w-lg mx-auto`), maintain bottom tab navigation clearance (`pb-24`), and preserve the pink/amber color palette (`pink-500`/`600`, `amber-50`).
-5. **Deployment workflow:** Pushing to `main` automatically triggers a Vercel production build. For `.jsx`/`.css` edits, run `npm run build` locally first to catch syntax or bundling issues.
+5. **Deployment workflow:** Pushing to `main` automatically triggers a Vercel production build. For `.jsx`/`.css` edits, run `npm run build` locally first to catch syntax or bundling issues, and get the user's yes after they have tried the change locally.
