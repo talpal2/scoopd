@@ -28,7 +28,7 @@ import {
 export const SCOOPD_AT_HOME_LABEL = "Scoop'd at Home!"
 export const HOMEMADE_MAKER_NAME = 'Homemade'
 export const ADDRESS_REQUIRED_MESSAGE =
-  'A parlor needs a street address and city. Pick it from the suggestions, or type them in.'
+  'A parlor needs a street address and city. Tap Find Location to fill them in, or type them if you’re not there.'
 
 export const ACQUISITION_CHANNELS = [
   'in_shop',
@@ -860,9 +860,8 @@ export function NewMakerForm({
   address,
   city,
   country,
-  matches = [],
-  searchError = '',
-  searching = false,
+  finder,
+  selectingSpotId = null,
   submitting = false,
   submitLabel = 'Save Brand / Parlor',
   namePlaceholder = 'Brand or parlor name',
@@ -875,8 +874,9 @@ export function NewMakerForm({
   onAddressChange,
   onCityChange,
   onCountryChange,
-  onSearchLocation,
-  onApplyMatch,
+  onSearch,
+  onPickMatch,
+  onFindCurrentAddress,
   onSubmit,
   cityDropdownRef,
   showCityDropdown = false,
@@ -885,23 +885,50 @@ export function NewMakerForm({
   loadingCitySuggestions = false,
   onPickCitySuggestion,
 }) {
-  const showLocationControls = makerTypeNeedsAddress(type)
+  const needsAddress = makerTypeNeedsAddress(type)
+  const { matches, searching, locating, message, hasSearched, customOpen } =
+    finder
+  // Find it first; typing in a parlor by hand is the last resort
+  const isFinding = needsAddress && !customOpen
+  const showLocationControls = needsAddress && customOpen
 
   return (
     <div className="p-3 rounded-2xl bg-pink-50/60 border border-pink-100 space-y-2.5">
+      {needsAddress && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-extrabold text-pink-900">
+            {customOpen ? 'Add a parlor yourself' : 'Search by name'}
+          </span>
+          {customOpen && (
+            <button
+              type="button"
+              onClick={() => finder.openCustom(false)}
+              className="text-[11px] font-semibold text-gray-500 hover:text-gray-700"
+            >
+              Back to search
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex gap-1.5">
         <input
           type="text"
-          placeholder={namePlaceholder}
+          placeholder={isFinding ? 'Parlor name (and city)' : namePlaceholder}
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            // Enter would otherwise post the whole scoop
+            e.preventDefault()
+            if (isFinding && !searching) onSearch()
+          }}
           className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
         />
-        {showLocationControls && onSearchLocation && (
+        {isFinding && (
           <button
             type="button"
             disabled={searching}
-            onClick={onSearchLocation}
+            onClick={onSearch}
             className="px-3 py-2 rounded-xl bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center gap-1 shrink-0 disabled:opacity-50"
           >
             {searching ? (
@@ -909,7 +936,7 @@ export function NewMakerForm({
             ) : (
               <Search className="w-3.5 h-3.5" />
             )}
-            <span>Find Location</span>
+            <span>Search</span>
           </button>
         )}
       </div>
@@ -954,19 +981,20 @@ export function NewMakerForm({
           </div>
         )}
 
-      {showLocationControls && searchError && (
+      {needsAddress && message && (
         <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-          {searchError}
+          {message}
         </p>
       )}
 
-      {showLocationControls && matches.length > 0 && (
+      {isFinding && matches.length > 0 && (
         <div className="rounded-xl border border-pink-200 bg-white divide-y divide-pink-100 max-h-44 overflow-y-auto">
           {matches.map((match) => (
             <button
               key={match.id}
               type="button"
-              onClick={() => onApplyMatch(match)}
+              disabled={selectingSpotId === match.id}
+              onClick={() => onPickMatch(match)}
               className="w-full text-left px-3 py-2 hover:bg-pink-50/60 transition flex items-start justify-between gap-2"
             >
               <div className="min-w-0">
@@ -983,6 +1011,33 @@ export function NewMakerForm({
             </button>
           ))}
         </div>
+      )}
+
+      {isFinding && hasSearched && !searching && (
+        <button
+          type="button"
+          onClick={() => finder.openCustom()}
+          className="w-full text-left text-xs text-gray-600"
+        >
+          Can’t find it?{' '}
+          <span className="font-bold text-pink-600">Add it yourself</span>
+        </button>
+      )}
+
+      {showLocationControls && (
+        <button
+          type="button"
+          disabled={locating}
+          onClick={onFindCurrentAddress}
+          className="w-full py-2 rounded-xl bg-white border border-pink-300 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+        >
+          {locating ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <Navigation className="w-3.5 h-3.5" />
+          )}
+          <span>{locating ? 'Finding your address...' : 'Find Location'}</span>
+        </button>
       )}
 
       {showLocationControls && (
@@ -1067,14 +1122,16 @@ export function NewMakerForm({
         )}
       </div>
 
-      <button
-        type="button"
-        disabled={submitting || searching}
-        onClick={onSubmit}
-        className="w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-semibold disabled:opacity-50"
-      >
-        {submitting ? 'Checking & Saving...' : submitLabel}
-      </button>
+      {!isFinding && (
+        <button
+          type="button"
+          disabled={submitting || locating}
+          onClick={onSubmit}
+          className="w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-semibold disabled:opacity-50"
+        >
+          {submitting ? 'Checking & Saving...' : submitLabel}
+        </button>
+      )}
     </div>
   )
 }

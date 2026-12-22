@@ -16,7 +16,7 @@ function getRecentSpots({ lat, lng }) {
   return moved <= REUSE_METERS ? lastSearch.spots : null
 }
 
-function getCurrentCoords() {
+export function getCurrentCoords() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new Error('Location is not supported by your browser.'))
@@ -27,7 +27,7 @@ function getCurrentCoords() {
       () =>
         reject(
           new Error(
-            'We can’t see your location. Turn it on, or type the parlor’s name and address below.'
+            'We can’t see your location. Turn it on, or search for the parlor by name.'
           )
         ),
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
@@ -43,6 +43,7 @@ export function useNearbyParlors() {
   const [nearbyParlors, setNearbyParlors] = useState([])
   const [loadingNearby, setLoadingNearby] = useState(false)
   const [nearbyError, setNearbyError] = useState('')
+  const [nearbyCoords, setNearbyCoords] = useState(null)
   const controllerRef = useRef(null)
   const loadedRef = useRef(false)
 
@@ -63,6 +64,7 @@ export function useNearbyParlors() {
     try {
       const coords = await getCurrentCoords()
       if (controller.signal.aborted) return
+      setNearbyCoords(coords)
       let spots = getRecentSpots(coords)
       if (!spots) {
         const payload = await searchNearbyParlors({
@@ -79,7 +81,7 @@ export function useNearbyParlors() {
         loadedRef.current = true
       } else {
         setNearbyError(
-          'No parlors found within 2 miles. Add yours with its name and address.'
+          'No parlors found within 2 miles. Search for yours by name.'
         )
       }
     } catch (err) {
@@ -96,5 +98,12 @@ export function useNearbyParlors() {
 
   useEffect(() => () => controllerRef.current?.abort(), [])
 
-  return { nearbyParlors, loadingNearby, nearbyError, loadNearby, cancelNearby }
+  return {
+    nearbyParlors,
+    nearbyCoords,
+    loadingNearby,
+    nearbyError,
+    loadNearby,
+    cancelNearby,
+  }
 }

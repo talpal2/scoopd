@@ -885,7 +885,7 @@ function buildPhotonFeatureResult(feature, index, fallbackQuery) {
   };
 }
 
-async function queryGeoapifyGeocode(trimmed, signal) {
+async function queryGeoapifyGeocode(trimmed, signal, near) {
   if (!GEOAPIFY_API_KEY || Date.now() < geoapifyBlockedUntil) {
     return null;
   }
@@ -896,6 +896,7 @@ async function queryGeoapifyGeocode(trimmed, signal) {
     format: "json",
     apiKey: GEOAPIFY_API_KEY,
   });
+  if (near) params.set("bias", `proximity:${near.lng},${near.lat}`);
 
   const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 8000);
 
@@ -969,11 +970,15 @@ async function queryGeoapifyGeocode(trimmed, signal) {
   }
 }
 
-async function queryPhotonGeocode(trimmed, signal) {
+async function queryPhotonGeocode(trimmed, signal, near) {
   const params = new URLSearchParams({
     q: trimmed,
     limit: "6",
   });
+  if (near) {
+    params.set("lat", String(near.lat));
+    params.set("lon", String(near.lng));
+  }
 
   const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 6000);
   try {
@@ -997,13 +1002,21 @@ async function queryPhotonGeocode(trimmed, signal) {
   }
 }
 
-async function queryNominatimGeocode(trimmed, signal) {
+async function queryNominatimGeocode(trimmed, signal, near) {
   const params = new URLSearchParams({
     q: trimmed,
     format: "jsonv2",
     addressdetails: "1",
     limit: "6",
   });
+  if (near) {
+    // Prefers this area (about 15 miles around) without excluding others
+    const { lat, lng } = near;
+    params.set(
+      "viewbox",
+      [lng - 0.25, lat + 0.25, lng + 0.25, lat - 0.25].join(",")
+    );
+  }
 
   const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 6000);
   try {
@@ -1145,19 +1158,20 @@ export async function reverseGeocodeAddress({ lat, lng, signal }) {
   };
 }
 
-export async function geocodeLocationQuery(text, signal) {
+/** `near` ({ lat, lng }) puts places around that point first. */
+export async function geocodeLocationQuery(text, signal, near = null) {
   const trimmed = (text || "").trim();
   if (!trimmed) return null;
 
   // 1. Primary: Geoapify Geocoding
-  const geoapifyItems = await queryGeoapifyGeocode(trimmed, signal);
+  const geoapifyItems = await queryGeoapifyGeocode(trimmed, signal, near);
   if (Array.isArray(geoapifyItems) && geoapifyItems.length > 0) {
     return geoapifyItems.slice(0, 8);
   }
 
   // 2. Last resort (OSM): Photon + Nominatim
-  const photonItems = await queryPhotonGeocode(trimmed, signal);
-  const nominatimItems = await queryNominatimGeocode(trimmed, signal);
+  const photonItems = await queryPhotonGeocode(trimmed, signal, near);
+  const nominatimItems = await queryNominatimGeocode(trimmed, signal, near);
 
   const seen = new Set();
   const merged = [];
@@ -1169,83 +1183,4 @@ export async function geocodeLocationQuery(text, signal) {
   }
 
   return merged.slice(0, 8);
-}
-
-export async function suggestParlorLocations({
-  query = "",
-  lat = null,
-  lng = null,
-  radiusMeters = 3200,
-  signal,
-}) {
-  const trimmed = String(query || "").trim();
-
-  const geoResults = trimmed ? await geocodeLocationQuery(trimmed, signal) : [];
-  const safeGeo = Array.isArray(geoResults) ? geoResults : [];
-
-  const hasExplicitCoords =
-    typeof lat === "number" &&
-    Number.isFinite(lat) &&
-    typeof lng === "number" &&
-    Number.isFinite(lng);
-
-  let nearbySpots = [];
-  if (hasExplicitCoords) {
-    try {
-      const payload = await searchNearbyParlors({
-        lat,
-        lng,
-        radiusMeters,
-        query: trimmed,
-        signal,
-      });
-      nearbySpots = Array.isArray(payload?.results) ? payload.results : [];
-    } catch (err) {
-      if (err?.name === "AbortError" && signal?.aborted) throw err;
-      nearbySpots = [];
-    }
-  }
-
-  const normalizedSpots = nearbySpots.map((spot, idx) => {
-    const spotName = String(spot.name || "").trim();
-    const streetAddress = String(spot.street || "").trim();
-    const city = String(spot.city || "").trim();
-    const country = String(spot.country || "").trim();
-    const label = [spotName, streetAddress, city, country]
-      .filter(Boolean)
-      .join(", ");
-
-    return {
-      id: spot.id ? `${spot.id}-${idx}` : `nearby-sug-${idx}`,
-      name: spotName || streetAddress || city || trimmed,
-      placeName: spotName,
-      label,
-      streetAddress,
-      city,
-      country,
-      lat: spot.lat,
-      lng: spot.lng,
-      isSuggestedParlor: true,
-    };
-  });
-
-  const seen = new Set();
-  const combined = [];
-
-  for (const item of [...safeGeo, ...normalizedSpots]) {
-    const titleKey = String(item.placeName || item.name || "")
-      .trim()
-      .toLowerCase();
-    const streetKey = String(item.streetAddress || "").trim().toLowerCase();
-    const coordKey =
-      typeof item.lat === "number" && typeof item.lng === "number"
-        ? `${item.lat.toFixed(4)},${item.lng.toFixed(4)}`
-        : "";
-    const dedupeKey = `${titleKey}|${streetKey}|${coordKey}`;
-    if (!dedupeKey.replace(/\|/g, "") || seen.has(dedupeKey)) continue;
-    seen.add(dedupeKey);
-    combined.push(item);
-  }
-
-  return combined.slice(0, 8);
 }

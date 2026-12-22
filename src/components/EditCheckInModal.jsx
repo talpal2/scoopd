@@ -5,10 +5,10 @@ import { compressScoopImage } from '../lib/imageUtils'
 import {
   geocodeLocationQuery,
   reverseGeocodeAddress,
-  suggestParlorLocations,
 } from '../lib/parlorSearch'
 import { normalizeIceCreamStyle } from '../lib/flavorBreakdown'
 import { useNearbyParlors } from '../lib/useNearbyParlors'
+import { useParlorFinder } from '../lib/useParlorFinder'
 import { ICE_CREAM_STYLES, VESSELS } from '../constants/iceCreamOptions'
 import {
   getCheckInTags,
@@ -47,7 +47,6 @@ import {
   getDefaultAtHomeVessel,
   hasValidCoords,
   isCheckInAtHome,
-  parseCityAndCountry,
   sanitizeRating,
 } from './ScoopModalShared'
 
@@ -192,6 +191,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [showNearbyPicker, setShowNearbyPicker] = useState(false)
   const {
     nearbyParlors,
+    nearbyCoords,
     loadingNearby,
     nearbyError,
     loadNearby,
@@ -208,9 +208,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [newMakerCity, setNewMakerCity] = useState('')
   const [newMakerCountry, setNewMakerCountry] = useState('')
   const [newMakerCoords, setNewMakerCoords] = useState(null)
-  const [parlorMatches, setParlorMatches] = useState([])
-  const [searchingParlor, setSearchingParlor] = useState(false)
-  const [parlorSearchError, setParlorSearchError] = useState('')
+  const finder = useParlorFinder()
   const [creatingMaker, setCreatingMaker] = useState(false)
 
   const [mutualCandidates, setMutualCandidates] = useState([])
@@ -372,8 +370,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           hasSourceParlor: Boolean(sourceMakerId),
         })
       )
-      setParlorMatches([])
-      setParlorSearchError('')
+      finder.resetFinder()
       setNewMakerAddress('')
       setNewMakerCity('')
       setNewMakerCountry('')
@@ -464,8 +461,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     setNewMakerCity('')
     setNewMakerCountry('')
     setNewMakerCoords(null)
-    setParlorMatches([])
-    setParlorSearchError('')
+    finder.resetFinder()
     setShowNewMaker(true)
     setShowNearbyPicker(false)
     setShowMakerDropdown(false)
@@ -486,8 +482,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       setIsAtHome(false)
       setAcquisitionChannel('in_shop')
       setSourceMakerId('')
-      setParlorMatches([])
-      setParlorSearchError('')
+      finder.resetFinder()
       setNewMakerAddress('')
       setNewMakerCity('')
       setNewMakerCountry('')
@@ -517,6 +512,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
   async function startNewMakerFromSpot(spot) {
     handleStartNewMaker(spot.name)
+    finder.openCustom()
     setNewMakerAddress(spot.street || '')
     setNewMakerCity(spot.city || '')
     setNewMakerCountry(spot.country || '')
@@ -535,16 +531,33 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       setNewMakerCity((prev) => prev || found.city)
       setNewMakerCountry((prev) => prev || found.country)
     }
-    setParlorSearchError(
+    finder.setMessage(
       found
         ? 'This spot’s address was missing, so we filled in the closest one. Check it before saving.'
         : 'This spot’s address was missing. Type it in below to add the parlor.'
     )
   }
 
+  function handlePickMatch(match) {
+    if (match.maker) handleSelectExistingMaker(match.maker)
+    else handlePickNearbyParlor(match)
+  }
+
+  async function handleFindCurrentAddress() {
+    setErrorMsg('')
+    const found = await finder.findCurrentAddress()
+    if (!found) return
+    setNewMakerAddress(found.street)
+    setNewMakerCity(found.city)
+    setNewMakerCountry(found.country)
+    setNewMakerCoords(found.coords)
+  }
+
   async function handlePickNearbyParlor(spot) {
     setErrorMsg('')
-    if (isAtHome) {
+    // Picked inside the "Add New" form: keep what was chosen there
+    const pickedType = showNewMaker ? newMakerType : 'parlor'
+    if (isAtHome && !showNewMaker) {
       setIsAtHome(false)
       setAcquisitionChannel('in_shop')
       setSourceMakerId('')
@@ -613,7 +626,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         .from('makers')
         .insert({
           name: candidate.name,
-          type: 'parlor',
+          type: pickedType,
           parent_maker_id: parentMakerId,
           address: candidate.address,
           city: candidate.city,
@@ -726,80 +739,6 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     }
   }
 
-  async function handleSearchMatchingParlor() {
-    if (!makerTypeNeedsAddress(newMakerType)) return
-    const cleanName = newMakerName.trim()
-    const cleanCity = newMakerCity.trim()
-    const cleanCountry = newMakerCountry.trim()
-
-    if (!cleanName && !cleanCity) {
-      setParlorSearchError('Enter a parlor/brand name or city first.')
-      return
-    }
-
-    setParlorSearchError('')
-    setSearchingParlor(true)
-    try {
-      const query = [cleanName, cleanCity, cleanCountry]
-        .filter(Boolean)
-        .join(', ')
-      const suggestions = await suggestParlorLocations({ query })
-      const list = Array.isArray(suggestions) ? suggestions : []
-
-      const mapped = list.map((sug, idx) => {
-        const parsed = parseCityAndCountry(sug.label, sug.country || '')
-        const resolvedCity = sug.city || parsed.city
-        const resolvedCountry = sug.country || parsed.country
-        const streetAddress = String(sug.streetAddress || '').trim()
-        const previewText =
-          [streetAddress, resolvedCity, resolvedCountry]
-            .filter(Boolean)
-            .join(', ') ||
-          sug.label ||
-          'Location match'
-
-        return {
-          id: sug.id || `edit-match-${idx}`,
-          suggestedName: String(sug.placeName || '').trim(),
-          name: sug.placeName || sug.name || cleanName || 'Parlor',
-          streetAddress,
-          city: resolvedCity,
-          country: resolvedCountry,
-          previewText,
-          lat: hasValidCoords(sug.lat, sug.lng) ? sug.lat : null,
-          lng: hasValidCoords(sug.lat, sug.lng) ? sug.lng : null,
-          sourceLabel: sug.isSuggestedParlor
-            ? 'Suggested parlor'
-            : 'Location match',
-        }
-      })
-
-      setParlorMatches(mapped.slice(0, 6))
-      if (mapped.length === 0) {
-        setParlorSearchError(
-          'No matching locations found. Type its street address and city below to add it.'
-        )
-      }
-    } catch (err) {
-      setParlorSearchError(err.message || 'Could not search matching locations.')
-      setParlorMatches([])
-    } finally {
-      setSearchingParlor(false)
-    }
-  }
-
-  function handleApplyParlorMatch(match) {
-    if (match.suggestedName) setNewMakerName(match.suggestedName)
-    if (match.streetAddress) setNewMakerAddress(match.streetAddress)
-    if (match.city) setNewMakerCity(match.city)
-    if (match.country) setNewMakerCountry(match.country)
-    if (hasValidCoords(match.lat, match.lng)) {
-      setNewMakerCoords({ lat: match.lat, lng: match.lng })
-    }
-    setParlorMatches([])
-    setParlorSearchError('')
-  }
-
   async function resolveCoordsForMaker(maker) {
     if (isAtHome || !maker || maker.type === 'packaged_brand') return null
     if (hasValidCoords(maker.lat, maker.lng)) {
@@ -843,7 +782,6 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
     if (needsAddress && (!cleanAddress || !cleanCity)) {
       setErrorMsg(ADDRESS_REQUIRED_MESSAGE)
-      if (parlorMatches.length === 0) await handleSearchMatchingParlor()
       return
     }
 
@@ -1318,7 +1256,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           />
         )}
 
-        {suggestNearby && !showNearbyPicker && (
+        {suggestNearby && !showNearbyPicker && !finder.customOpen && (
           <NearbyParlorsPicker
             parlors={nearbyParlors}
             makers={makers}
@@ -1338,9 +1276,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             address={newMakerAddress}
             city={newMakerCity}
             country={newMakerCountry}
-            matches={parlorMatches}
-            searchError={parlorSearchError}
-            searching={searchingParlor}
+            finder={finder}
+            selectingSpotId={selectingSpotId}
             submitting={creatingMaker}
             submitLabel="Save & Select Location"
             onNameChange={(val) => {
@@ -1351,7 +1288,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
               setNewMakerType(nextType)
               if (nextType === 'packaged_brand') {
                 setNewMakerCoords(null)
-                setParlorMatches([])
+                finder.resetFinder()
               }
             }}
             onAddressChange={(val) => {
@@ -1365,8 +1302,15 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
               setNewMakerCountry(val)
               setNewMakerCoords(null)
             }}
-            onSearchLocation={handleSearchMatchingParlor}
-            onApplyMatch={handleApplyParlorMatch}
+            onSearch={() =>
+              finder.searchByName({
+                name: newMakerName,
+                makers,
+                near: nearbyCoords,
+              })
+            }
+            onPickMatch={handlePickMatch}
+            onFindCurrentAddress={handleFindCurrentAddress}
             onSubmit={handleCreateMaker}
           />
         ) : (
