@@ -10,6 +10,7 @@ import FollowingListModal from './FollowingListModal'
 import PastScoopSocialRow from './PastScoopSocialRow'
 import ProfileHeaderCard from './ProfileHeaderCard'
 import ScoopReactionsModal from './ScoopReactionsModal'
+import ScoopStack from './ScoopStack'
 import ScoopsWorldMapModal from './ScoopsWorldMapModal'
 import SearchableFilterSelect from './SearchableFilterSelect'
 import {
@@ -25,20 +26,6 @@ import {
 } from 'lucide-react'
 
 const RATING_BUCKETS = Array.from({ length: 11 }, (_, idx) => (idx * 0.5).toFixed(1))
-
-const SCOOP_COLORS = [
-  'bg-slate-200 text-slate-700 border-slate-300',
-  'bg-stone-200 text-stone-700 border-slate-300',
-  'bg-amber-100 text-amber-800 border-amber-200',
-  'bg-amber-200 text-amber-900 border-amber-300',
-  'bg-orange-100 text-orange-900 border-orange-200',
-  'bg-orange-200 text-orange-950 border-orange-300',
-  'bg-rose-100 text-rose-800 border-rose-200',
-  'bg-rose-200 text-rose-900 border-rose-300',
-  'bg-pink-200 text-pink-900 border-pink-300',
-  'bg-pink-300 text-pink-950 border-pink-400',
-  'bg-pink-500 text-white border-pink-600',
-]
 
 function formatCheckInRating(value) {
   const num = Number(value ?? 0)
@@ -675,8 +662,6 @@ useEffect(() => {
       ratingCounts[key] += 1
     }
   }
-  const maxBucketCount = Math.max(1, ...Object.values(ratingCounts))
-  const towerScoops = [...RATING_BUCKETS].reverse()
 
   const activeName =
     viewedProfile?.display_name ||
@@ -848,60 +833,35 @@ useEffect(() => {
                   {firstPossessive} Scoop&apos;d Stack
                 </h3>
                 <p className="text-[11px] text-gray-500">
-                  Tap any scoop tier to see those rated ice creams
+                  Tap any scoop to see the ice creams with that rating
                 </p>
               </div>
-              <span className="text-xs font-bold text-pink-600">{stackEntries.length} scoops</span>
+              <span className="text-xs font-bold text-pink-600 whitespace-nowrap">
+                {stackEntries.length.toLocaleString('en-US')}{' '}
+                {stackEntries.length === 1 ? 'scoop' : 'scoops'}
+              </span>
             </div>
 
             {loadingScoops && userCheckIns.length === 0 ? (
               <p className="text-xs text-gray-400">Loading scoops...</p>
-            ) : stackEntries.length === 0 ? (
-              <p className="text-xs text-gray-400">
-                {isOwnProfile
-                  ? 'Log a scoop to start stacking your cone tower.'
-                  : 'No scoops logged yet.'}
-              </p>
             ) : (
-              <div className="flex flex-col items-center pt-1">
-                <div className="w-full max-w-xs flex flex-col items-center -space-y-1.5">
-                  {towerScoops.map((bucket) => {
-                    const bucketIdx = RATING_BUCKETS.indexOf(bucket)
-                    const count = ratingCounts[bucket] || 0
-                    const ratio = count / maxBucketCount
-                    const widthPct = count > 0 ? Math.round(52 + ratio * 44) : 44
-                    const colorClass = SCOOP_COLORS[bucketIdx] || SCOOP_COLORS[5]
-                    const isSelected = selectedStackBucket === bucket
-
-                    return (
-                      <button
-                        key={bucket}
-                        type="button"
-                        onClick={() =>
-                          setSelectedStackBucket((prev) => (prev === bucket ? null : bucket))
-                        }
-                        style={{ width: `${widthPct}%` }}
-                        className={`h-8 rounded-full border px-3 flex items-center justify-between text-xs font-bold transition-all cursor-pointer hover:brightness-95 ${colorClass} ${
-                          count === 0 ? 'opacity-50' : 'shadow-2xs'
-                        } ${
-                          isSelected ? 'ring-2 ring-pink-600 ring-offset-2 scale-[1.02] z-10' : ''
-                        }`}
-                      >
-                        <span className="tabular-nums">{bucket}</span>
-                        <span className="tabular-nums">
-                          {count} {count === 1 ? 'scoop' : 'scoops'}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {/* Waffle Cone Base */}
-                <div
-                  className="w-0 h-0 mt-1 border-l-[68px] border-l-transparent border-r-[68px] border-r-transparent border-t-[92px] border-t-amber-500 drop-shadow-xs"
-                  aria-hidden="true"
+              <>
+                {stackEntries.length === 0 && (
+                  <p className="text-xs text-gray-400">
+                    {isOwnProfile
+                      ? 'Log a scoop to start stacking your cone tower.'
+                      : 'No scoops logged yet.'}
+                  </p>
+                )}
+                <ScoopStack
+                  ratings={RATING_BUCKETS}
+                  counts={ratingCounts}
+                  selected={selectedStackBucket}
+                  onSelect={(bucket) =>
+                    setSelectedStackBucket((prev) => (prev === bucket ? null : bucket))
+                  }
                 />
-              </div>
+              </>
             )}
 
             {/* Selected Rating Tier Drill-Down List */}
