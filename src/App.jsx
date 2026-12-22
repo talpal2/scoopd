@@ -142,7 +142,7 @@ export default function App() {
 
   const [checkIns, setCheckIns] = useState([])
   const [badgesByCheckInId, setBadgesByCheckInId] = useState({})
-  const [loadingFeed, setLoadingFeed] = useState(false)
+  const [loadingFeed, setLoadingFeed] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreCheckIns, setHasMoreCheckIns] = useState(true)
 
@@ -153,7 +153,7 @@ export default function App() {
 
   const [followingIds, setFollowingIds] = useState([])
   const [followingLoaded, setFollowingLoaded] = useState(false)
-  const [feedTab, setFeedTab] = useState('all')
+  const [feedTab, setFeedTab] = useState('following')
   const [prefilledMakerName, setPrefilledMakerName] = useState('')
   const [selectedParlor, setSelectedParlor] = useState(null)
 
@@ -405,6 +405,9 @@ export default function App() {
       commentsGivenCount: myCommentsGivenCount,
     })
   }, [myCheckIns, followingIds.length, myReactionsGivenCount, myCommentsGivenCount])
+
+  const waitingForFollowing = feedTab === 'following' && !followingLoaded
+  const followsNobody = feedTab === 'following' && followingLoaded && followingIds.length === 0
 
   const seenBadgeSet = useMemo(() => new Set(seenBadgeKeys), [seenBadgeKeys])
 
@@ -1183,24 +1186,51 @@ export default function App() {
               </button>
             </div>
 
-            {loadingFeed && checkIns.length === 0 ? (
+            {followsNobody && (
+              <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center shadow-sm">
+                <p className="text-lg font-bold text-gray-900">Follow friends to fill your feed 🍦</p>
+                <p className="text-sm text-gray-500 mt-1">
+                  You&apos;re not following anyone yet. Scoops from people you follow will show up here.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowFriendsModal(true)}
+                    className="px-4 py-2 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-xs font-bold transition"
+                  >
+                    Find Friends
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFeedTab('all')}
+                    className="px-4 py-2 rounded-full bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 text-xs font-bold transition"
+                  >
+                    See Everyone&apos;s Scoops
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(loadingFeed || waitingForFollowing) && checkIns.length === 0 ? (
               <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center text-xs text-gray-400 flex items-center justify-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin text-pink-500" />
                 <span>Loading scoops...</span>
               </div>
             ) : checkIns.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center shadow-sm">
-                <p className="text-lg font-bold text-gray-900">
-                  {feedTab === 'following'
-                    ? 'No scoops from your circle yet'
-                    : `Ready for your first scoop, ${profile?.display_name || 'Scooper'}? 🍦`}
-                </p>
-                <p className="text-sm text-gray-500 mt-1">
-                  {feedTab === 'following'
-                    ? 'Tap the fellow scoopers icon in the header to follow friends or switch back to Everyone.'
-                    : 'Tap Log Scoop above to add a parlor or brand and rate your first flavor.'}
-                </p>
-              </div>
+              !followsNobody && (
+                <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center shadow-sm">
+                  <p className="text-lg font-bold text-gray-900">
+                    {feedTab === 'following'
+                      ? 'No scoops from your circle yet'
+                      : `Ready for your first scoop, ${profile?.display_name || 'Scooper'}? 🍦`}
+                  </p>
+                  <p className="text-sm text-gray-500 mt-1">
+                    {feedTab === 'following'
+                      ? 'Tap the fellow scoopers icon in the header to follow friends or switch back to Everyone.'
+                      : 'Tap Log Scoop above to add a parlor or brand and rate your first flavor.'}
+                  </p>
+                </div>
+              )
             ) : (
               <>
                 {checkIns.map((item) => (
