@@ -116,7 +116,7 @@ function writeBadgeHistory(userId, entries) {
   try {
     window.localStorage.setItem(
       getBadgeHistoryStorageKey(userId),
-      JSON.stringify(entries.slice(-100))
+      JSON.stringify(entries.slice(0, 100))
     )
   } catch {
     // Ignore storage quota errors
@@ -140,6 +140,7 @@ export default function App() {
   const [showFriendsModal, setShowFriendsModal] = useState(false)
   const [editingCheckIn, setEditingCheckIn] = useState(null)
   const [selectedCheckInForParlor, setSelectedCheckInForParlor] = useState(null)
+  const [openedScoop, setOpenedScoop] = useState(null)
 
   const [checkIns, setCheckIns] = useState([])
   const [badgesByCheckInId, setBadgesByCheckInId] = useState({})
@@ -474,6 +475,7 @@ export default function App() {
         setHasMoreCheckIns(true)
         setViewedUserId(null)
         setSelectedCheckInForParlor(null)
+        setOpenedScoop(null)
         setMyCheckIns([])
         setMyReactionsGivenCount(0)
         setMyCommentsGivenCount(0)
@@ -657,6 +659,7 @@ export default function App() {
       if (!targetUserId || !session?.user?.id) return
       setShowFriendsModal(false)
       setSelectedCheckInForParlor(null)
+      setOpenedScoop(null)
       if (targetUserId === session.user.id) {
         setViewedUserId(null)
       } else {
@@ -666,6 +669,32 @@ export default function App() {
       window.scrollTo({ top: 0, behavior: 'smooth' })
     },
     [session?.user?.id]
+  )
+
+  // Opens one scoop on its own, such as from a notification. Resolves to whether it opened.
+  const handleOpenCheckIn = useCallback(async (checkInId) => {
+    const { data, error } = await supabase
+      .from('check_ins')
+      .select(CHECK_IN_SELECT)
+      .eq('id', checkInId)
+      .maybeSingle()
+    if (error || !data) return false
+    setOpenedScoop(data)
+    return true
+  }, [])
+
+  const refreshOpenedScoop = useCallback(
+    async (checkInId) => {
+      void refreshFeedFromTop()
+      const { data, error } = await supabase
+        .from('check_ins')
+        .select(CHECK_IN_SELECT)
+        .eq('id', checkInId)
+        .maybeSingle()
+      // Leave it closed if it was closed while loading
+      if (!error) setOpenedScoop((prev) => (prev?.id === checkInId ? data : prev))
+    },
+    [refreshFeedFromTop]
   )
 
   async function handleEmailAuth(e) {
@@ -1057,9 +1086,12 @@ export default function App() {
             <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-pink-600' : ''}`} />
           </button>
           <NotificationsMenu
+            key={session.user.id}
             userId={session.user.id}
+            refreshKey={refreshKey}
             badgeUnlocks={badgeNotificationHistory}
             onSelectUser={handleOpenUserProfile}
+            onOpenCheckIn={handleOpenCheckIn}
             onOpenBadges={() => handleOpenUserProfile(session.user.id)}
           />
           <button
@@ -1387,6 +1419,21 @@ export default function App() {
           </button>
         </div>
       </nav>
+
+      {openedScoop && (
+        <ScoopCard
+          key={openedScoop.id}
+          item={openedScoop}
+          popoutOnly
+          onClosePopout={() => setOpenedScoop(null)}
+          badgesByCheckInId={badgesByCheckInId}
+          currentUserId={session.user.id}
+          onUpdated={() => void refreshOpenedScoop(openedScoop.id)}
+          onEdit={(target) => setEditingCheckIn(target)}
+          onSelectUser={handleOpenUserProfile}
+          onSelectParlorDetail={(target) => setSelectedCheckInForParlor(target)}
+        />
+      )}
 
       {selectedCheckInForParlor && (
         <Suspense fallback={null}>

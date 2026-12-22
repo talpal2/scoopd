@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, UserPlus, Heart, MessageCircle, CheckCheck, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { fetchAllByIds } from '../lib/fetchAll'
 
-const MAX_VISIBLE_NOTIFICATIONS = 10
+// Newest follows, reactions, and comments loaded, each
+const MAX_PER_TYPE = 100
+const REFRESH_INTERVAL_MS = 60 * 1000
 
 function formatRelativeTime(isoString) {
   if (!isoString) return ''
@@ -37,6 +40,41 @@ function writeIdSetToStorage(key, set) {
   }
 }
 
+function readTimeFromStorage(key) {
+  try {
+    return window.localStorage.getItem(key) || ''
+  } catch {
+    return ''
+  }
+}
+
+function writeTimeToStorage(key, value) {
+  try {
+    window.localStorage.setItem(key, value)
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function toMs(isoString) {
+  const ts = new Date(isoString || 0).getTime()
+  return Number.isFinite(ts) ? ts : 0
+}
+
+// Clearing or reading everything remembers a point in time, so older activity
+// that was never loaded is covered too. Badges carry this device's clock, so
+// they are tracked by id instead.
+function isCoveredBy(notif, isoTime) {
+  return Boolean(isoTime) && notif.type !== 'badge' && toMs(notif.createdAt) <= toMs(isoTime)
+}
+
+function newestSocialTime(items, fallback) {
+  return items.reduce(
+    (newest, n) => (toMs(n.createdAt) > toMs(newest) ? n.createdAt : newest),
+    fallback
+  )
+}
+
 // Joins each reaction or comment to its scoop, so only the ones on your own scoops load
 const MY_CHECK_IN_JOIN = 'check_ins!inner(user_id, flavor_breakdown, flavors(name))'
 
@@ -48,6 +86,7 @@ function getScoopLabel(checkIn) {
 
 export default function NotificationsMenu({
   userId,
+  refreshKey = 0,
   badgeUnlocks = [],
   onSelectUser,
   onOpenCheckIn,
@@ -55,36 +94,28 @@ export default function NotificationsMenu({
 }) {
   const [open, setOpen] = useState(false)
   const [socialItems, setSocialItems] = useState([])
+  const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [openError, setOpenError] = useState('')
 
-  const readStorageKey = userId ? `scoopd_read_notifications_${userId}` : null
-  const clearedStorageKey = userId ? `scoopd_cleared_notifications_${userId}` : null
+  const readStorageKey = `scoopd_read_notifications_${userId}`
+  const clearedStorageKey = `scoopd_cleared_notifications_${userId}`
+  const readAtStorageKey = `scoopd_notifications_read_at_${userId}`
+  const clearedAtStorageKey = `scoopd_notifications_cleared_at_${userId}`
 
-  const [readIds, setReadIds] = useState(() =>
-    readStorageKey ? readIdSetFromStorage(readStorageKey) : new Set()
-  )
-  const [clearedIds, setClearedIds] = useState(() =>
-    clearedStorageKey ? readIdSetFromStorage(clearedStorageKey) : new Set()
-  )
+  const [readIds, setReadIds] = useState(() => readIdSetFromStorage(readStorageKey))
+  const [clearedIds, setClearedIds] = useState(() => readIdSetFromStorage(clearedStorageKey))
+  const [readAt, setReadAt] = useState(() => readTimeFromStorage(readAtStorageKey))
+  const [clearedAt, setClearedAt] = useState(() => readTimeFromStorage(clearedAtStorageKey))
+  const loadingRef = useRef(false)
+  const reloadWantedRef = useRef(false)
 
   const menuRef = useRef(null)
-
-  useEffect(() => {
-    if (!userId) {
-      setReadIds(new Set())
-      setClearedIds(new Set())
-      return
-    }
-    setReadIds(readIdSetFromStorage(`scoopd_read_notifications_${userId}`))
-    setClearedIds(readIdSetFromStorage(`scoopd_cleared_notifications_${userId}`))
-  }, [userId])
 
   const persistReadIds = useCallback(
     (nextSet) => {
       setReadIds(nextSet)
-      if (readStorageKey) {
-        writeIdSetToStorage(readStorageKey, nextSet)
-      }
+      writeIdSetToStorage(readStorageKey, nextSet)
     },
     [readStorageKey]
   )
@@ -92,11 +123,25 @@ export default function NotificationsMenu({
   const persistClearedIds = useCallback(
     (nextSet) => {
       setClearedIds(nextSet)
-      if (clearedStorageKey) {
-        writeIdSetToStorage(clearedStorageKey, nextSet)
-      }
+      writeIdSetToStorage(clearedStorageKey, nextSet)
     },
     [clearedStorageKey]
+  )
+
+  const persistReadAt = useCallback(
+    (nextTime) => {
+      setReadAt(nextTime)
+      writeTimeToStorage(readAtStorageKey, nextTime)
+    },
+    [readAtStorageKey]
+  )
+
+  const persistClearedAt = useCallback(
+    (nextTime) => {
+      setClearedAt(nextTime)
+      writeTimeToStorage(clearedAtStorageKey, nextTime)
+    },
+    [clearedAtStorageKey]
   )
 
   useEffect(() => {
@@ -109,36 +154,42 @@ export default function NotificationsMenu({
     return () => document.removeEventListener('mousedown', handleOutsideClick)
   }, [])
 
-  const loadSocialNotifications = useCallback(async () => {
-    if (!userId) {
-      setSocialItems([])
-      return
-    }
-
-    setLoading(true)
+  const fetchSocialNotifications = useCallback(async () => {
     try {
+      const since = readTimeFromStorage(clearedAtStorageKey)
+      const onlyUncleared = (query) => (since ? query.gt('created_at', since) : query)
+
       const [followsRes, reactionsRes, commentsRes] = await Promise.all([
-        supabase
-          .from('follows')
-          .select('follower_id, following_id, created_at')
-          .eq('following_id', userId)
+        onlyUncleared(
+          supabase
+            .from('follows')
+            .select('follower_id, following_id, created_at')
+            .eq('following_id', userId)
+        )
           .order('created_at', { ascending: false })
-          .limit(20),
-        supabase
-          .from('reactions')
-          .select(`id, checkin_id, user_id, created_at, ${MY_CHECK_IN_JOIN}`)
-          .eq('check_ins.user_id', userId)
-          .neq('user_id', userId)
+          .limit(MAX_PER_TYPE),
+        onlyUncleared(
+          supabase
+            .from('reactions')
+            .select(`id, checkin_id, user_id, created_at, ${MY_CHECK_IN_JOIN}`)
+            .eq('check_ins.user_id', userId)
+            .neq('user_id', userId)
+        )
           .order('created_at', { ascending: false })
-          .limit(25),
-        supabase
-          .from('comments')
-          .select(`id, checkin_id, user_id, body, created_at, ${MY_CHECK_IN_JOIN}`)
-          .eq('check_ins.user_id', userId)
-          .neq('user_id', userId)
+          .limit(MAX_PER_TYPE),
+        onlyUncleared(
+          supabase
+            .from('comments')
+            .select(`id, checkin_id, user_id, body, created_at, ${MY_CHECK_IN_JOIN}`)
+            .eq('check_ins.user_id', userId)
+            .neq('user_id', userId)
+        )
           .order('created_at', { ascending: false })
-          .limit(25),
+          .limit(MAX_PER_TYPE),
       ])
+
+      // Keep the current list if any part failed, rather than showing it half empty
+      if (followsRes.error || reactionsRes.error || commentsRes.error) return
 
       const actorIds = new Set()
       for (const f of followsRes.data || []) {
@@ -153,10 +204,10 @@ export default function NotificationsMenu({
 
       const profileMap = new Map()
       if (actorIds.size > 0) {
-        const { data: profiles } = await supabase
-          .from('profiles')
-          .select('id, username, display_name')
-          .in('id', Array.from(actorIds))
+        const { data: profiles, error } = await fetchAllByIds(Array.from(actorIds), (ids) =>
+          supabase.from('profiles').select('id, username, display_name').in('id', ids).order('id')
+        )
+        if (error) return
         for (const p of profiles || []) {
           profileMap.set(p.id, p.username || p.display_name || 'scooper')
         }
@@ -205,45 +256,50 @@ export default function NotificationsMenu({
       }
 
       setSocialItems(next)
+      setHasMore(
+        [followsRes, reactionsRes, commentsRes].some((res) => res.data.length === MAX_PER_TYPE)
+      )
     } catch {
       // Keep existing items on transient network errors
-    } finally {
-      setLoading(false)
     }
-  }, [userId])
+  }, [userId, clearedAtStorageKey])
 
-  useEffect(() => {
-    loadSocialNotifications()
+  // One load at a time. Asking during a load runs one more after it, because
+  // the load under way may have started before the newest activity.
+  const loadSocialNotifications = useCallback(async () => {
     if (!userId) return
+    reloadWantedRef.current = true
+    if (loadingRef.current) return
 
-    const channel = supabase
-      .channel(`scoopd-notifications-${userId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'follows',
-          filter: `following_id=eq.${userId}`,
-        },
-        () => loadSocialNotifications()
-      )
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'reactions' },
-        () => loadSocialNotifications()
-      )
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'comments' },
-        () => loadSocialNotifications()
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
+    loadingRef.current = true
+    setLoading(true)
+    while (reloadWantedRef.current) {
+      reloadWantedRef.current = false
+      await fetchSocialNotifications()
     }
-  }, [userId, loadSocialNotifications])
+    loadingRef.current = false
+    setLoading(false)
+  }, [userId, fetchSocialNotifications])
+
+  // Loads on open of the app and on Refresh (button or pull-to-refresh)
+  useEffect(() => {
+    void loadSocialNotifications()
+  }, [loadSocialNotifications, refreshKey])
+
+  // Stays current while the app is on screen, and catches up when you come back to it
+  useEffect(() => {
+    function refreshIfVisible() {
+      if (document.visibilityState === 'visible') void loadSocialNotifications()
+    }
+    const timer = window.setInterval(refreshIfVisible, REFRESH_INTERVAL_MS)
+    document.addEventListener('visibilitychange', refreshIfVisible)
+    window.addEventListener('focus', refreshIfVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshIfVisible)
+      window.removeEventListener('focus', refreshIfVisible)
+    }
+  }, [loadSocialNotifications])
 
   // One distinct notification line per newly unlocked badge, carrying its badge emoji
   const badgeNotifications = useMemo(() => {
@@ -273,43 +329,50 @@ export default function NotificationsMenu({
 
   const visibleNotifications = useMemo(() => {
     const combined = [...badgeNotifications, ...socialItems].filter(
-      (n) => !clearedIds.has(n.id)
+      (n) => !clearedIds.has(n.id) && !isCoveredBy(n, clearedAt)
     )
-    return combined
-      .sort((a, b) => {
-        const ta = new Date(a.createdAt || 0).getTime()
-        const tb = new Date(b.createdAt || 0).getTime()
-        if (tb !== ta) return tb - ta
-        return (a.order || 0) - (b.order || 0)
-      })
-      .slice(0, MAX_VISIBLE_NOTIFICATIONS)
-  }, [badgeNotifications, socialItems, clearedIds])
+    return combined.sort(
+      (a, b) => toMs(b.createdAt) - toMs(a.createdAt) || (a.order || 0) - (b.order || 0)
+    )
+  }, [badgeNotifications, socialItems, clearedIds, clearedAt])
+
+  const isRead = useCallback(
+    (n) => readIds.has(n.id) || isCoveredBy(n, readAt),
+    [readIds, readAt]
+  )
 
   const unreadCount = useMemo(
-    () => visibleNotifications.filter((n) => !readIds.has(n.id)).length,
-    [visibleNotifications, readIds]
+    () => visibleNotifications.filter((n) => !isRead(n)).length,
+    [visibleNotifications, isRead]
   )
+
+  function toggleOpen() {
+    setOpenError('')
+    if (!open) void loadSocialNotifications()
+    setOpen(!open)
+  }
 
   function markAllRead() {
     const nextRead = new Set(readIds)
     for (const n of visibleNotifications) {
-      nextRead.add(n.id)
+      if (n.type === 'badge') nextRead.add(n.id)
     }
     persistReadIds(nextRead)
+    persistReadAt(newestSocialTime(socialItems, readAt))
   }
 
   function clearNotifications() {
     const nextCleared = new Set(clearedIds)
-    const nextRead = new Set(readIds)
     for (const n of visibleNotifications) {
-      nextCleared.add(n.id)
-      nextRead.add(n.id)
+      if (n.type === 'badge') nextCleared.add(n.id)
     }
     persistClearedIds(nextCleared)
-    persistReadIds(nextRead)
+    persistClearedAt(newestSocialTime(socialItems, clearedAt))
+    setHasMore(false)
   }
 
-  function handleItemClick(notif) {
+  async function handleItemClick(notif) {
+    setOpenError('')
     const nextRead = new Set(readIds)
     nextRead.add(notif.id)
     persistReadIds(nextRead)
@@ -320,8 +383,9 @@ export default function NotificationsMenu({
       return
     }
     if (notif.checkInId && typeof onOpenCheckIn === 'function') {
-      onOpenCheckIn(notif.checkInId)
-      setOpen(false)
+      const opened = await onOpenCheckIn(notif.checkInId)
+      if (opened) setOpen(false)
+      else setOpenError("Couldn't open that scoop. Please try again.")
       return
     }
     if (notif.actorId && typeof onSelectUser === 'function') {
@@ -335,7 +399,7 @@ export default function NotificationsMenu({
       <button
         type="button"
         aria-label="Notifications"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={toggleOpen}
         className="relative p-2 rounded-full border border-pink-100 bg-white hover:bg-pink-50 text-gray-700 transition"
       >
         <Bell className="w-4 h-4 text-pink-600" />
@@ -350,7 +414,7 @@ export default function NotificationsMenu({
         <div className="fixed sm:absolute right-2 sm:right-0 mt-2 w-[calc(100vw-1rem)] sm:w-88 max-w-sm z-[1300] rounded-2xl border border-pink-200 bg-white shadow-xl overflow-hidden">
           <div className="px-3.5 py-2.5 border-b border-gray-100 flex items-center justify-between gap-2 bg-pink-50/40">
             <span className="text-xs font-extrabold text-gray-900">
-              Notifications{visibleNotifications.length > 0 ? ` (${visibleNotifications.length})` : ''}
+              Notifications{visibleNotifications.length > 0 ? ` (${visibleNotifications.length}${hasMore ? '+' : ''})` : ''}
             </span>
             <div className="flex items-center gap-2.5">
               {unreadCount > 0 && (
@@ -374,16 +438,22 @@ export default function NotificationsMenu({
             </div>
           </div>
 
+          {openError && (
+            <p role="alert" className="px-3.5 py-2 text-[11px] font-semibold text-red-600 bg-red-50">
+              {openError}
+            </p>
+          )}
+
           <div className="max-h-80 overflow-y-auto divide-y divide-gray-100 text-xs">
             {loading && visibleNotifications.length === 0 ? (
               <div className="p-4 text-center text-gray-400">Loading activity...</div>
             ) : visibleNotifications.length === 0 ? (
               <div className="p-5 text-center text-gray-400">
-                No recent notifications. Your latest {MAX_VISIBLE_NOTIFICATIONS} badges, follows, reactions, and comments will appear here.
+                You're all caught up. New badges, follows, reactions, and comments will appear here.
               </div>
             ) : (
               visibleNotifications.map((notif) => {
-                const isUnread = !readIds.has(notif.id)
+                const isUnread = !isRead(notif)
                 return (
                   <button
                     key={notif.id}
