@@ -9,6 +9,7 @@ import {
   buildAddressPreview,
   canCompareStreet,
   findLikelyDuplicates,
+  getAddressDifference,
   getSpotStreet,
   isSameMakerLocation,
   isSameStreet,
@@ -180,9 +181,14 @@ export function useParlorFinder() {
     if (!canCompareStreet(address)) return { known: true, coords: null }
     const query = [address, city, country].filter(Boolean).join(', ')
     const places = (await geocodeLocationQuery(query)) || []
-    const onStreet = places.filter((place) =>
-      isSameStreet(address, place.streetAddress)
-    )
+    // Closest first, so "12th St" doesn't get the pin of "East 12th St"
+    const onStreet = places
+      .filter((place) => isSameStreet(address, place.streetAddress))
+      .sort(
+        (a, b) =>
+          getAddressDifference(address, a.streetAddress) -
+          getAddressDifference(address, b.streetAddress)
+      )
     const found =
       onStreet.find((place) => isSameCity(city, place.city)) ||
       (await findNearCity(onStreet, city, country))

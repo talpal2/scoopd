@@ -338,6 +338,11 @@ export function isSameStreet(a, b) {
   return 1 - levenshteinDistance(nameA, nameB) / maxLen >= SAME_STREET_SCORE
 }
 
+/** How far apart two addresses are, counting house number and direction. */
+export function getAddressDifference(a, b) {
+  return levenshteinDistance(normalizeAddressKey(a), normalizeAddressKey(b))
+}
+
 /** False for addresses in other alphabets, which street matching can't read. */
 export function canCompareStreet(street) {
   return !/[^\p{Script=Latin}\P{L}]/u.test(street)
