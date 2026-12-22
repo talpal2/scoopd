@@ -3,7 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Users } from "lucide-react";
 import { supabase } from "../lib/supabase";
-import { normalizeBrandKey } from "../lib/brandMatching";
+import { isSameMakerLocation } from "../lib/makerMatching";
 import {
   geocodeLocationQuery,
   searchNearbyParlors,
@@ -115,7 +115,7 @@ export default function NearbyParlorsView({
         profiles (id, username, display_name),
         flavors (
           name,
-          makers (id, parent_maker_id, name, city, country, lat, lng)
+          makers (id, parent_maker_id, name, address, city, country, lat, lng)
         )
       `)
       .in("user_id", cleanFollowing)
@@ -133,24 +133,26 @@ export default function NearbyParlorsView({
     };
   }, [followingIds]);
 
-  const friendVisitsByBrandKey = useMemo(() => {
+  const friendVisitBuckets = useMemo(() => {
     const grouped = new Map();
 
     for (const row of friendCheckIns) {
       const maker = row?.flavors?.makers;
-      const makerName = maker?.name;
-      const brandKey = normalizeBrandKey(makerName);
-      if (!brandKey) continue;
+      if (!maker?.id || !maker?.name) continue;
 
-      if (!grouped.has(brandKey)) {
-        grouped.set(brandKey, {
-          makerName: makerName.trim(),
+      const groupKey = maker.parent_maker_id || maker.id;
+
+      if (!grouped.has(groupKey)) {
+        grouped.set(groupKey, {
+          maker,
+          parentMakerId: maker.parent_maker_id || null,
+          makerName: maker.name.trim(),
           byUser: new Map(),
           totalScoops: 0,
         });
       }
 
-      const bucket = grouped.get(brandKey);
+      const bucket = grouped.get(groupKey);
       bucket.totalScoops += 1;
 
       const uid = row.user_id;
@@ -177,35 +179,35 @@ export default function NearbyParlorsView({
       }
     }
 
-    const finalized = new Map();
-    for (const [key, bucket] of grouped.entries()) {
-      finalized.set(key, {
-        makerName: bucket.makerName,
-        totalScoops: bucket.totalScoops,
-        friends: Array.from(bucket.byUser.values()),
-      });
-    }
-    return finalized;
+    return Array.from(grouped.values()).map((bucket) => ({
+      maker: bucket.maker,
+      parentMakerId: bucket.parentMakerId,
+      makerName: bucket.makerName,
+      totalScoops: bucket.totalScoops,
+      friends: Array.from(bucket.byUser.values()),
+    }));
   }, [friendCheckIns]);
 
   const getFriendsForSpot = useCallback(
     (spot) => {
-      const spotKey = normalizeBrandKey(spot?.name);
-      if (!spotKey) return null;
+      if (!spot?.name) return null;
 
-      if (friendVisitsByBrandKey.has(spotKey)) {
-        return friendVisitsByBrandKey.get(spotKey);
-      }
+      const candidate = {
+        name: spot.name,
+        address: spot.street || spot.address || "",
+        city: spot.city || "",
+        country: spot.country || "",
+        lat: spot.lat,
+        lng: spot.lng,
+      };
 
-      for (const [makerKey, entry] of friendVisitsByBrandKey.entries()) {
-        if (makerKey.length >= 4 && (spotKey.includes(makerKey) || makerKey.includes(spotKey))) {
-          return entry;
-        }
-      }
-
-      return null;
+      return (
+        friendVisitBuckets.find((bucket) =>
+          isSameMakerLocation(candidate, bucket.maker)
+        ) || null
+      );
     },
-    [friendVisitsByBrandKey]
+    [friendVisitBuckets]
   );
 
   const visibleSpots = useMemo(() => {

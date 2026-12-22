@@ -117,7 +117,7 @@ export default function ParlorDetailModal({
 
   const [relatedMakers, setRelatedMakers] = useState([])
   const [allGroupCheckIns, setAllGroupCheckIns] = useState([])
-  const [rollupAllLocations, setRollupAllLocations] = useState(true)
+  const [rollupAllLocations, setRollupAllLocations] = useState(false)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
   const [selectedFlavorKey, setSelectedFlavorKey] = useState('all')
@@ -615,31 +615,31 @@ export default function ParlorDetailModal({
             </p>
 
             {hasMultipleLocations && (
-              <div className="mt-2 flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setRollupAllLocations(true)}
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition ${
-                    rollupAllLocations
-                      ? 'bg-pink-500 text-white border-pink-500'
-                      : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                  }`}
-                >
-                  All Locations ({allGroupCheckIns.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRollupAllLocations(false)}
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition ${
-                    !rollupAllLocations
-                      ? 'bg-pink-500 text-white border-pink-500'
-                      : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                  }`}
-                >
-                  This Location
-                </button>
-              </div>
-            )}
+  <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+    <button
+      type="button"
+      onClick={() => setRollupAllLocations(false)}
+      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition ${
+        !rollupAllLocations
+          ? 'bg-pink-500 text-white border-pink-500'
+          : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+      }`}
+    >
+      This Location
+    </button>
+    <button
+      type="button"
+      onClick={() => setRollupAllLocations(true)}
+      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition ${
+        rollupAllLocations
+          ? 'bg-pink-500 text-white border-pink-500'
+          : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+      }`}
+    >
+      All Locations ({allGroupCheckIns.length})
+    </button>
+  </div>
+)}
           </div>
 
           <button
