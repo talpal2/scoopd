@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { fetchAllRows } from '../lib/fetchAll'
 import { X, Search, UserPlus, UserCheck } from 'lucide-react'
 
 export default function FriendsModal({
@@ -20,11 +21,14 @@ export default function FriendsModal({
 
   async function loadProfiles() {
     setLoading(true)
-    const { data } = await supabase
-      .from('profiles')
-      .select('id, username, display_name')
-      .neq('id', userId)
-      .order('username', { ascending: true })
+    const { data } = await fetchAllRows(() =>
+      supabase
+        .from('profiles')
+        .select('id, username, display_name')
+        .neq('id', userId)
+        .order('username', { ascending: true })
+        .order('id')
+    )
     if (data) setProfiles(data)
     setLoading(false)
   }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { supabase } from '../lib/supabase'
+import { fetchAllRows } from '../lib/fetchAll'
 import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
 import { geocodeLocationQuery } from '../lib/parlorSearch'
 import {
@@ -210,21 +211,24 @@ export default function ParlorDetailModal({
             groupIds = Array.from(new Set(familyRows.map((m) => m.id).filter(Boolean)))
           }
 
-          const { data: rows, error: rowsError } = await supabase
-            .from('check_ins')
-            .select(`
-              *,
-              profiles (username, display_name, avatar_url),
-              flavors!inner (
-                id,
-                name,
-                base_style,
-                maker_id,
-                makers (id, parent_maker_id, name, address, type, city, country, lat, lng)
-              )
-            `)
-            .in('flavors.maker_id', groupIds)
-            .order('created_at', { ascending: false })
+          const { data: rows, error: rowsError } = await fetchAllRows(() =>
+            supabase
+              .from('check_ins')
+              .select(`
+                *,
+                profiles (username, display_name, avatar_url),
+                flavors!inner (
+                  id,
+                  name,
+                  base_style,
+                  maker_id,
+                  makers (id, parent_maker_id, name, address, type, city, country, lat, lng)
+                )
+              `)
+              .in('flavors.maker_id', groupIds)
+              .order('created_at', { ascending: false })
+              .order('id')
+          )
 
           if (rowsError) throw rowsError
 

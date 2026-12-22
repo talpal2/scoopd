@@ -3,6 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Users } from "lucide-react";
 import { supabase } from "../lib/supabase";
+import { fetchAllByIds } from "../lib/fetchAll";
 import { isSameMakerLocation } from "../lib/makerMatching";
 import {
   geocodeLocationQuery,
@@ -105,28 +106,30 @@ export default function NearbyParlorsView({
     }
 
     let active = true;
-    supabase
-      .from("check_ins")
-      .select(`
-        id,
-        user_id,
-        rating,
-        created_at,
-        profiles (id, username, display_name),
-        flavors (
-          name,
-          makers (id, parent_maker_id, name, address, city, country, lat, lng)
-        )
-      `)
-      .in("user_id", cleanFollowing)
-      .order("created_at", { ascending: false })
-      .limit(300)
-      .then(({ data, error }) => {
-        if (!active) return;
-        if (!error && Array.isArray(data)) {
-          setFriendCheckIns(data);
-        }
-      });
+    fetchAllByIds(cleanFollowing, (ids) =>
+      supabase
+        .from("check_ins")
+        .select(`
+          id,
+          user_id,
+          rating,
+          created_at,
+          profiles (id, username, display_name),
+          flavors (
+            name,
+            makers (id, parent_maker_id, name, address, city, country, lat, lng)
+          )
+        `)
+        .in("user_id", ids)
+        .order("created_at", { ascending: false })
+        .order("id")
+    ).then(({ data, error }) => {
+      if (!active || error) return;
+      // Newest first, because the first scoop seen per friend is their latest flavor
+      setFriendCheckIns(
+        data.sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      );
+    });
 
     return () => {
       active = false;

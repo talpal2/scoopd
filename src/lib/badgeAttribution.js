@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { evaluateBadges, getBadgeUnlockKey } from './badges'
+import { BADGE_DEFINITIONS, getBadgeUnlockKey } from './badges'
 
 const SOCIAL_CATEGORY = 'Social & Community Badges'
 
@@ -13,54 +13,71 @@ function sortChronologically(checkIns = []) {
 }
 
 /**
+ * Finds each scoop where a badge reached a new tier, oldest first.
+ *
+ * Badge progress never goes down as scoops are added, so if the tier is the same
+ * at both ends of a stretch of history, nothing was earned inside it. Skipping
+ * those stretches keeps this fast for someone with thousands of scoops.
+ */
+function findTierUnlocks(badge, ordered) {
+  const evaluateFirst = (count) => {
+    const result = badge.evaluate({
+      checkIns: ordered.slice(0, count),
+      followingCount: 0,
+      reactionsGivenCount: 0,
+      commentsGivenCount: 0,
+    })
+    return { ...badge, ...result }
+  }
+  const tierOf = (state) => (state.unlocked ? Number(state.tierLevel || 1) : 0)
+
+  const unlocks = []
+  const search = (startCount, startTier, endCount, endState) => {
+    if (tierOf(endState) === startTier) return
+    if (endCount - startCount === 1) {
+      unlocks.push({ index: endCount - 1, state: endState })
+      return
+    }
+    const middleCount = Math.floor((startCount + endCount) / 2)
+    const middleState = evaluateFirst(middleCount)
+    search(startCount, startTier, middleCount, middleState)
+    search(middleCount, tierOf(middleState), endCount, endState)
+  }
+
+  if (ordered.length > 0) {
+    search(0, 0, ordered.length, evaluateFirst(ordered.length))
+  }
+  return unlocks
+}
+
+/**
  * Computes check-in-attributed badges across a user's full check-in history.
  * Returns a Map<checkinId, Array<{ id, key, name, emoji, tierLevel, isTiered, category }>>.
  */
 export function computeCheckInBadgeMap(userCheckIns = []) {
   const ordered = sortChronologically(userCheckIns)
-  const seenKeys = new Set()
-  const highestTierById = new Map()
   const map = new Map()
 
-  for (let i = 0; i < ordered.length; i += 1) {
-    const current = ordered[i]
-    const prefix = ordered.slice(0, i + 1)
+  for (const badge of BADGE_DEFINITIONS) {
+    if (badge.category === SOCIAL_CATEGORY) continue
 
-    const evaluated = evaluateBadges({
-      checkIns: prefix,
-      followingCount: 0,
-      reactionsGivenCount: 0,
-      commentsGivenCount: 0,
-    })
+    for (const { index, state } of findTierUnlocks(badge, ordered)) {
+      const checkInId = ordered[index]?.id
+      if (!checkInId) continue
 
-    const newlyEarned = []
-
-    for (const badge of evaluated) {
-      if (!badge.unlocked || badge.category === SOCIAL_CATEGORY) continue
-
-      const unlockKey = getBadgeUnlockKey(badge)
-      const prevTier = highestTierById.get(badge.id) || 0
-      const nextTier = Number(badge.tierLevel || 1)
-
-      if (!seenKeys.has(unlockKey) && nextTier > prevTier) {
-        seenKeys.add(unlockKey)
-        highestTierById.set(badge.id, nextTier)
-        newlyEarned.push({
-          id: badge.id,
-          key: unlockKey,
-          name: badge.name,
-          emoji: badge.emoji,
-	  description: badge.description,
-	  totalTiers: badge.totalTiers,
-          tierLevel: nextTier,
-          isTiered: badge.isTiered,
-          category: badge.category,
-        })
-      }
-    }
-
-    if (newlyEarned.length > 0 && current?.id) {
-      map.set(current.id, newlyEarned)
+      const earned = map.get(checkInId) || []
+      earned.push({
+        id: state.id,
+        key: getBadgeUnlockKey(state),
+        name: state.name,
+        emoji: state.emoji,
+        description: state.description,
+        totalTiers: state.totalTiers,
+        tierLevel: Number(state.tierLevel || 1),
+        isTiered: state.isTiered,
+        category: state.category,
+      })
+      map.set(checkInId, earned)
     }
   }
 

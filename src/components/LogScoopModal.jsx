@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Home, MapPin, Plus, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { fetchAllRows } from '../lib/fetchAll'
 import { compressScoopImage } from '../lib/imageUtils'
 import {
   geocodeLocationQuery,
@@ -761,24 +762,30 @@ export default function LogScoopModal({
   }
 
   async function loadMakerScoopCounts() {
-    const { data, error } = await supabase
-      .from('check_ins')
-      .select(`id, flavors ( maker_id )`)
+    const { data, error } = await fetchAllRows(() =>
+      supabase.from('flavors').select('id, maker_id, check_ins(count)').order('id')
+    )
 
     if (error || !Array.isArray(data)) return
 
     const counts = {}
     for (const row of data) {
-      const makerId = row.flavors?.maker_id
-      if (!makerId) continue
-      counts[makerId] = (counts[makerId] || 0) + 1
+      const scoopCount = row.check_ins?.[0]?.count || 0
+      if (!row.maker_id || scoopCount === 0) continue
+      counts[row.maker_id] = (counts[row.maker_id] || 0) + scoopCount
     }
     setMakerScoopCounts(counts)
   }
 
   async function loadMakers() {
     const [{ data }] = await Promise.all([
-      supabase.from('makers').select('*').order('name', { ascending: true }),
+      fetchAllRows(() =>
+        supabase
+          .from('makers')
+          .select('*')
+          .order('name', { ascending: true })
+          .order('id')
+      ),
       loadMakerScoopCounts(),
     ])
     const list = Array.isArray(data) ? data : []

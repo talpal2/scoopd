@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { fetchAllByIds, fetchAllRows } from '../lib/fetchAll'
 import { X, Loader2, IceCream } from 'lucide-react'
 
 export default function ScoopReactionsModal({
@@ -19,11 +20,14 @@ export default function ScoopReactionsModal({
     setErrorMsg('')
 
     async function loadReactors() {
-      const { data: reactionRows, error: reactionError } = await supabase
-        .from('reactions')
-        .select('user_id, created_at')
-        .eq('checkin_id', checkInId)
-        .order('created_at', { ascending: false })
+      const { data: reactionRows, error: reactionError } = await fetchAllRows(() =>
+        supabase
+          .from('reactions')
+          .select('user_id, created_at')
+          .eq('checkin_id', checkInId)
+          .order('created_at', { ascending: false })
+          .order('id')
+      )
 
       if (!active) return
 
@@ -49,10 +53,13 @@ export default function ScoopReactionsModal({
         return
       }
 
-      const { data: profileRows, error: profileError } = await supabase
-        .from('profiles')
-        .select('id, display_name, username, avatar_url')
-        .in('id', uniqueUserIds)
+      const { data: profileRows, error: profileError } = await fetchAllByIds(uniqueUserIds, (ids) =>
+        supabase
+          .from('profiles')
+          .select('id, display_name, username, avatar_url')
+          .in('id', ids)
+          .order('id')
+      )
 
       if (!active) return
 
