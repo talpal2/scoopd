@@ -1164,17 +1164,6 @@ export default function App() {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setFeedTab('all')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
-                  feedTab === 'all'
-                    ? 'bg-pink-500 text-white'
-                    : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
-                }`}
-              >
-                Everyone
-              </button>
-              <button
-                type="button"
                 onClick={() => setFeedTab('following')}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
                   feedTab === 'following'
@@ -1183,6 +1172,17 @@ export default function App() {
                 }`}
               >
                 Following ({followingIds.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeedTab('all')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
+                  feedTab === 'all'
+                    ? 'bg-pink-500 text-white'
+                    : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+                }`}
+              >
+                Everyone
               </button>
             </div>
 
