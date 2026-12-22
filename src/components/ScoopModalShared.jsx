@@ -18,10 +18,17 @@ import {
 } from 'lucide-react'
 import { VESSELS, DEFAULT_TASTING_NOTES } from '../constants/iceCreamOptions'
 import { formatDistance } from '../lib/parlorSearch'
-import { isSameMakerLocation, normalizeLocationKey } from '../lib/makerMatching'
+import {
+  getSpotStreet,
+  isSameMakerLocation,
+  makerTypeNeedsAddress,
+  normalizeLocationKey,
+} from '../lib/makerMatching'
 
 export const SCOOPD_AT_HOME_LABEL = "Scoop'd at Home!"
 export const HOMEMADE_MAKER_NAME = 'Homemade'
+export const ADDRESS_REQUIRED_MESSAGE =
+  'A parlor needs a street address and city. Pick it from the suggestions, or type them in.'
 
 export const ACQUISITION_CHANNELS = [
   'in_shop',
@@ -487,10 +494,16 @@ export function NearbyParlorsPicker({
   loading,
   error,
   selectingSpotId,
+  nameFilter = '',
   onPickParlor,
-  onClose,
+  onClose = null,
 }) {
-  const safeParlors = Array.isArray(parlors) ? parlors : []
+  const allParlors = Array.isArray(parlors) ? parlors : []
+  const filterKey = normalizeForMatch(nameFilter)
+  const nameMatches = filterKey
+    ? allParlors.filter((p) => normalizeForMatch(p.name).includes(filterKey))
+    : []
+  const safeParlors = nameMatches.length > 0 ? nameMatches : allParlors
 
   return (
     <div className="mb-2.5 p-3 rounded-2xl bg-pink-50/70 border border-pink-200 space-y-2">
@@ -498,13 +511,15 @@ export function NearbyParlorsPicker({
         <span className="text-[11px] font-extrabold text-pink-900">
           Scoops Near You
         </span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-[11px] font-semibold text-gray-500 hover:text-gray-700"
-        >
-          Close
-        </button>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-[11px] font-semibold text-gray-500 hover:text-gray-700"
+          >
+            Close
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -517,8 +532,7 @@ export function NearbyParlorsPicker({
       ) : (
         <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
           {safeParlors.slice(0, 12).map((spot) => {
-            const spotAddress =
-              String(spot.street || spot.address || '').trim() || null
+            const spotAddress = getSpotStreet(spot) || null
             const spotLat = spot.lat
             const spotLng = spot.lng ?? spot.lon
             const candidate = {
@@ -545,7 +559,9 @@ export function NearbyParlorsPicker({
                     {spot.name}
                   </p>
                   <p className="text-[11px] text-gray-500 truncate">
-                    {spot.address}
+                    {spotAddress
+                      ? spot.address || spotAddress
+                      : 'Address missing, tap to add it'}
                   </p>
                 </div>
                 <div className="shrink-0 text-right">
@@ -869,7 +885,7 @@ export function NewMakerForm({
   loadingCitySuggestions = false,
   onPickCitySuggestion,
 }) {
-  const showLocationControls = !isAtHome && type !== 'packaged_brand'
+  const showLocationControls = makerTypeNeedsAddress(type)
 
   return (
     <div className="p-3 rounded-2xl bg-pink-50/60 border border-pink-100 space-y-2.5">
@@ -879,7 +895,7 @@ export function NewMakerForm({
           placeholder={namePlaceholder}
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
-          className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
+          className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
         />
         {showLocationControls && onSearchLocation && (
           <button
@@ -972,7 +988,7 @@ export function NewMakerForm({
       {showLocationControls && (
         <input
           type="text"
-          placeholder="Street address (optional)"
+          placeholder="Street address"
           value={address}
           onChange={(e) => onAddressChange(e.target.value)}
           className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs"

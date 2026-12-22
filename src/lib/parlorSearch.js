@@ -3,12 +3,14 @@ const OVERTURE_API_KEY = (import.meta.env.VITE_OVERTURE_API_KEY || "").trim();
 
 const GEOAPIFY_PLACES_URL = "https://api.geoapify.com/v2/places";
 const GEOAPIFY_GEOCODE_URL = "https://api.geoapify.com/v1/geocode/search";
+const GEOAPIFY_REVERSE_URL = "https://api.geoapify.com/v1/geocode/reverse";
 const OVERTURE_PLACES_URL = "https://api.overturemapsapi.com/places";
 const OVERPASS_URLS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",
 ];
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
+const NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse";
 const PHOTON_URL = "https://photon.komoot.io/api/";
 
 const DEBUG_PARLOR_SEARCH = false;
@@ -93,6 +95,16 @@ export function formatDistance(meters) {
   }
   const miles = meters / 1609.344;
   return `${miles.toFixed(1)} mi`;
+}
+
+const COUNTRY_NAMES = new Intl.DisplayNames(["en"], { type: "region" });
+
+/** Some sources give "US" and others "United States"; always use the name. */
+function toCountryName(country = "") {
+  const value = String(country || "").trim();
+  return /^[A-Z]{2}$/i.test(value)
+    ? COUNTRY_NAMES.of(value.toUpperCase())
+    : value;
 }
 
 function createCombinedSignal(parentSignal, timeoutMs) {
@@ -324,7 +336,7 @@ function normalizeOvertureFeature(feature, originLat, originLng, index) {
     addressObj?.freeform || addressObj?.street || props.address || "";
   const city = addressObj?.locality || addressObj?.city || "";
   const region = addressObj?.region || "";
-  const country = addressObj?.country || "";
+  const country = toCountryName(addressObj?.country);
 
   const hoursVal =
     props.ext_opening_hours || props.operating_hours || props.hours || "";
@@ -445,7 +457,7 @@ function normalizeOverpassElement(el, originLat, originLng) {
     .join(" ");
   const city = tags["addr:city"] || tags["addr:suburb"] || "";
   const region = tags["addr:state"] || "";
-  const country = tags["addr:country"] || "";
+  const country = toCountryName(tags["addr:country"]);
 
   const dist = distanceMeters(originLat, originLng, lat, lng);
 
@@ -1037,6 +1049,67 @@ async function queryNominatimGeocode(trimmed, signal) {
   } finally {
     cleanup();
   }
+}
+
+async function fetchReverseJson(url, signal) {
+  const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 6000);
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "application/json" },
+      signal: reqSignal,
+    });
+    return response.ok ? await response.json() : null;
+  } catch (err) {
+    if (err?.name === "AbortError" && signal?.aborted) throw err;
+    return null;
+  } finally {
+    cleanup();
+  }
+}
+
+/** Closest known street address to a map point, or null if none is found. */
+export async function reverseGeocodeAddress({ lat, lng, signal }) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+  if (GEOAPIFY_API_KEY && Date.now() >= geoapifyBlockedUntil) {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lng),
+      format: "json",
+      apiKey: GEOAPIFY_API_KEY,
+    });
+    const data = await fetchReverseJson(
+      `${GEOAPIFY_REVERSE_URL}?${params.toString()}`,
+      signal
+    );
+    const row = data?.results?.[0];
+    if (row?.street) {
+      return {
+        street: [row.housenumber, row.street].filter(Boolean).join(" "),
+        city: row.city || row.suburb || row.county || "",
+        country: row.country || "",
+      };
+    }
+  }
+
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lng),
+    format: "jsonv2",
+    addressdetails: "1",
+  });
+  const data = await fetchReverseJson(
+    `${NOMINATIM_REVERSE_URL}?${params.toString()}`,
+    signal
+  );
+  const addr = data?.address;
+  const road = addr?.road || addr?.pedestrian;
+  if (!road) return null;
+  return {
+    street: [addr.house_number, road].filter(Boolean).join(" "),
+    city: addr.city || addr.town || addr.village || addr.suburb || "",
+    country: addr.country || "",
+  };
 }
 
 export async function geocodeLocationQuery(text, signal) {

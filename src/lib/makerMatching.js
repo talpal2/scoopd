@@ -210,6 +210,21 @@ export function extractStreetAddress(item, cleanName = '') {
   return ''
 }
 
+/**
+ * Street address of a place-search result. Some sources repeat the shop's name
+ * or only give a city when they don't know the street; those count as missing.
+ */
+export function getSpotStreet(spot) {
+  const street = String(spot?.street || '').trim()
+  const name = String(spot?.name || '').trim()
+  return street.toLowerCase() === name.toLowerCase() ? '' : street
+}
+
+/** Places people visit need an address; packaged brands and Homemade don't. */
+export function makerTypeNeedsAddress(type) {
+  return type === 'parlor' || type === 'both'
+}
+
 export function buildAddressPreview({
   streetAddress,
   rawLabel,
