@@ -2,6 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, UserPlus, Heart, MessageCircle, CheckCheck, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fetchAllByIds } from '../lib/fetchAll'
+import {
+  EVERYTHING_ID,
+  deleteCoveredMarks,
+  loadNotificationMarks,
+  saveNotificationMarks,
+} from '../lib/notificationMarks'
 
 // Newest follows, reactions, and comments loaded, each
 const MAX_PER_TYPE = 100
@@ -68,11 +74,81 @@ function isCoveredBy(notif, isoTime) {
   return Boolean(isoTime) && notif.type !== 'badge' && toMs(notif.createdAt) <= toMs(isoTime)
 }
 
-function newestSocialTime(items, fallback) {
-  return items.reduce(
-    (newest, n) => (toMs(n.createdAt) > toMs(newest) ? n.createdAt : newest),
-    fallback
-  )
+function laterOf(a, b) {
+  return toMs(b) > toMs(a) ? b : a || ''
+}
+
+function newestSocialTime(items) {
+  return items.reduce((newest, n) => laterOf(newest, n.createdAt), '')
+}
+
+function badgeNotificationId(entry) {
+  const unlockKey =
+    entry?.unlockKey ||
+    entry?.key ||
+    `${entry?.id || 'badge'}-${entry?.tierLevel ?? entry?.tier ?? 0}`
+  return `badge-${unlockKey}`
+}
+
+// Only what the notification line shows, so the saved copy stays small
+function toSavedBadge(id, entry) {
+  if (!entry) return null
+  return {
+    unlockKey: id.slice('badge-'.length),
+    id: entry.id,
+    name: entry.name || entry.title,
+    emoji: entry.emoji,
+    isTiered: entry.isTiered,
+    tierLevel: entry.tierLevel,
+    totalTiers: entry.totalTiers,
+    unlockedAt: entry.unlockedAt,
+  }
+}
+
+// Adds what other devices have read and cleared. Nothing ever becomes unread again.
+function mergeSavedMarks(marks, savedMarks) {
+  const everything = savedMarks.get(EVERYTHING_ID)
+  const readIds = new Set(marks.readIds)
+  const clearedIds = new Set(marks.clearedIds)
+  for (const [id, row] of savedMarks) {
+    if (id === EVERYTHING_ID) continue
+    if (row.read_at) readIds.add(id)
+    if (row.cleared_at) clearedIds.add(id)
+  }
+  return {
+    readIds,
+    clearedIds,
+    readAt: laterOf(marks.readAt, everything?.read_at),
+    clearedAt: laterOf(marks.clearedAt, everything?.cleared_at),
+  }
+}
+
+// What this device knows and the account doesn't yet, such as after going offline
+function findUnsavedMarks({ marks, savedMarks, badges, socialItems }) {
+  const unsaved = []
+  const nowIso = new Date().toISOString()
+
+  const everything = savedMarks.get(EVERYTHING_ID)
+  if (
+    toMs(marks.readAt) > toMs(everything?.read_at) ||
+    toMs(marks.clearedAt) > toMs(everything?.cleared_at)
+  ) {
+    unsaved.push({ id: EVERYTHING_ID, readAt: marks.readAt, clearedAt: marks.clearedAt })
+  }
+
+  const addIfUnsaved = (id, badge) => {
+    const saved = savedMarks.get(id)
+    const readAt = marks.readIds.has(id) && !saved?.read_at ? nowIso : null
+    const clearedAt = marks.clearedIds.has(id) && !saved?.cleared_at ? nowIso : null
+    const newBadge = saved?.badge ? null : toSavedBadge(id, badge)
+    if (readAt || clearedAt || newBadge) unsaved.push({ id, readAt, clearedAt, badge: newBadge })
+  }
+
+  for (const [id, badge] of badges) addIfUnsaved(id, badge)
+  for (const n of socialItems) {
+    if (!isCoveredBy(n, marks.readAt) && !isCoveredBy(n, marks.clearedAt)) addIfUnsaved(n.id)
+  }
+  return unsaved
 }
 
 // Joins each reaction or comment to its scoop, so only the ones on your own scoops load
@@ -103,45 +179,46 @@ export default function NotificationsMenu({
   const readAtStorageKey = `scoopd_notifications_read_at_${userId}`
   const clearedAtStorageKey = `scoopd_notifications_cleared_at_${userId}`
 
-  const [readIds, setReadIds] = useState(() => readIdSetFromStorage(readStorageKey))
-  const [clearedIds, setClearedIds] = useState(() => readIdSetFromStorage(clearedStorageKey))
-  const [readAt, setReadAt] = useState(() => readTimeFromStorage(readAtStorageKey))
-  const [clearedAt, setClearedAt] = useState(() => readTimeFromStorage(clearedAtStorageKey))
+  // What has been read and cleared. Kept on the device so the number is right
+  // immediately and offline, and shared with the account's other devices.
+  const [marks, setMarks] = useState(() => ({
+    readIds: readIdSetFromStorage(readStorageKey),
+    clearedIds: readIdSetFromStorage(clearedStorageKey),
+    readAt: readTimeFromStorage(readAtStorageKey),
+    clearedAt: readTimeFromStorage(clearedAtStorageKey),
+  }))
+  const { readIds, clearedIds, readAt, clearedAt } = marks
+  const marksRef = useRef(marks)
+  const [savedBadges, setSavedBadges] = useState([])
   const loadingRef = useRef(false)
   const reloadWantedRef = useRef(false)
 
   const menuRef = useRef(null)
 
-  const persistReadIds = useCallback(
-    (nextSet) => {
-      setReadIds(nextSet)
-      writeIdSetToStorage(readStorageKey, nextSet)
-    },
-    [readStorageKey]
-  )
+  // Badges found on this device, plus those found on the account's other devices
+  const badgesById = useMemo(() => {
+    const byId = new Map()
+    for (const entry of [...(badgeUnlocks || []), ...savedBadges]) {
+      const id = badgeNotificationId(entry)
+      if (!byId.has(id)) byId.set(id, entry)
+    }
+    return byId
+  }, [badgeUnlocks, savedBadges])
+  const badgesByIdRef = useRef(badgesById)
+  useEffect(() => {
+    badgesByIdRef.current = badgesById
+  }, [badgesById])
 
-  const persistClearedIds = useCallback(
-    (nextSet) => {
-      setClearedIds(nextSet)
-      writeIdSetToStorage(clearedStorageKey, nextSet)
+  const updateMarks = useCallback(
+    (nextMarks) => {
+      marksRef.current = nextMarks
+      setMarks(nextMarks)
+      writeIdSetToStorage(readStorageKey, nextMarks.readIds)
+      writeIdSetToStorage(clearedStorageKey, nextMarks.clearedIds)
+      writeTimeToStorage(readAtStorageKey, nextMarks.readAt)
+      writeTimeToStorage(clearedAtStorageKey, nextMarks.clearedAt)
     },
-    [clearedStorageKey]
-  )
-
-  const persistReadAt = useCallback(
-    (nextTime) => {
-      setReadAt(nextTime)
-      writeTimeToStorage(readAtStorageKey, nextTime)
-    },
-    [readAtStorageKey]
-  )
-
-  const persistClearedAt = useCallback(
-    (nextTime) => {
-      setClearedAt(nextTime)
-      writeTimeToStorage(clearedAtStorageKey, nextTime)
-    },
-    [clearedAtStorageKey]
+    [readStorageKey, clearedStorageKey, readAtStorageKey, clearedAtStorageKey]
   )
 
   useEffect(() => {
@@ -156,7 +233,14 @@ export default function NotificationsMenu({
 
   const fetchSocialNotifications = useCallback(async () => {
     try {
-      const since = readTimeFromStorage(clearedAtStorageKey)
+      // If these can't load, carry on with what this device remembers
+      const savedMarks = await loadNotificationMarks(userId)
+      if (savedMarks) {
+        updateMarks(mergeSavedMarks(marksRef.current, savedMarks))
+        setSavedBadges(Array.from(savedMarks.values(), (row) => row.badge).filter(Boolean))
+      }
+
+      const since = marksRef.current.clearedAt
       const onlyUncleared = (query) => (since ? query.gt('created_at', since) : query)
 
       const [followsRes, reactionsRes, commentsRes] = await Promise.all([
@@ -259,10 +343,22 @@ export default function NotificationsMenu({
       setHasMore(
         [followsRes, reactionsRes, commentsRes].some((res) => res.data.length === MAX_PER_TYPE)
       )
+
+      if (savedMarks) {
+        await saveNotificationMarks(
+          userId,
+          findUnsavedMarks({
+            marks: marksRef.current,
+            savedMarks,
+            badges: badgesByIdRef.current,
+            socialItems: next,
+          })
+        )
+      }
     } catch {
       // Keep existing items on transient network errors
     }
-  }, [userId, clearedAtStorageKey])
+  }, [userId, updateMarks])
 
   // One load at a time. Asking during a load runs one more after it, because
   // the load under way may have started before the newest activity.
@@ -281,10 +377,10 @@ export default function NotificationsMenu({
     setLoading(false)
   }, [userId, fetchSocialNotifications])
 
-  // Loads on open of the app and on Refresh (button or pull-to-refresh)
+  // Loads on open of the app, on Refresh (button or pull-to-refresh), and on a new badge
   useEffect(() => {
     void loadSocialNotifications()
-  }, [loadSocialNotifications, refreshKey])
+  }, [loadSocialNotifications, refreshKey, badgeUnlocks])
 
   // Stays current while the app is on screen, and catches up when you come back to it
   useEffect(() => {
@@ -303,12 +399,7 @@ export default function NotificationsMenu({
 
   // One distinct notification line per newly unlocked badge, carrying its badge emoji
   const badgeNotifications = useMemo(() => {
-    if (!Array.isArray(badgeUnlocks)) return []
-    return badgeUnlocks.map((entry, idx) => {
-      const unlockKey =
-        entry?.unlockKey ||
-        entry?.key ||
-        `${entry?.id || 'badge'}-${entry?.tierLevel ?? entry?.tier ?? idx}`
+    return Array.from(badgesById, ([id, entry], idx) => {
       const title = entry?.name || entry?.title || 'Badge'
       const tierLabel =
         entry?.isTiered && entry?.tierLevel
@@ -317,7 +408,7 @@ export default function NotificationsMenu({
             ? ` (Tier ${entry.tier})`
             : ''
       return {
-        id: `badge-${unlockKey}`,
+        id,
         type: 'badge',
         emoji: entry?.emoji || '🏅',
         text: `Unlocked badge: ${title}${tierLabel}`,
@@ -325,7 +416,7 @@ export default function NotificationsMenu({
         order: idx,
       }
     })
-  }, [badgeUnlocks])
+  }, [badgesById])
 
   const visibleNotifications = useMemo(() => {
     const combined = [...badgeNotifications, ...socialItems].filter(
@@ -352,30 +443,57 @@ export default function NotificationsMenu({
     setOpen(!open)
   }
 
+  // Shown on this device at once. If saving fails, the next load tries again.
+  async function finishEverything(action) {
+    const badgeIds = visibleNotifications.filter((n) => n.type === 'badge').map((n) => n.id)
+    const current = marksRef.current
+    const nowIso = new Date().toISOString()
+    const newest = newestSocialTime(socialItems)
+    const nextReadAt = laterOf(current.readAt, newest)
+    const nextClearedAt = action === 'clear' ? laterOf(current.clearedAt, newest) : current.clearedAt
+
+    updateMarks({
+      readIds: new Set([...current.readIds, ...badgeIds]),
+      clearedIds:
+        action === 'clear' ? new Set([...current.clearedIds, ...badgeIds]) : current.clearedIds,
+      readAt: nextReadAt,
+      clearedAt: nextClearedAt,
+    })
+
+    const { error } = await saveNotificationMarks(userId, [
+      { id: EVERYTHING_ID, readAt: nextReadAt, clearedAt: nextClearedAt },
+      ...badgeIds.map((id) => ({
+        id,
+        readAt: nowIso,
+        clearedAt: action === 'clear' ? nowIso : null,
+        badge: toSavedBadge(id, badgesById.get(id)),
+      })),
+    ])
+    if (!error) await deleteCoveredMarks(userId)
+  }
+
   function markAllRead() {
-    const nextRead = new Set(readIds)
-    for (const n of visibleNotifications) {
-      if (n.type === 'badge') nextRead.add(n.id)
-    }
-    persistReadIds(nextRead)
-    persistReadAt(newestSocialTime(socialItems, readAt))
+    void finishEverything('read')
   }
 
   function clearNotifications() {
-    const nextCleared = new Set(clearedIds)
-    for (const n of visibleNotifications) {
-      if (n.type === 'badge') nextCleared.add(n.id)
-    }
-    persistClearedIds(nextCleared)
-    persistClearedAt(newestSocialTime(socialItems, clearedAt))
     setHasMore(false)
+    void finishEverything('clear')
   }
 
   async function handleItemClick(notif) {
     setOpenError('')
-    const nextRead = new Set(readIds)
-    nextRead.add(notif.id)
-    persistReadIds(nextRead)
+    if (!isRead(notif)) {
+      const current = marksRef.current
+      updateMarks({ ...current, readIds: new Set([...current.readIds, notif.id]) })
+      void saveNotificationMarks(userId, [
+        {
+          id: notif.id,
+          readAt: new Date().toISOString(),
+          badge: toSavedBadge(notif.id, badgesById.get(notif.id)),
+        },
+      ])
+    }
 
     if (notif.type === 'badge' && typeof onOpenBadges === 'function') {
       onOpenBadges()
