@@ -18,10 +18,17 @@ import {
 } from 'lucide-react'
 import { VESSELS, DEFAULT_TASTING_NOTES } from '../constants/iceCreamOptions'
 import { formatDistance } from '../lib/parlorSearch'
-import { isSameMakerLocation, normalizeLocationKey } from '../lib/makerMatching'
+import {
+  getSpotStreet,
+  isSameMakerLocation,
+  makerTypeNeedsAddress,
+  normalizeLocationKey,
+} from '../lib/makerMatching'
 
 export const SCOOPD_AT_HOME_LABEL = "Scoop'd at Home!"
 export const HOMEMADE_MAKER_NAME = 'Homemade'
+export const ADDRESS_REQUIRED_MESSAGE =
+  'A parlor needs a street address and city. Tap Find Location to fill them in, or type them if you’re not there.'
 
 export const ACQUISITION_CHANNELS = [
   'in_shop',
@@ -487,10 +494,16 @@ export function NearbyParlorsPicker({
   loading,
   error,
   selectingSpotId,
+  nameFilter = '',
   onPickParlor,
-  onClose,
+  onClose = null,
 }) {
-  const safeParlors = Array.isArray(parlors) ? parlors : []
+  const allParlors = Array.isArray(parlors) ? parlors : []
+  const filterKey = normalizeForMatch(nameFilter)
+  const nameMatches = filterKey
+    ? allParlors.filter((p) => normalizeForMatch(p.name).includes(filterKey))
+    : []
+  const safeParlors = nameMatches.length > 0 ? nameMatches : allParlors
 
   return (
     <div className="mb-2.5 p-3 rounded-2xl bg-pink-50/70 border border-pink-200 space-y-2">
@@ -498,13 +511,15 @@ export function NearbyParlorsPicker({
         <span className="text-[11px] font-extrabold text-pink-900">
           Scoops Near You
         </span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-[11px] font-semibold text-gray-500 hover:text-gray-700"
-        >
-          Close
-        </button>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-[11px] font-semibold text-gray-500 hover:text-gray-700"
+          >
+            Close
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -517,8 +532,7 @@ export function NearbyParlorsPicker({
       ) : (
         <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
           {safeParlors.slice(0, 12).map((spot) => {
-            const spotAddress =
-              String(spot.street || spot.address || '').trim() || null
+            const spotAddress = getSpotStreet(spot) || null
             const spotLat = spot.lat
             const spotLng = spot.lng ?? spot.lon
             const candidate = {
@@ -545,7 +559,9 @@ export function NearbyParlorsPicker({
                     {spot.name}
                   </p>
                   <p className="text-[11px] text-gray-500 truncate">
-                    {spot.address}
+                    {spotAddress
+                      ? spot.address || spotAddress
+                      : 'Address missing, tap to add it'}
                   </p>
                 </div>
                 <div className="shrink-0 text-right">
@@ -844,9 +860,8 @@ export function NewMakerForm({
   address,
   city,
   country,
-  matches = [],
-  searchError = '',
-  searching = false,
+  finder,
+  selectingSpotId = null,
   submitting = false,
   submitLabel = 'Save Brand / Parlor',
   namePlaceholder = 'Brand or parlor name',
@@ -859,9 +874,12 @@ export function NewMakerForm({
   onAddressChange,
   onCityChange,
   onCountryChange,
-  onSearchLocation,
-  onApplyMatch,
+  onSearch,
+  onPickMatch,
+  onFindCurrentAddress,
   onSubmit,
+  onConfirmNew,
+  onConfirmAddress,
   cityDropdownRef,
   showCityDropdown = false,
   onCityFocus,
@@ -869,23 +887,58 @@ export function NewMakerForm({
   loadingCitySuggestions = false,
   onPickCitySuggestion,
 }) {
-  const showLocationControls = !isAtHome && type !== 'packaged_brand'
+  const needsAddress = makerTypeNeedsAddress(type)
+  const {
+    matches,
+    searching,
+    locating,
+    message,
+    hasSearched,
+    customOpen,
+    duplicates,
+    addressUnknown,
+  } = finder
+  // Find it first; typing in a parlor by hand is the last resort
+  const isFinding = needsAddress && !customOpen
+  const showLocationControls = needsAddress && customOpen
 
   return (
     <div className="p-3 rounded-2xl bg-pink-50/60 border border-pink-100 space-y-2.5">
+      {needsAddress && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-extrabold text-pink-900">
+            {customOpen ? 'Add a parlor yourself' : 'Search by name'}
+          </span>
+          {customOpen && (
+            <button
+              type="button"
+              onClick={() => finder.openCustom(false)}
+              className="text-[11px] font-semibold text-gray-500 hover:text-gray-700"
+            >
+              Back to search
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex gap-1.5">
         <input
           type="text"
-          placeholder={namePlaceholder}
+          placeholder={isFinding ? 'Parlor name (and city)' : namePlaceholder}
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
-          className="flex-1 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            // Enter would otherwise post the whole scoop
+            e.preventDefault()
+            if (isFinding && !searching) onSearch()
+          }}
+          className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm"
         />
-        {showLocationControls && onSearchLocation && (
+        {isFinding && (
           <button
             type="button"
             disabled={searching}
-            onClick={onSearchLocation}
+            onClick={onSearch}
             className="px-3 py-2 rounded-xl bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center gap-1 shrink-0 disabled:opacity-50"
           >
             {searching ? (
@@ -893,12 +946,13 @@ export function NewMakerForm({
             ) : (
               <Search className="w-3.5 h-3.5" />
             )}
-            <span>Find Location</span>
+            <span>Search</span>
           </button>
         )}
       </div>
 
-      {!didYouMeanDismissed &&
+      {!duplicates &&
+        !didYouMeanDismissed &&
         didYouMeanMakers.length > 0 &&
         onSelectDidYouMean && (
           <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
@@ -938,19 +992,20 @@ export function NewMakerForm({
           </div>
         )}
 
-      {showLocationControls && searchError && (
+      {needsAddress && message && (
         <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-          {searchError}
+          {message}
         </p>
       )}
 
-      {showLocationControls && matches.length > 0 && (
+      {isFinding && matches.length > 0 && (
         <div className="rounded-xl border border-pink-200 bg-white divide-y divide-pink-100 max-h-44 overflow-y-auto">
           {matches.map((match) => (
             <button
               key={match.id}
               type="button"
-              onClick={() => onApplyMatch(match)}
+              disabled={selectingSpotId === match.id}
+              onClick={() => onPickMatch(match)}
               className="w-full text-left px-3 py-2 hover:bg-pink-50/60 transition flex items-start justify-between gap-2"
             >
               <div className="min-w-0">
@@ -969,10 +1024,37 @@ export function NewMakerForm({
         </div>
       )}
 
+      {isFinding && hasSearched && !searching && (
+        <button
+          type="button"
+          onClick={() => finder.openCustom()}
+          className="w-full text-left text-xs text-gray-600"
+        >
+          Can’t find it?{' '}
+          <span className="font-bold text-pink-600">Add it yourself</span>
+        </button>
+      )}
+
+      {showLocationControls && (
+        <button
+          type="button"
+          disabled={locating}
+          onClick={onFindCurrentAddress}
+          className="w-full py-2 rounded-xl bg-white border border-pink-300 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+        >
+          {locating ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <Navigation className="w-3.5 h-3.5" />
+          )}
+          <span>{locating ? 'Finding your address...' : 'Find Location'}</span>
+        </button>
+      )}
+
       {showLocationControls && (
         <input
           type="text"
-          placeholder="Street address (optional)"
+          placeholder="Street address"
           value={address}
           onChange={(e) => onAddressChange(e.target.value)}
           className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs"
@@ -1051,14 +1133,72 @@ export function NewMakerForm({
         )}
       </div>
 
-      <button
-        type="button"
-        disabled={submitting || searching}
-        onClick={onSubmit}
-        className="w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-semibold disabled:opacity-50"
-      >
-        {submitting ? 'Checking & Saving...' : submitLabel}
-      </button>
+      {duplicates && (
+        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+          <p className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+            <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            <span>
+              {duplicates.isExact
+                ? 'This parlor is already in Scoop’d. Tap it to use it.'
+                : 'Is it one of these? Tap it to use it.'}
+            </span>
+          </p>
+          {duplicates.matches.map((match) => (
+            <button
+              key={match.id}
+              type="button"
+              disabled={selectingSpotId === match.id}
+              onClick={() => onPickMatch(match)}
+              className="w-full text-left px-3 py-2 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 transition disabled:opacity-50"
+            >
+              <p className="text-xs font-bold text-gray-900 truncate">
+                {match.name}
+              </p>
+              <p className="text-[11px] text-gray-600 truncate">
+                {match.previewText}
+              </p>
+            </button>
+          ))}
+          {!duplicates.isExact && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onConfirmNew}
+              className="w-full py-2 text-xs font-bold text-amber-900 disabled:opacity-50"
+            >
+              {submitting ? 'Checking & Saving...' : 'No, mine is a different parlor'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {showLocationControls && addressUnknown && !duplicates && (
+        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+          <p className="text-[11px] font-bold text-amber-900">
+            We can’t find that address on the map. Check the spelling, or tap
+            Find Location if you’re there now.
+          </p>
+          <button
+            type="button"
+            disabled={submitting || locating}
+            onClick={onConfirmAddress}
+            className="w-full py-2 text-xs font-bold text-amber-900 disabled:opacity-50"
+          >
+            {submitting ? 'Checking & Saving...' : 'The address is right, save it'}
+          </button>
+        </div>
+      )}
+
+      {!isFinding && !duplicates && !(showLocationControls && addressUnknown) && (
+        <button
+          type="button"
+          disabled={submitting || locating}
+          onClick={onSubmit}
+          className="w-full py-2 rounded-xl bg-pink-500 text-white text-xs font-semibold disabled:opacity-50"
+        >
+          {submitting ? 'Checking & Saving...' : submitLabel}
+        </button>
+      )}
     </div>
   )
 }

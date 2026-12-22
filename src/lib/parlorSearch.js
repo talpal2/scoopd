@@ -3,17 +3,21 @@ const OVERTURE_API_KEY = (import.meta.env.VITE_OVERTURE_API_KEY || "").trim();
 
 const GEOAPIFY_PLACES_URL = "https://api.geoapify.com/v2/places";
 const GEOAPIFY_GEOCODE_URL = "https://api.geoapify.com/v1/geocode/search";
+const GEOAPIFY_REVERSE_URL = "https://api.geoapify.com/v1/geocode/reverse";
 const OVERTURE_PLACES_URL = "https://api.overturemapsapi.com/places";
 const OVERPASS_URLS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",
 ];
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
+const NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse";
 const PHOTON_URL = "https://photon.komoot.io/api/";
 
 const DEBUG_PARLOR_SEARCH = false;
 const QUOTA_COOLDOWN_MS = 1000 * 60 * 30;
 const MIN_PRIMARY_PARLOR_RESULTS = 5;
+const ENOUGH_PARLOR_RESULTS = 8;
+const OVERPASS_HEAD_START_MS = 2500;
 
 let geoapifyBlockedUntil = 0;
 let overtureBlockedUntil = 0;
@@ -93,6 +97,21 @@ export function formatDistance(meters) {
   }
   const miles = meters / 1609.344;
   return `${miles.toFixed(1)} mi`;
+}
+
+const COUNTRY_NAMES = new Intl.DisplayNames(["en"], { type: "region" });
+
+/** Some sources give "US" and others "United States"; always use the name. */
+function toCountryName(country = "") {
+  const value = String(country || "").trim();
+  return /^[A-Z]{2}$/i.test(value)
+    ? COUNTRY_NAMES.of(value.toUpperCase())
+    : value;
+}
+
+/** Map data can list several numbers for one door ("949;951"); keep the first. */
+function firstHouseNumber(value = "") {
+  return String(value || "").split(";")[0].trim();
 }
 
 function createCombinedSignal(parentSignal, timeoutMs) {
@@ -324,7 +343,7 @@ function normalizeOvertureFeature(feature, originLat, originLng, index) {
     addressObj?.freeform || addressObj?.street || props.address || "";
   const city = addressObj?.locality || addressObj?.city || "";
   const region = addressObj?.region || "";
-  const country = addressObj?.country || "";
+  const country = toCountryName(addressObj?.country);
 
   const hoursVal =
     props.ext_opening_hours || props.operating_hours || props.hours || "";
@@ -440,12 +459,15 @@ function normalizeOverpassElement(el, originLat, originLng) {
   const tags = el.tags || {};
   const name = tags.name || tags["name:en"] || "Ice Cream Spot";
   const amenity = tags.amenity || tags.shop || "ice_cream";
-  const street = [tags["addr:housenumber"], tags["addr:street"]]
+  const street = [
+    firstHouseNumber(tags["addr:housenumber"]),
+    tags["addr:street"],
+  ]
     .filter(Boolean)
     .join(" ");
   const city = tags["addr:city"] || tags["addr:suburb"] || "";
   const region = tags["addr:state"] || "";
-  const country = tags["addr:country"] || "";
+  const country = toCountryName(tags["addr:country"]);
 
   const dist = distanceMeters(originLat, originLng, lat, lng);
 
@@ -488,45 +510,46 @@ async function queryOverpassFallback({ lat, lng, radiusMeters, signal }) {
     out center 50;
   `;
 
-  let lastError = null;
+  // Ask every mirror at once and use the first good answer, so one stalled
+  // server doesn't hold up the search. The slower requests are then cancelled.
+  const race = new AbortController();
+  const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 10000);
+  const stopRace = () => race.abort();
+  reqSignal.addEventListener("abort", stopRace, { once: true });
 
-  for (const endpoint of OVERPASS_URLS) {
-    const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 10000);
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-        },
-        body: `data=${encodeURIComponent(overpassQuery)}`,
-        signal: reqSignal,
-      });
+  try {
+    const data = await Promise.any(
+      OVERPASS_URLS.map(async (endpoint) => {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          },
+          body: `data=${encodeURIComponent(overpassQuery)}`,
+          signal: race.signal,
+        });
+        if (!response.ok) {
+          throw new Error(
+            `Fallback request failed (${response.status}) at ${endpoint}`
+          );
+        }
+        return response.json();
+      })
+    );
+    const elements = Array.isArray(data?.elements) ? data.elements : [];
 
-      const rawText = await response.text();
-      if (!response.ok) {
-        lastError = new Error(
-          `Fallback request failed (${response.status}) at ${endpoint}`
-        );
-        continue;
-      }
-
-      const data = JSON.parse(rawText);
-      const elements = Array.isArray(data?.elements) ? data.elements : [];
-
-      return elements
-        .map((el) => normalizeOverpassElement(el, lat, lng))
-        .filter(Boolean);
-    } catch (err) {
-      if (err?.name === "AbortError" && signal?.aborted) {
-        throw err;
-      }
-      lastError = err;
-    } finally {
-      cleanup();
+    return elements
+      .map((el) => normalizeOverpassElement(el, lat, lng))
+      .filter(Boolean);
+  } catch (err) {
+    if (signal?.aborted) {
+      throw new DOMException("Search cancelled", "AbortError");
     }
+    throw err;
+  } finally {
+    cleanup();
+    race.abort();
   }
-
-  throw lastError || new Error("All fallback endpoints failed");
 }
 
 async function queryNominatimFallback({
@@ -589,7 +612,7 @@ async function queryNominatimFallback({
           item.name ||
           (item.display_name ? item.display_name.split(",")[0].trim() : "") ||
           "Ice Cream Spot";
-        const street = [addr.house_number, addr.road]
+        const street = [firstHouseNumber(addr.house_number), addr.road]
           .filter(Boolean)
           .join(" ");
         const city =
@@ -717,19 +740,35 @@ export async function searchNearbyParlors({
   let nominatimResults = [];
 
   if (primaryResults.length < MIN_PRIMARY_PARLOR_RESULTS) {
+    // Overpass can take its full 10 seconds to answer. Give it a short head
+    // start, then ask Nominatim too, and only keep waiting if we need more.
+    const overpass = new AbortController();
+    const stopOverpass = () => overpass.abort();
+    signal?.addEventListener("abort", stopOverpass, { once: true });
+    if (signal?.aborted) stopOverpass();
+
     try {
-      overpassResults = await queryOverpassFallback({
+      const overpassSearch = queryOverpassFallback({
         lat,
         lng,
         radiusMeters,
-        signal,
-      });
-    } catch (err) {
-      if (err?.name === "AbortError" && signal?.aborted) throw err;
-    }
+        signal: overpass.signal,
+      })
+        .catch(() => [])
+        .then((items) => {
+          overpassResults = items;
+        });
+      await Promise.race([
+        overpassSearch,
+        new Promise((resolve) => {
+          setTimeout(resolve, OVERPASS_HEAD_START_MS);
+        }),
+      ]);
 
-    if (primaryResults.length + overpassResults.length < 8) {
-      try {
+      const countResults = () =>
+        primaryResults.length + overpassResults.length + nominatimResults.length;
+
+      if (!signal?.aborted && countResults() < ENOUGH_PARLOR_RESULTS) {
         nominatimResults = await queryNominatimFallback({
           lat,
           lng,
@@ -737,9 +776,15 @@ export async function searchNearbyParlors({
           query,
           signal,
         });
-      } catch (err) {
-        if (err?.name === "AbortError" && signal?.aborted) throw err;
       }
+      if (countResults() < ENOUGH_PARLOR_RESULTS) await overpassSearch;
+    } finally {
+      signal?.removeEventListener("abort", stopOverpass);
+      stopOverpass();
+    }
+
+    if (signal?.aborted) {
+      throw new DOMException("Search cancelled", "AbortError");
     }
   }
 
@@ -792,7 +837,7 @@ function buildPhotonFeatureResult(feature, index, fallbackQuery) {
 
   const p = feature?.properties || {};
   const rawName = String(p.name || "").trim();
-  const houseNumber = String(p.housenumber || p.house_number || "").trim();
+  const houseNumber = firstHouseNumber(p.housenumber || p.house_number);
   const road = String(p.street || p.road || p.pedestrian || "").trim();
 
   const streetAddress =
@@ -840,7 +885,7 @@ function buildPhotonFeatureResult(feature, index, fallbackQuery) {
   };
 }
 
-async function queryGeoapifyGeocode(trimmed, signal) {
+async function queryGeoapifyGeocode(trimmed, signal, near) {
   if (!GEOAPIFY_API_KEY || Date.now() < geoapifyBlockedUntil) {
     return null;
   }
@@ -851,6 +896,7 @@ async function queryGeoapifyGeocode(trimmed, signal) {
     format: "json",
     apiKey: GEOAPIFY_API_KEY,
   });
+  if (near) params.set("bias", `proximity:${near.lng},${near.lat}`);
 
   const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 8000);
 
@@ -880,7 +926,7 @@ async function queryGeoapifyGeocode(trimmed, signal) {
         const lng = Number(item?.lon);
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
-        const houseNumber = String(item?.housenumber || "").trim();
+        const houseNumber = firstHouseNumber(item?.housenumber);
         const road = String(item?.street || "").trim();
         const streetAddress =
           houseNumber && road ? `${houseNumber} ${road}` : road || houseNumber || "";
@@ -924,11 +970,15 @@ async function queryGeoapifyGeocode(trimmed, signal) {
   }
 }
 
-async function queryPhotonGeocode(trimmed, signal) {
+async function queryPhotonGeocode(trimmed, signal, near) {
   const params = new URLSearchParams({
     q: trimmed,
     limit: "6",
   });
+  if (near) {
+    params.set("lat", String(near.lat));
+    params.set("lon", String(near.lng));
+  }
 
   const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 6000);
   try {
@@ -952,13 +1002,21 @@ async function queryPhotonGeocode(trimmed, signal) {
   }
 }
 
-async function queryNominatimGeocode(trimmed, signal) {
+async function queryNominatimGeocode(trimmed, signal, near) {
   const params = new URLSearchParams({
     q: trimmed,
     format: "jsonv2",
     addressdetails: "1",
     limit: "6",
   });
+  if (near) {
+    // Prefers this area (about 15 miles around) without excluding others
+    const { lat, lng } = near;
+    params.set(
+      "viewbox",
+      [lng - 0.25, lat + 0.25, lng + 0.25, lat - 0.25].join(",")
+    );
+  }
 
   const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 6000);
   try {
@@ -978,7 +1036,7 @@ async function queryNominatimGeocode(trimmed, signal) {
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
         const addr = item?.address || {};
-        const houseNumber = String(addr.house_number || "").trim();
+        const houseNumber = firstHouseNumber(addr.house_number);
         const road = String(addr.road || addr.pedestrian || "").trim();
         const streetAddress =
           houseNumber && road
@@ -1039,19 +1097,81 @@ async function queryNominatimGeocode(trimmed, signal) {
   }
 }
 
-export async function geocodeLocationQuery(text, signal) {
+async function fetchReverseJson(url, signal) {
+  const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 6000);
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "application/json" },
+      signal: reqSignal,
+    });
+    return response.ok ? await response.json() : null;
+  } catch (err) {
+    if (err?.name === "AbortError" && signal?.aborted) throw err;
+    return null;
+  } finally {
+    cleanup();
+  }
+}
+
+/** Closest known street address to a map point, or null if none is found. */
+export async function reverseGeocodeAddress({ lat, lng, signal }) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+  if (GEOAPIFY_API_KEY && Date.now() >= geoapifyBlockedUntil) {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lon: String(lng),
+      format: "json",
+      apiKey: GEOAPIFY_API_KEY,
+    });
+    const data = await fetchReverseJson(
+      `${GEOAPIFY_REVERSE_URL}?${params.toString()}`,
+      signal
+    );
+    const row = data?.results?.[0];
+    if (row?.street) {
+      return {
+        street: [firstHouseNumber(row.housenumber), row.street].filter(Boolean).join(" "),
+        city: row.city || row.suburb || row.county || "",
+        country: row.country || "",
+      };
+    }
+  }
+
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lng),
+    format: "jsonv2",
+    addressdetails: "1",
+  });
+  const data = await fetchReverseJson(
+    `${NOMINATIM_REVERSE_URL}?${params.toString()}`,
+    signal
+  );
+  const addr = data?.address;
+  const road = addr?.road || addr?.pedestrian;
+  if (!road) return null;
+  return {
+    street: [firstHouseNumber(addr.house_number), road].filter(Boolean).join(" "),
+    city: addr.city || addr.town || addr.village || addr.suburb || "",
+    country: addr.country || "",
+  };
+}
+
+/** `near` ({ lat, lng }) puts places around that point first. */
+export async function geocodeLocationQuery(text, signal, near = null) {
   const trimmed = (text || "").trim();
   if (!trimmed) return null;
 
   // 1. Primary: Geoapify Geocoding
-  const geoapifyItems = await queryGeoapifyGeocode(trimmed, signal);
+  const geoapifyItems = await queryGeoapifyGeocode(trimmed, signal, near);
   if (Array.isArray(geoapifyItems) && geoapifyItems.length > 0) {
     return geoapifyItems.slice(0, 8);
   }
 
   // 2. Last resort (OSM): Photon + Nominatim
-  const photonItems = await queryPhotonGeocode(trimmed, signal);
-  const nominatimItems = await queryNominatimGeocode(trimmed, signal);
+  const photonItems = await queryPhotonGeocode(trimmed, signal, near);
+  const nominatimItems = await queryNominatimGeocode(trimmed, signal, near);
 
   const seen = new Set();
   const merged = [];
@@ -1063,83 +1183,4 @@ export async function geocodeLocationQuery(text, signal) {
   }
 
   return merged.slice(0, 8);
-}
-
-export async function suggestParlorLocations({
-  query = "",
-  lat = null,
-  lng = null,
-  radiusMeters = 3200,
-  signal,
-}) {
-  const trimmed = String(query || "").trim();
-
-  const geoResults = trimmed ? await geocodeLocationQuery(trimmed, signal) : [];
-  const safeGeo = Array.isArray(geoResults) ? geoResults : [];
-
-  const hasExplicitCoords =
-    typeof lat === "number" &&
-    Number.isFinite(lat) &&
-    typeof lng === "number" &&
-    Number.isFinite(lng);
-
-  let nearbySpots = [];
-  if (hasExplicitCoords) {
-    try {
-      const payload = await searchNearbyParlors({
-        lat,
-        lng,
-        radiusMeters,
-        query: trimmed,
-        signal,
-      });
-      nearbySpots = Array.isArray(payload?.results) ? payload.results : [];
-    } catch (err) {
-      if (err?.name === "AbortError" && signal?.aborted) throw err;
-      nearbySpots = [];
-    }
-  }
-
-  const normalizedSpots = nearbySpots.map((spot, idx) => {
-    const spotName = String(spot.name || "").trim();
-    const streetAddress = String(spot.street || "").trim();
-    const city = String(spot.city || "").trim();
-    const country = String(spot.country || "").trim();
-    const label = [spotName, streetAddress, city, country]
-      .filter(Boolean)
-      .join(", ");
-
-    return {
-      id: spot.id ? `${spot.id}-${idx}` : `nearby-sug-${idx}`,
-      name: spotName || streetAddress || city || trimmed,
-      placeName: spotName,
-      label,
-      streetAddress,
-      city,
-      country,
-      lat: spot.lat,
-      lng: spot.lng,
-      isSuggestedParlor: true,
-    };
-  });
-
-  const seen = new Set();
-  const combined = [];
-
-  for (const item of [...safeGeo, ...normalizedSpots]) {
-    const titleKey = String(item.placeName || item.name || "")
-      .trim()
-      .toLowerCase();
-    const streetKey = String(item.streetAddress || "").trim().toLowerCase();
-    const coordKey =
-      typeof item.lat === "number" && typeof item.lng === "number"
-        ? `${item.lat.toFixed(4)},${item.lng.toFixed(4)}`
-        : "";
-    const dedupeKey = `${titleKey}|${streetKey}|${coordKey}`;
-    if (!dedupeKey.replace(/\|/g, "") || seen.has(dedupeKey)) continue;
-    seen.add(dedupeKey);
-    combined.push(item);
-  }
-
-  return combined.slice(0, 8);
 }

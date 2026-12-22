@@ -4,16 +4,18 @@ import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
 import {
   geocodeLocationQuery,
-  searchNearbyParlors,
-  suggestParlorLocations,
+  reverseGeocodeAddress,
 } from '../lib/parlorSearch'
+import { useNearbyParlors } from '../lib/useNearbyParlors'
+import { useParlorFinder } from '../lib/useParlorFinder'
 import { ICE_CREAM_STYLES, VESSELS } from '../constants/iceCreamOptions'
 import { loadMutualFollowers, syncCheckInTags } from '../lib/checkinTags'
 import {
-  buildAddressPreview,
   extractStreetAddress,
   findDidYouMeanMakers,
+  getSpotStreet,
   isSameMakerLocation,
+  makerTypeNeedsAddress,
 } from '../lib/makerMatching'
 import {
   filterCatalogAgainstMakers,
@@ -22,6 +24,7 @@ import {
   resolveCatalogBrandToMaker,
 } from '../lib/brandMatching'
 import {
+  ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
   FriendTagPicker,
   HOMEMADE_MAKER_NAME,
@@ -96,22 +99,23 @@ export default function LogScoopModal({
   const [newMakerCity, setNewMakerCity] = useState('')
   const [newMakerCountry, setNewMakerCountry] = useState('')
   const [newMakerCoords, setNewMakerCoords] = useState(null)
-  const [selectedMatchAddress, setSelectedMatchAddress] = useState('')
-  const [locationCheckedForKey, setLocationCheckedForKey] = useState('')
   const [didYouMeanDismissed, setDidYouMeanDismissed] = useState(false)
 
-  const [parlorMatches, setParlorMatches] = useState([])
-  const [searchingParlor, setSearchingParlor] = useState(false)
-  const [parlorSearchError, setParlorSearchError] = useState('')
+  const finder = useParlorFinder()
 
   const [citySuggestions, setCitySuggestions] = useState([])
   const [loadingCitySuggestions, setLoadingCitySuggestions] = useState(false)
   const [showCityDropdown, setShowCityDropdown] = useState(false)
 
   const [showNearbyPicker, setShowNearbyPicker] = useState(false)
-  const [nearbyParlors, setNearbyParlors] = useState([])
-  const [loadingNearby, setLoadingNearby] = useState(false)
-  const [nearbyError, setNearbyError] = useState('')
+  const {
+    nearbyParlors,
+    nearbyCoords,
+    loadingNearby,
+    nearbyError,
+    loadNearby,
+    cancelNearby,
+  } = useNearbyParlors()
   const [selectingSpotId, setSelectingSpotId] = useState(null)
   const [selectingHomemade, setSelectingHomemade] = useState(false)
 
@@ -128,7 +132,6 @@ export default function LogScoopModal({
   const [selectedNotes, setSelectedNotes] = useState([])
   const [comment, setComment] = useState('')
   const [photoFile, setPhotoFile] = useState(null)
-  const [gpsCoords, setGpsCoords] = useState(null)
 
   const [creatingMaker, setCreatingMaker] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -185,15 +188,12 @@ export default function LogScoopModal({
     }
   }, [userId])
 
+  // Suggest nearby parlors as soon as the "Add New" form is open
+  const suggestNearby =
+    showNewMaker && !isAtHome && newMakerType !== 'packaged_brand'
   useEffect(() => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) =>
-          setGpsCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => {}
-      )
-    }
-  }, [])
+    if (suggestNearby) loadNearby()
+  }, [suggestNearby, loadNearby])
 
   useEffect(() => {
     if (initializedRef.current) return
@@ -290,8 +290,7 @@ export default function LogScoopModal({
     setIsAtHome(next)
     if (next) {
       setShowNearbyPicker(false)
-      setNearbyError('')
-      setLoadingNearby(false)
+      cancelNearby()
 
       const currentSelected = makers.find((m) => m.id === selectedMakerId)
       const isHomemade =
@@ -304,14 +303,12 @@ export default function LogScoopModal({
           hasSourceParlor: Boolean(sourceMakerId),
         })
       )
-      setParlorMatches([])
-      setParlorSearchError('')
+      finder.resetFinder()
       setShowCityDropdown(false)
       setNewMakerAddress('')
       setNewMakerCity('')
       setNewMakerCountry('')
       setNewMakerCoords(null)
-      setSelectedMatchAddress('')
       if (newMakerType === 'parlor') {
         setNewMakerType('packaged_brand')
       }
@@ -370,6 +367,11 @@ export default function LogScoopModal({
 
   async function handleSelectCatalogBrand(entry) {
     setErrorMsg('')
+    // Visiting a brand's shop: find that shop, so it's saved with its address
+    if (!isAtHome && entry.type === 'both') {
+      handleStartNewMakerWithName(entry.name)
+      return
+    }
     setResolvingBrand(true)
     try {
       const { maker } = await resolveCatalogBrandToMaker({
@@ -395,18 +397,15 @@ export default function LogScoopModal({
     setNewMakerCity('')
     setNewMakerCountry('')
     setNewMakerCoords(null)
-    setSelectedMatchAddress('')
-    setLocationCheckedForKey('')
     setDidYouMeanDismissed(false)
-    setParlorMatches([])
-    setParlorSearchError('')
+    finder.resetFinder()
     setShowNewMaker(true)
     setShowNearbyPicker(false)
     setShowMakerDropdown(false)
   }
 
   useEffect(() => {
-    if (!showNewMaker || isAtHome) return
+    if (!showNewMaker || !makerTypeNeedsAddress(newMakerType)) return
     const query = newMakerCity.trim()
     if (query.length < 2) {
       setCitySuggestions([])
@@ -475,7 +474,7 @@ export default function LogScoopModal({
       controller.abort()
       clearTimeout(timer)
     }
-  }, [newMakerCity, showNewMaker, isAtHome, makers])
+  }, [newMakerCity, showNewMaker, newMakerType, makers])
 
   async function handleToggleHomemade() {
     setErrorMsg('')
@@ -563,165 +562,6 @@ export default function LogScoopModal({
     } finally {
       setSelectingHomemade(false)
     }
-  }
-
-  async function runLocationLookup({
-    name = newMakerName,
-    address = newMakerAddress,
-    city = newMakerCity,
-    country = newMakerCountry,
-  } = {}) {
-    if (isAtHome) return []
-    const cleanName = String(name || '').trim()
-    const cleanAddress = String(address || '').trim()
-    const cleanCity = String(city || '').trim()
-    const cleanCountry = String(country || '').trim()
-
-    if (!cleanName && !cleanCity && !cleanAddress) {
-      setParlorSearchError(
-        'Enter a parlor/brand name, address, or city first.'
-      )
-      return []
-    }
-
-    const lookupKey = `${cleanName.toLowerCase()}|${cleanAddress.toLowerCase()}|${cleanCity.toLowerCase()}|${cleanCountry.toLowerCase()}`
-    setLocationCheckedForKey(lookupKey)
-    setParlorSearchError('')
-    setSearchingParlor(true)
-
-    try {
-      const combined = []
-      const seen = new Set()
-
-      for (const m of makers) {
-        const nameHit =
-          cleanName && m.name.toLowerCase().includes(cleanName.toLowerCase())
-        const cityHit =
-          cleanCity &&
-          (m.city || '').toLowerCase().includes(cleanCity.toLowerCase())
-        if (nameHit || (cleanCity && nameHit && cityHit)) {
-          const key = `maker-${m.id}`
-          if (!seen.has(key)) {
-            seen.add(key)
-            const streetAddress = extractStreetAddress(m, cleanName)
-            combined.push({
-              id: key,
-              name: m.name,
-              suggestedName: m.name,
-              streetAddress,
-              city: m.city || '',
-              country: m.country || '',
-              previewText: buildAddressPreview({
-                streetAddress,
-                rawLabel: '',
-                city: m.city || '',
-                country: m.country || '',
-                name: m.name,
-              }),
-              lat: hasValidCoords(m.lat, m.lng) ? m.lat : null,
-              lng: hasValidCoords(m.lat, m.lng) ? m.lng : null,
-              sourceLabel: 'Saved',
-            })
-          }
-        }
-      }
-
-      const query = [cleanName, cleanAddress, cleanCity, cleanCountry]
-        .filter(Boolean)
-        .join(', ')
-      const suggestions = await suggestParlorLocations({
-        query,
-        lat: null,
-        lng: null,
-      })
-
-      for (const item of Array.isArray(suggestions) ? suggestions : []) {
-        const rawLabel =
-          item.label ||
-          item.display_name ||
-          item.addressText ||
-          item.raw?.display_name ||
-          item.raw?.label ||
-          ''
-        const parts = rawLabel
-          .split(',')
-          .map((p) => p.trim())
-          .filter(Boolean)
-        const parsed = parseCityAndCountry(rawLabel, item.country || '')
-        const streetAddress = extractStreetAddress(item, cleanName)
-        const resolvedCity = item.city || parsed.city
-        const resolvedCountry = item.country || parsed.country
-        const lat = hasValidCoords(item.lat, item.lng) ? item.lat : null
-        const lng = hasValidCoords(item.lat, item.lng) ? item.lng : null
-
-        const explicitPlaceName = String(item.placeName || '').trim()
-        const displayTitle =
-          explicitPlaceName ||
-          item.name ||
-          (parts.length > 0 ? parts[0] : cleanName || 'Parlor')
-
-        const previewText = buildAddressPreview({
-          streetAddress,
-          rawLabel,
-          city: resolvedCity,
-          country: resolvedCountry,
-          name: explicitPlaceName || item.name || displayTitle,
-        })
-
-        const key = `${displayTitle.toLowerCase()}|${previewText.toLowerCase()}|${lat ?? ''}|${lng ?? ''}`
-        if (seen.has(key)) continue
-        seen.add(key)
-
-        combined.push({
-          id: item.id || key,
-          name: displayTitle,
-          suggestedName: explicitPlaceName,
-          streetAddress,
-          city: resolvedCity,
-          country: resolvedCountry,
-          previewText,
-          lat,
-          lng,
-          sourceLabel: item.isSuggestedParlor
-            ? 'Suggested parlor'
-            : lat !== null && lng !== null
-              ? 'Exact coords'
-              : 'Location match',
-        })
-      }
-
-      const topMatches = combined.slice(0, 6)
-      setParlorMatches(topMatches)
-      if (topMatches.length === 0) {
-        setParlorSearchError(
-          'No matching locations found. You can still save with the fields above.'
-        )
-      }
-      return topMatches
-    } catch (err) {
-      setParlorSearchError(err.message || 'Could not search matching parlors.')
-      setParlorMatches([])
-      return []
-    } finally {
-      setSearchingParlor(false)
-    }
-  }
-
-  function handleApplyParlorMatch(match) {
-    const suggested = String(match.suggestedName || '').trim()
-    if (suggested) {
-      setNewMakerName(suggested)
-      setDidYouMeanDismissed(false)
-    }
-    if (match.streetAddress) setNewMakerAddress(match.streetAddress)
-    if (match.city) setNewMakerCity(match.city)
-    if (match.country) setNewMakerCountry(match.country)
-    setSelectedMatchAddress(match.previewText || match.streetAddress || '')
-    if (hasValidCoords(match.lat, match.lng)) {
-      setNewMakerCoords({ lat: match.lat, lng: match.lng })
-    }
-    setParlorMatches([])
-    setParlorSearchError('')
   }
 
   useEffect(() => {
@@ -856,6 +696,15 @@ export default function LogScoopModal({
         return resolvedMaker.id
       }
 
+      if (!isAtHome && (!incomingAddress || !candidate.city)) {
+        handleStartNewMakerWithName(candidate.name)
+        finder.openCustom()
+        setNewMakerAddress(incomingAddress || '')
+        setNewMakerCity(candidate.city || '')
+        setNewMakerCountry(candidate.country || '')
+        return null
+      }
+
       let resolvedCoords =
         candidate.lat !== null && candidate.lng !== null
           ? { lat: candidate.lat, lng: candidate.lng }
@@ -872,11 +721,7 @@ export default function LogScoopModal({
         )
       }
 
-      const resolvedType = isAtHome
-        ? selectedParlor?.type === 'both'
-          ? 'both'
-          : 'packaged_brand'
-        : 'parlor'
+      const resolvedType = isAtHome ? 'packaged_brand' : 'parlor'
 
       const isBrandEntry =
         isAtHome ||
@@ -962,7 +807,7 @@ export default function LogScoopModal({
     return list
   }
 
-  async function handleFindNearMe() {
+  function handleFindNearMe() {
     if (showNearbyPicker && nearbyParlors.length > 0) {
       setShowNearbyPicker(false)
       return
@@ -977,14 +822,12 @@ export default function LogScoopModal({
       setIsAtHome(false)
       setAcquisitionChannel('in_shop')
       setSourceMakerId('')
-      setParlorMatches([])
-      setParlorSearchError('')
+      finder.resetFinder()
       setShowCityDropdown(false)
       setNewMakerAddress('')
       setNewMakerCity('')
       setNewMakerCountry('')
       setNewMakerCoords(null)
-      setSelectedMatchAddress('')
 
       if (isHomemade) {
         const restore = makers.find((m) => m.id === previousNonHomemadeMakerId)
@@ -1005,54 +848,57 @@ export default function LogScoopModal({
     setShowNearbyPicker(true)
     setShowNewMaker(false)
     setShowMakerDropdown(false)
-    setNearbyError('')
-    setLoadingNearby(true)
+    loadNearby()
+  }
 
-    try {
-      let activeCoords = gpsCoords
-      if (!activeCoords) {
-        if (!navigator.geolocation) {
-          throw new Error('Location is not supported by your browser.')
-        }
-        activeCoords = await new Promise((resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(
-            (pos) =>
-              resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-            () =>
-              reject(
-                new Error(
-                  'Location permission denied. Enable location or add a parlor manually.'
-                )
-              ),
-            { enableHighAccuracy: true, timeout: 8000 }
-          )
-        })
-        setGpsCoords(activeCoords)
-      }
-
-      const payload = await searchNearbyParlors({
-        lat: activeCoords.lat,
-        lng: activeCoords.lng,
-        radiusMeters: 3219,
-      })
-      const spots = Array.isArray(payload?.results) ? payload.results : []
-      setNearbyParlors(spots.slice(0, 12))
-      if (spots.length === 0) {
-        setNearbyError(
-          'No parlors found within 2 miles. Try "+ Add New" to enter it manually.'
-        )
-      }
-    } catch (err) {
-      setNearbyError(err.message || 'Could not load nearby parlors.')
-      setNearbyParlors([])
-    } finally {
-      setLoadingNearby(false)
+  async function startNewMakerFromSpot(spot) {
+    handleStartNewMakerWithName(spot.name)
+    finder.openCustom()
+    setNewMakerAddress(spot.street || '')
+    setNewMakerCity(spot.city || '')
+    setNewMakerCountry(spot.country || '')
+    const spotLng = spot.lng ?? spot.lon
+    if (hasValidCoords(spot.lat, spotLng)) {
+      setNewMakerCoords({ lat: Number(spot.lat), lng: Number(spotLng) })
     }
+
+    const found = await reverseGeocodeAddress({
+      lat: Number(spot.lat),
+      lng: Number(spotLng),
+    })
+    // Never replace anything typed while the lookup was running
+    if (found) {
+      setNewMakerAddress((prev) => prev || found.street)
+      setNewMakerCity((prev) => prev || found.city)
+      setNewMakerCountry((prev) => prev || found.country)
+    }
+    finder.setMessage(
+      found
+        ? 'This spot’s address was missing, so we filled in the closest one. Check it before saving.'
+        : 'This spot’s address was missing. Type it in below to add the parlor.'
+    )
+  }
+
+  function handlePickMatch(match) {
+    if (match.maker) handleSelectExistingMaker(match.maker)
+    else handlePickNearbyParlor(match)
+  }
+
+  async function handleFindCurrentAddress() {
+    setErrorMsg('')
+    const found = await finder.findCurrentAddress()
+    if (!found) return
+    setNewMakerAddress(found.street)
+    setNewMakerCity(found.city)
+    setNewMakerCountry(found.country)
+    setNewMakerCoords(found.coords)
   }
 
   async function handlePickNearbyParlor(spot) {
     setErrorMsg('')
-    if (isAtHome) {
+    // Picked inside the "Add New" form: keep what was chosen there
+    const pickedType = showNewMaker ? newMakerType : 'parlor'
+    if (isAtHome && !showNewMaker) {
       setIsAtHome(false)
       setAcquisitionChannel('in_shop')
       setSourceMakerId('')
@@ -1061,12 +907,7 @@ export default function LogScoopModal({
       }
     }
 
-    const spotAddress =
-      (
-        spot.street ||
-        spot.address ||
-        extractStreetAddress(spot, spot.name)
-      ).trim() || null
+    const spotAddress = getSpotStreet(spot) || null
     const spotLat = spot.lat
     const spotLng = spot.lng ?? spot.lon
     const candidate = {
@@ -1092,6 +933,7 @@ export default function LogScoopModal({
       setSelectedMakerId(existing.id)
       setMakerSearchQuery(existing.name)
       setShowNearbyPicker(false)
+      setShowNewMaker(false)
       return
     }
 
@@ -1125,6 +967,12 @@ export default function LogScoopModal({
         setSelectedMakerId(resolvedMaker.id)
         setMakerSearchQuery(resolvedMaker.name)
         setShowNearbyPicker(false)
+        setShowNewMaker(false)
+        return
+      }
+
+      if (!spotAddress || !candidate.city) {
+        await startNewMakerFromSpot({ ...spot, street: spotAddress })
         return
       }
 
@@ -1142,7 +990,7 @@ export default function LogScoopModal({
         .from('makers')
         .insert({
           name: candidate.name,
-          type: 'parlor',
+          type: pickedType,
           parent_maker_id: parentMakerId,
           address: spotAddress,
           city: spot.city || null,
@@ -1160,6 +1008,7 @@ export default function LogScoopModal({
       setSelectedMakerId(data.id)
       setMakerSearchQuery(data.name)
       setShowNearbyPicker(false)
+      setShowNewMaker(false)
     } catch (err) {
       setErrorMsg(err.message)
     } finally {
@@ -1204,23 +1053,32 @@ export default function LogScoopModal({
     }
   }
 
-  async function handleCreateMaker() {
+  async function handleCreateMaker({
+    confirmedNew = false,
+    confirmedAddress = false,
+  } = {}) {
     if (creatingMaker) return
     setErrorMsg('')
     const cleanName = newMakerName.trim()
-    const cleanAddress = isAtHome
-      ? ''
-      : newMakerAddress.trim() || selectedMatchAddress.trim()
-    const cleanCity = isAtHome ? '' : newMakerCity.trim()
-    const cleanCountry = isAtHome ? '' : newMakerCountry.trim()
-    if (!cleanName) return
+    if (!cleanName) {
+      setErrorMsg('Please enter a brand or parlor name.')
+      return
+    }
 
     const safeMakerType =
       isAtHome && newMakerType === 'parlor' ? 'packaged_brand' : newMakerType
+    const needsAddress = makerTypeNeedsAddress(safeMakerType)
+    const cleanAddress = needsAddress ? newMakerAddress.trim() : ''
+    const cleanCity = needsAddress ? newMakerCity.trim() : ''
+    const cleanCountry = needsAddress ? newMakerCountry.trim() : ''
+
+    if (needsAddress && (!cleanAddress || !cleanCity)) {
+      setErrorMsg(ADDRESS_REQUIRED_MESSAGE)
+      return
+    }
 
     const coordsSeed =
-      !isAtHome &&
-      safeMakerType !== 'packaged_brand' &&
+      needsAddress &&
       hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng)
         ? newMakerCoords
         : null
@@ -1232,6 +1090,14 @@ export default function LogScoopModal({
       country: cleanCountry || null,
       lat: coordsSeed?.lat ?? null,
       lng: coordsSeed?.lng ?? null,
+    }
+
+    if (
+      needsAddress &&
+      !confirmedNew &&
+      finder.checkDuplicates({ candidate, makers, spots: nearbyParlors })
+    ) {
+      return
     }
 
     const localDuplicate = makers.find((m) => isSameMakerLocation(m, candidate))
@@ -1271,44 +1137,24 @@ export default function LogScoopModal({
         }
       }
 
-      const lookupKey = `${cleanName.toLowerCase()}|${cleanAddress.toLowerCase()}|${cleanCity.toLowerCase()}|${cleanCountry.toLowerCase()}`
-      if (
-        !isAtHome &&
-        safeMakerType !== 'packaged_brand' &&
-        !selectedMatchAddress &&
-        !hasValidCoords(newMakerCoords?.lat, newMakerCoords?.lng) &&
-        (cleanCity || cleanAddress || cleanName.length >= 4) &&
-        locationCheckedForKey !== lookupKey
-      ) {
-        const foundMatches = await runLocationLookup({
-          name: cleanName,
-          address: cleanAddress,
-          city: cleanCity,
-          country: cleanCountry,
-        })
-        if (foundMatches.length > 0) return
-      }
-
       let resolvedCoords = coordsSeed
-      if (
-        !isAtHome &&
-        safeMakerType !== 'packaged_brand' &&
-        !resolvedCoords &&
-        (cleanAddress || cleanCity || cleanCountry)
-      ) {
-        const geoQuery = [cleanAddress, cleanCity, cleanCountry]
-          .filter(Boolean)
-          .join(', ')
-        resolvedCoords = await resolveCityLevelCoords(geoQuery, cleanCountry)
+      if (needsAddress && !resolvedCoords) {
+        const checked = confirmedAddress
+          ? null
+          : await finder.checkAddress({
+              address: cleanAddress,
+              city: cleanCity,
+              country: cleanCountry,
+            })
+        if (checked && !checked.known) return
+        resolvedCoords =
+          checked?.coords ||
+          (await resolveCityLevelCoords(cleanCity, cleanCountry))
       }
 
-      const isBrandEntry =
-        isAtHome ||
-        safeMakerType === 'packaged_brand' ||
-        (!cleanAddress && !cleanCity && !resolvedCoords)
-      const parentMakerId = isBrandEntry
-        ? null
-        : findParentBrandId(cleanName, makers)
+      const parentMakerId = needsAddress
+        ? findParentBrandId(cleanName, makers)
+        : null
 
       const { data, error } = await supabase
         .from('makers')
@@ -1319,14 +1165,8 @@ export default function LogScoopModal({
           address: cleanAddress || null,
           city: cleanCity || null,
           country: cleanCountry || null,
-          lat:
-            isAtHome || safeMakerType === 'packaged_brand'
-              ? null
-              : (resolvedCoords?.lat ?? null),
-          lng:
-            isAtHome || safeMakerType === 'packaged_brand'
-              ? null
-              : (resolvedCoords?.lng ?? null),
+          lat: resolvedCoords?.lat ?? null,
+          lng: resolvedCoords?.lng ?? null,
           created_by: userId,
         })
         .select()
@@ -1347,11 +1187,8 @@ export default function LogScoopModal({
       setNewMakerCity('')
       setNewMakerCountry('')
       setNewMakerCoords(null)
-      setSelectedMatchAddress('')
-      setLocationCheckedForKey('')
       setDidYouMeanDismissed(false)
-      setParlorMatches([])
-      setParlorSearchError('')
+      finder.resetFinder()
       setCitySuggestions([])
       setShowCityDropdown(false)
     } finally {
@@ -1662,7 +1499,10 @@ export default function LogScoopModal({
           onToggleNewMaker={() =>
             showNewMaker
               ? setShowNewMaker(false)
-              : handleStartNewMakerWithName(makerSearchQuery)
+              : handleStartNewMakerWithName(
+                  // Don't carry over the name of the parlor already picked
+                  makerSearchQuery === activeMaker?.name ? '' : makerSearchQuery
+                )
           }
         />
 
@@ -1678,6 +1518,18 @@ export default function LogScoopModal({
           />
         )}
 
+        {suggestNearby && !showNearbyPicker && !finder.customOpen && (
+          <NearbyParlorsPicker
+            parlors={nearbyParlors}
+            makers={makers}
+            loading={loadingNearby}
+            error={nearbyError}
+            selectingSpotId={selectingSpotId}
+            nameFilter={newMakerName}
+            onPickParlor={handlePickNearbyParlor}
+          />
+        )}
+
         {showNewMaker ? (
           <NewMakerForm
             isAtHome={isAtHome}
@@ -1686,9 +1538,8 @@ export default function LogScoopModal({
             address={newMakerAddress}
             city={newMakerCity}
             country={newMakerCountry}
-            matches={parlorMatches}
-            searchError={parlorSearchError}
-            searching={searchingParlor}
+            finder={finder}
+            selectingSpotId={selectingSpotId}
             submitting={creatingMaker}
             submitLabel="Save Brand / Parlor"
             namePlaceholder={
@@ -1702,40 +1553,47 @@ export default function LogScoopModal({
             onSelectDidYouMean={handleSelectExistingMaker}
             onNameChange={(val) => {
               setNewMakerName(val)
+              finder.clearChecks()
               setNewMakerCoords(null)
-              setSelectedMatchAddress('')
-              setLocationCheckedForKey('')
               setDidYouMeanDismissed(false)
             }}
             onTypeChange={(nextType) => {
               setNewMakerType(nextType)
               if (nextType === 'packaged_brand') {
                 setNewMakerCoords(null)
-                setSelectedMatchAddress('')
-                setParlorMatches([])
+                finder.resetFinder()
               }
             }}
             onAddressChange={(val) => {
               setNewMakerAddress(val)
-              setSelectedMatchAddress('')
-              setLocationCheckedForKey('')
+              finder.clearChecks()
+              setNewMakerCoords(null)
             }}
             onCityChange={(val) => {
               setNewMakerCity(val)
+              finder.clearChecks()
               setNewMakerCoords(null)
-              setSelectedMatchAddress('')
-              setLocationCheckedForKey('')
               setShowCityDropdown(true)
             }}
             onCountryChange={(val) => {
               setNewMakerCountry(val)
+              finder.clearChecks()
               setNewMakerCoords(null)
-              setSelectedMatchAddress('')
-              setLocationCheckedForKey('')
             }}
-            onSearchLocation={() => runLocationLookup()}
-            onApplyMatch={handleApplyParlorMatch}
-            onSubmit={handleCreateMaker}
+            onSearch={() =>
+              finder.searchByName({
+                name: newMakerName,
+                makers,
+                near: nearbyCoords,
+              })
+            }
+            onPickMatch={handlePickMatch}
+            onFindCurrentAddress={handleFindCurrentAddress}
+            onSubmit={() => handleCreateMaker()}
+            onConfirmNew={() => handleCreateMaker({ confirmedNew: true })}
+            onConfirmAddress={() =>
+              handleCreateMaker({ confirmedNew: true, confirmedAddress: true })
+            }
             cityDropdownRef={cityDropdownRef}
             showCityDropdown={showCityDropdown}
             onCityFocus={() => setShowCityDropdown(true)}
@@ -1744,11 +1602,8 @@ export default function LogScoopModal({
             onPickCitySuggestion={(sug) => {
               setNewMakerCity(sug.city)
               if (sug.country) setNewMakerCountry(sug.country)
-              setSelectedMatchAddress('')
-              setLocationCheckedForKey('')
-              if (hasValidCoords(sug.lat, sug.lng)) {
-                setNewMakerCoords({ lat: sug.lat, lng: sug.lng })
-              }
+              // The pin comes from the full address on save, not the city center
+              setNewMakerCoords(null)
               setShowCityDropdown(false)
             }}
           />

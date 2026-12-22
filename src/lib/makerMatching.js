@@ -35,9 +35,25 @@ function toFiniteCoord(value) {
   return Number.isFinite(num) ? num : null
 }
 
+/** Words like "scoop" say little about which shop it is, typos included. */
+function isGenericWord(word) {
+  if (MAKER_STOP_WORDS.has(word)) return true
+  if (word.length < 5) return false
+  for (const stop of MAKER_STOP_WORDS) {
+    if (
+      stop.length >= 5 &&
+      stop[0] === word[0] &&
+      levenshteinDistance(stop, word) === 1
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 function getDistinctiveTokens(value = '') {
   const tokens = normalizeForMatch(value).split(' ').filter(Boolean)
-  const filtered = tokens.filter((t) => !MAKER_STOP_WORDS.has(t))
+  const filtered = tokens.filter((t) => !isGenericWord(t))
   return filtered.length > 0 ? filtered : tokens
 }
 
@@ -210,6 +226,21 @@ export function extractStreetAddress(item, cleanName = '') {
   return ''
 }
 
+/**
+ * Street address of a place-search result. Some sources repeat the shop's name
+ * or only give a city when they don't know the street; those count as missing.
+ */
+export function getSpotStreet(spot) {
+  const street = String(spot?.street || '').trim()
+  const name = String(spot?.name || '').trim()
+  return street.toLowerCase() === name.toLowerCase() ? '' : street
+}
+
+/** Places people visit need an address; packaged brands and Homemade don't. */
+export function makerTypeNeedsAddress(type) {
+  return type === 'parlor' || type === 'both'
+}
+
 export function buildAddressPreview({
   streetAddress,
   rawLabel,
@@ -240,6 +271,35 @@ export function buildAddressPreview({
   )
 }
 
+const SAME_STREET_SCORE = 0.8
+
+const ADDRESS_ABBREVIATIONS = {
+  street: 'st',
+  avenue: 'ave',
+  boulevard: 'blvd',
+  road: 'rd',
+  drive: 'dr',
+  lane: 'ln',
+  place: 'pl',
+  court: 'ct',
+  parkway: 'pkwy',
+  highway: 'hwy',
+  square: 'sq',
+  terrace: 'ter',
+  circle: 'cir',
+  north: 'n',
+  south: 's',
+  east: 'e',
+  west: 'w',
+  northeast: 'ne',
+  northwest: 'nw',
+  southeast: 'se',
+  southwest: 'sw',
+}
+
+// Left out when comparing street names, since maps and people often skip them
+const STREET_FILLER_WORDS = new Set(Object.values(ADDRESS_ABBREVIATIONS))
+
 function normalizeAddressKey(value = '') {
   return String(value || '')
     .normalize('NFD')
@@ -249,6 +309,43 @@ function normalizeAddressKey(value = '') {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ')
+    .replace(/[a-z]+/g, (word) => ADDRESS_ABBREVIATIONS[word] || word)
+}
+
+/** The words that name a street, without house number, direction or "St". */
+function getStreetNameWords(street) {
+  const words = normalizeAddressKey(street).split(' ').filter(Boolean)
+  const nameWords = words.filter(
+    (word) => !/^\d+[a-z]?$/.test(word) && !STREET_FILLER_WORDS.has(word)
+  )
+  // "Highway 101" has nothing else to go by
+  return nameWords.length > 0 ? nameWords : words
+}
+
+/** True if two addresses are on the same street, allowing small typos. */
+export function isSameStreet(a, b) {
+  const wordsA = getStreetNameWords(a)
+  const wordsB = getStreetNameWords(b)
+  if (wordsA.length === 0 || wordsB.length === 0) return false
+
+  // "12th" and "13th" look alike but are different streets
+  const numbered = (words) => words.filter((w) => /\d/.test(w)).join(' ')
+  if (numbered(wordsA) !== numbered(wordsB)) return false
+
+  const nameA = wordsA.join(' ')
+  const nameB = wordsB.join(' ')
+  const maxLen = Math.max(nameA.length, nameB.length)
+  return 1 - levenshteinDistance(nameA, nameB) / maxLen >= SAME_STREET_SCORE
+}
+
+/** How far apart two addresses are, counting house number and direction. */
+export function getAddressDifference(a, b) {
+  return levenshteinDistance(normalizeAddressKey(a), normalizeAddressKey(b))
+}
+
+/** False for addresses in other alphabets, which street matching can't read. */
+export function canCompareStreet(street) {
+  return !/[^\p{Script=Latin}\P{L}]/u.test(street)
 }
 
 export function normalizeLocationKey(maker = {}) {
@@ -311,12 +408,6 @@ export function isSameMakerLocation(a, b) {
   if (!hasLocA && !hasLocB) return true
   if (hasLocA !== hasLocB) return false
 
-  if (locA.address && locB.address) {
-    if (locA.address !== locB.address) return false
-    if (locA.city && locB.city && locA.city !== locB.city) return false
-    return true
-  }
-
   const latA = toFiniteCoord(a.lat)
   const lngA = toFiniteCoord(a.lng)
   const latB = toFiniteCoord(b.lat)
@@ -331,6 +422,12 @@ export function isSameMakerLocation(a, b) {
     return true
   }
 
+  if (locA.address && locB.address) {
+    if (locA.address !== locB.address) return false
+    if (locA.city && locB.city && locA.city !== locB.city) return false
+    return true
+  }
+
   if (locA.city && locB.city) {
     return (
       locA.city === locB.city &&
@@ -339,4 +436,42 @@ export function isSameMakerLocation(a, b) {
   }
 
   return false
+}
+
+const SIMILAR_NAME_SCORE = 0.72
+const SAME_AREA_METERS = 1000
+
+/**
+ * Saved parlors and place-search results that a hand-typed parlor may already
+ * be: a similar name in the same area, or any parlor at the same address.
+ */
+export function findLikelyDuplicates(candidate, places = [], limit = 3) {
+  const target = normalizeLocationKey(candidate)
+  const lat = toFiniteCoord(candidate.lat)
+  const lng = toFiniteCoord(candidate.lng)
+
+  return places
+    .map((place) => {
+      const loc = normalizeLocationKey(place)
+      if (!loc.address) return null
+      const placeLat = toFiniteCoord(place.lat)
+      const placeLng = toFiniteCoord(place.lng)
+      const meters =
+        lat !== null && lng !== null && placeLat !== null && placeLng !== null
+          ? haversineMeters(lat, lng, placeLat, placeLng)
+          : null
+      const sameCity = Boolean(target.city) && target.city === loc.city
+      const sameArea =
+        sameCity || (meters !== null && meters <= SAME_AREA_METERS)
+      const sameAddress = sameCity && target.address === loc.address
+      const score = getSimilarityScore(candidate.name, place.name)
+      if (!sameAddress && !(sameArea && score >= SIMILAR_NAME_SCORE)) {
+        return null
+      }
+      return { place, rank: score + (sameAddress ? 1 : 0) }
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, limit)
+    .map((entry) => entry.place)
 }

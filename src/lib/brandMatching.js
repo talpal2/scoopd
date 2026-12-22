@@ -1,12 +1,5 @@
 import { PACKAGED_BRAND_CATALOG } from '../constants/iceCreamBrands'
 
-const VALID_MAKER_TYPES = new Set([
-  'parlor',
-  'packaged_brand',
-  'both',
-  'at_home',
-])
-
 const BRAND_SUFFIX_PATTERN =
   /\b(ice\s*cream|icecream|gelato|gelateria|creamery|parlor|parlour|frozen\s*yogurt|froyo|custard|sorbet|shoppe|shop|company|co)\b/g
 
@@ -29,10 +22,6 @@ export function normalizeBrandKey(value = '') {
 
   // Keep the original normalized key if stripping would wipe out the entire name
   return (stripped || base).replace(/\s+/g, ' ')
-}
-
-function normalizeMakerType(type) {
-  return VALID_MAKER_TYPES.has(type) ? type : 'packaged_brand'
 }
 
 function isCanonicalBrandRow(maker) {
@@ -119,7 +108,9 @@ export async function resolveCatalogBrandToMaker({
       .map(normalizeBrandKey)
       .filter(Boolean)
   )
-  const targetType = normalizeMakerType(entry?.type || entry?.maker_type)
+  // This row is the brand itself and has no address, so it is never a parlor.
+  // Its shops are saved separately, each with its own address.
+  const targetType = 'packaged_brand'
 
   const localCanonicalMatch = (makers || []).find(
     (m) =>
