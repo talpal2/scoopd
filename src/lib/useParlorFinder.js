@@ -1,7 +1,11 @@
 import { useCallback, useRef, useState } from 'react'
 import { getCurrentCoords } from './useNearbyParlors'
 import { geocodeLocationQuery, reverseGeocodeAddress } from './parlorSearch'
-import { buildAddressPreview, getSpotStreet } from './makerMatching'
+import {
+  buildAddressPreview,
+  getSpotStreet,
+  isSameMakerLocation,
+} from './makerMatching'
 
 const MAX_MATCHES = 6
 
@@ -87,18 +91,23 @@ export function useParlorFinder() {
     setMatches([])
     setSearching(true)
     try {
-      const saved = makers
-        .filter(
-          (m) =>
-            m.address && m.name.toLowerCase().includes(query.toLowerCase())
-        )
-        .map(toSavedMatch)
+      const savedMakers = makers.filter(
+        (m) => m.address && m.name.toLowerCase().includes(query.toLowerCase())
+      )
       const places = await geocodeLocationQuery(query, controller.signal, near)
       if (controller.signal.aborted) return
 
       const found = [
-        ...saved,
-        ...(places || []).map(toPlaceMatch).filter(Boolean),
+        ...savedMakers.map(toSavedMatch),
+        ...(places || [])
+          .map(toPlaceMatch)
+          .filter(
+            (place) =>
+              place &&
+              !savedMakers.some((m) =>
+                isSameMakerLocation(m, { ...place, address: place.street })
+              )
+          ),
       ].slice(0, MAX_MATCHES)
       setMatches(found)
       if (found.length === 0) {
