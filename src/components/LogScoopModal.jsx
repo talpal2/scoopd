@@ -1053,7 +1053,10 @@ export default function LogScoopModal({
     }
   }
 
-  async function handleCreateMaker({ confirmedNew = false } = {}) {
+  async function handleCreateMaker({
+    confirmedNew = false,
+    confirmedAddress = false,
+  } = {}) {
     if (creatingMaker) return
     setErrorMsg('')
     const cleanName = newMakerName.trim()
@@ -1136,11 +1139,16 @@ export default function LogScoopModal({
 
       let resolvedCoords = coordsSeed
       if (needsAddress && !resolvedCoords) {
-        const geoQuery = [cleanAddress, cleanCity, cleanCountry]
-          .filter(Boolean)
-          .join(', ')
+        const checked = confirmedAddress
+          ? null
+          : await finder.checkAddress({
+              address: cleanAddress,
+              city: cleanCity,
+              country: cleanCountry,
+            })
+        if (checked && !checked.known) return
         resolvedCoords =
-          (await resolveCityLevelCoords(geoQuery, '')) ||
+          checked?.coords ||
           (await resolveCityLevelCoords(cleanCity, cleanCountry))
       }
 
@@ -1545,7 +1553,7 @@ export default function LogScoopModal({
             onSelectDidYouMean={handleSelectExistingMaker}
             onNameChange={(val) => {
               setNewMakerName(val)
-              finder.clearDuplicates()
+              finder.clearChecks()
               setNewMakerCoords(null)
               setDidYouMeanDismissed(false)
             }}
@@ -1558,16 +1566,18 @@ export default function LogScoopModal({
             }}
             onAddressChange={(val) => {
               setNewMakerAddress(val)
-              finder.clearDuplicates()
+              finder.clearChecks()
+              setNewMakerCoords(null)
             }}
             onCityChange={(val) => {
               setNewMakerCity(val)
-              finder.clearDuplicates()
+              finder.clearChecks()
               setNewMakerCoords(null)
               setShowCityDropdown(true)
             }}
             onCountryChange={(val) => {
               setNewMakerCountry(val)
+              finder.clearChecks()
               setNewMakerCoords(null)
             }}
             onSearch={() =>
@@ -1581,6 +1591,9 @@ export default function LogScoopModal({
             onFindCurrentAddress={handleFindCurrentAddress}
             onSubmit={() => handleCreateMaker()}
             onConfirmNew={() => handleCreateMaker({ confirmedNew: true })}
+            onConfirmAddress={() =>
+              handleCreateMaker({ confirmedNew: true, confirmedAddress: true })
+            }
             cityDropdownRef={cityDropdownRef}
             showCityDropdown={showCityDropdown}
             onCityFocus={() => setShowCityDropdown(true)}

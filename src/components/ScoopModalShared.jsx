@@ -879,6 +879,7 @@ export function NewMakerForm({
   onFindCurrentAddress,
   onSubmit,
   onConfirmNew,
+  onConfirmAddress,
   cityDropdownRef,
   showCityDropdown = false,
   onCityFocus,
@@ -895,6 +896,7 @@ export function NewMakerForm({
     hasSearched,
     customOpen,
     duplicates,
+    addressUnknown,
   } = finder
   // Find it first; typing in a parlor by hand is the last resort
   const isFinding = needsAddress && !customOpen
@@ -1170,7 +1172,24 @@ export function NewMakerForm({
         </div>
       )}
 
-      {!isFinding && !duplicates && (
+      {showLocationControls && addressUnknown && !duplicates && (
+        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+          <p className="text-[11px] font-bold text-amber-900">
+            We can’t find that address on the map. Check the spelling, or tap
+            Find Location if you’re there now.
+          </p>
+          <button
+            type="button"
+            disabled={submitting || locating}
+            onClick={onConfirmAddress}
+            className="w-full py-2 text-xs font-bold text-amber-900 disabled:opacity-50"
+          >
+            {submitting ? 'Checking & Saving...' : 'The address is right, save it'}
+          </button>
+        </div>
+      )}
+
+      {!isFinding && !duplicates && !(showLocationControls && addressUnknown) && (
         <button
           type="button"
           disabled={submitting || locating}

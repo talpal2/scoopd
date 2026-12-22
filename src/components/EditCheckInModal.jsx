@@ -763,7 +763,10 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     return null
   }
 
-  async function handleCreateMaker({ confirmedNew = false } = {}) {
+  async function handleCreateMaker({
+    confirmedNew = false,
+    confirmedAddress = false,
+  } = {}) {
     if (creatingMaker) return
     setErrorMsg('')
     const cleanName = newMakerName.trim()
@@ -840,12 +843,21 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
       let coords = coordsSeed
       if (needsAddress && !coords) {
-        coords = await resolveCoordsForMaker({
-          name: cleanName,
-          address: cleanAddress,
-          city: cleanCity,
-          country: cleanCountry,
-        })
+        const checked = confirmedAddress
+          ? null
+          : await finder.checkAddress({
+              address: cleanAddress,
+              city: cleanCity,
+              country: cleanCountry,
+            })
+        if (checked && !checked.known) return
+        coords =
+          checked?.coords ||
+          (await resolveCoordsForMaker({
+            name: cleanName,
+            city: cleanCity,
+            country: cleanCountry,
+          }))
       }
 
       const parentMakerId = needsAddress
@@ -1290,7 +1302,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             submitLabel="Save & Select Location"
             onNameChange={(val) => {
               setNewMakerName(val)
-              finder.clearDuplicates()
+              finder.clearChecks()
               setNewMakerCoords(null)
             }}
             onTypeChange={(nextType) => {
@@ -1302,15 +1314,17 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             }}
             onAddressChange={(val) => {
               setNewMakerAddress(val)
-              finder.clearDuplicates()
+              finder.clearChecks()
+              setNewMakerCoords(null)
             }}
             onCityChange={(val) => {
               setNewMakerCity(val)
-              finder.clearDuplicates()
+              finder.clearChecks()
               setNewMakerCoords(null)
             }}
             onCountryChange={(val) => {
               setNewMakerCountry(val)
+              finder.clearChecks()
               setNewMakerCoords(null)
             }}
             onSearch={() =>
@@ -1324,6 +1338,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             onFindCurrentAddress={handleFindCurrentAddress}
             onSubmit={() => handleCreateMaker()}
             onConfirmNew={() => handleCreateMaker({ confirmedNew: true })}
+            onConfirmAddress={() =>
+              handleCreateMaker({ confirmedNew: true, confirmedAddress: true })
+            }
           />
         ) : (
           <MakerCombobox

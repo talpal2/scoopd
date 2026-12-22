@@ -35,9 +35,25 @@ function toFiniteCoord(value) {
   return Number.isFinite(num) ? num : null
 }
 
+/** Words like "scoop" say little about which shop it is, typos included. */
+function isGenericWord(word) {
+  if (MAKER_STOP_WORDS.has(word)) return true
+  if (word.length < 5) return false
+  for (const stop of MAKER_STOP_WORDS) {
+    if (
+      stop.length >= 5 &&
+      stop[0] === word[0] &&
+      levenshteinDistance(stop, word) === 1
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 function getDistinctiveTokens(value = '') {
   const tokens = normalizeForMatch(value).split(' ').filter(Boolean)
-  const filtered = tokens.filter((t) => !MAKER_STOP_WORDS.has(t))
+  const filtered = tokens.filter((t) => !isGenericWord(t))
   return filtered.length > 0 ? filtered : tokens
 }
 
@@ -255,6 +271,8 @@ export function buildAddressPreview({
   )
 }
 
+const SAME_STREET_SCORE = 0.8
+
 const ADDRESS_ABBREVIATIONS = {
   street: 'st',
   avenue: 'ave',
@@ -273,7 +291,14 @@ const ADDRESS_ABBREVIATIONS = {
   south: 's',
   east: 'e',
   west: 'w',
+  northeast: 'ne',
+  northwest: 'nw',
+  southeast: 'se',
+  southwest: 'sw',
 }
+
+// Left out when comparing street names, since maps and people often skip them
+const STREET_FILLER_WORDS = new Set(Object.values(ADDRESS_ABBREVIATIONS))
 
 function normalizeAddressKey(value = '') {
   return String(value || '')
@@ -285,6 +310,37 @@ function normalizeAddressKey(value = '') {
     .trim()
     .replace(/\s+/g, ' ')
     .replace(/[a-z]+/g, (word) => ADDRESS_ABBREVIATIONS[word] || word)
+}
+
+/** The words that name a street, without house number, direction or "St". */
+function getStreetNameWords(street) {
+  const words = normalizeAddressKey(street).split(' ').filter(Boolean)
+  const nameWords = words.filter(
+    (word) => !/^\d+[a-z]?$/.test(word) && !STREET_FILLER_WORDS.has(word)
+  )
+  // "Highway 101" has nothing else to go by
+  return nameWords.length > 0 ? nameWords : words
+}
+
+/** True if two addresses are on the same street, allowing small typos. */
+export function isSameStreet(a, b) {
+  const wordsA = getStreetNameWords(a)
+  const wordsB = getStreetNameWords(b)
+  if (wordsA.length === 0 || wordsB.length === 0) return false
+
+  // "12th" and "13th" look alike but are different streets
+  const numbered = (words) => words.filter((w) => /\d/.test(w)).join(' ')
+  if (numbered(wordsA) !== numbered(wordsB)) return false
+
+  const nameA = wordsA.join(' ')
+  const nameB = wordsB.join(' ')
+  const maxLen = Math.max(nameA.length, nameB.length)
+  return 1 - levenshteinDistance(nameA, nameB) / maxLen >= SAME_STREET_SCORE
+}
+
+/** False for addresses in other alphabets, which street matching can't read. */
+export function canCompareStreet(street) {
+  return !/[^\p{Script=Latin}\P{L}]/u.test(street)
 }
 
 export function normalizeLocationKey(maker = {}) {

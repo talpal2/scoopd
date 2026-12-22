@@ -1,14 +1,40 @@
 import { useCallback, useRef, useState } from 'react'
 import { getCurrentCoords } from './useNearbyParlors'
-import { geocodeLocationQuery, reverseGeocodeAddress } from './parlorSearch'
+import {
+  distanceMeters,
+  geocodeLocationQuery,
+  reverseGeocodeAddress,
+} from './parlorSearch'
 import {
   buildAddressPreview,
+  canCompareStreet,
   findLikelyDuplicates,
   getSpotStreet,
   isSameMakerLocation,
+  isSameStreet,
+  normalizeLocationKey,
 } from './makerMatching'
 
 const MAX_MATCHES = 6
+const CITY_RADIUS_METERS = 50000
+
+function isSameCity(a, b) {
+  const [cityA, cityB] = [a, b].map((city) => normalizeLocationKey({ city }).city)
+  return Boolean(cityA) && cityA === cityB
+}
+
+/** Maps can file an address under another city name, like Brooklyn or New York. */
+async function findNearCity(places, city, country) {
+  if (places.length === 0) return null
+  const query = [city, country].filter(Boolean).join(', ')
+  const [center] = (await geocodeLocationQuery(query)) || []
+  if (!center) return null
+  return places.find(
+    (place) =>
+      distanceMeters(center.lat, center.lng, place.lat, place.lng) <=
+      CITY_RADIUS_METERS
+  )
+}
 
 function toSavedMatch(maker) {
   return {
@@ -66,6 +92,8 @@ export function useParlorFinder() {
   const [customOpen, setCustomOpen] = useState(false)
   // Parlors a hand-typed one may already be: { matches, isExact }
   const [duplicates, setDuplicates] = useState(null)
+  // True when the map doesn't know the typed address
+  const [addressUnknown, setAddressUnknown] = useState(false)
   const controllerRef = useRef(null)
 
   const resetFinder = useCallback(() => {
@@ -78,11 +106,13 @@ export function useParlorFinder() {
     setHasSearched(false)
     setCustomOpen(false)
     setDuplicates(null)
+    setAddressUnknown(false)
   }, [])
 
   const openCustom = useCallback((open = true) => {
     setCustomOpen(open)
     setDuplicates(null)
+    setAddressUnknown(false)
     setMessage('')
   }, [])
 
@@ -136,7 +166,34 @@ export function useParlorFinder() {
     }
   }
 
-  const clearDuplicates = useCallback(() => setDuplicates(null), [])
+  const clearChecks = useCallback(() => {
+    setDuplicates(null)
+    setAddressUnknown(false)
+  }, [])
+
+  /**
+   * Looks a typed address up on the map. `known` is false when its street isn't
+   * there, which also shows the warning; `coords` is the address's pin.
+   */
+  async function checkAddress({ address, city, country }) {
+    setAddressUnknown(false)
+    if (!canCompareStreet(address)) return { known: true, coords: null }
+    const query = [address, city, country].filter(Boolean).join(', ')
+    const places = (await geocodeLocationQuery(query)) || []
+    const onStreet = places.filter((place) =>
+      isSameStreet(address, place.streetAddress)
+    )
+    const found =
+      onStreet.find((place) => isSameCity(city, place.city)) ||
+      (await findNearCity(onStreet, city, country))
+    if (found) {
+      return { known: true, coords: { lat: found.lat, lng: found.lng } }
+    }
+    setDuplicates(null)
+    setMessage('')
+    setAddressUnknown(true)
+    return { known: false, coords: null }
+  }
 
   /** Shows parlors the typed one may already be. True if there are any. */
   function checkDuplicates({ candidate, makers = [], spots = [] }) {
@@ -160,6 +217,7 @@ export function useParlorFinder() {
       return false
     }
     setMessage('')
+    setAddressUnknown(false)
     setDuplicates({
       isExact: Boolean(exact),
       matches: likely.map((place) =>
@@ -173,6 +231,7 @@ export function useParlorFinder() {
   async function findCurrentAddress() {
     setMessage('')
     setDuplicates(null)
+    setAddressUnknown(false)
     setLocating(true)
     try {
       const coords = await getCurrentCoords()
@@ -200,8 +259,10 @@ export function useParlorFinder() {
     hasSearched,
     customOpen,
     duplicates,
+    addressUnknown,
     checkDuplicates,
-    clearDuplicates,
+    checkAddress,
+    clearChecks,
     openCustom,
     resetFinder,
     searchByName,
