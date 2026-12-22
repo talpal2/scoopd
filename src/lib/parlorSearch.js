@@ -16,6 +16,8 @@ const PHOTON_URL = "https://photon.komoot.io/api/";
 const DEBUG_PARLOR_SEARCH = false;
 const QUOTA_COOLDOWN_MS = 1000 * 60 * 30;
 const MIN_PRIMARY_PARLOR_RESULTS = 5;
+const ENOUGH_PARLOR_RESULTS = 8;
+const OVERPASS_HEAD_START_MS = 2500;
 
 let geoapifyBlockedUntil = 0;
 let overtureBlockedUntil = 0;
@@ -738,19 +740,35 @@ export async function searchNearbyParlors({
   let nominatimResults = [];
 
   if (primaryResults.length < MIN_PRIMARY_PARLOR_RESULTS) {
+    // Overpass can take its full 10 seconds to answer. Give it a short head
+    // start, then ask Nominatim too, and only keep waiting if we need more.
+    const overpass = new AbortController();
+    const stopOverpass = () => overpass.abort();
+    signal?.addEventListener("abort", stopOverpass, { once: true });
+    if (signal?.aborted) stopOverpass();
+
     try {
-      overpassResults = await queryOverpassFallback({
+      const overpassSearch = queryOverpassFallback({
         lat,
         lng,
         radiusMeters,
-        signal,
-      });
-    } catch (err) {
-      if (err?.name === "AbortError" && signal?.aborted) throw err;
-    }
+        signal: overpass.signal,
+      })
+        .catch(() => [])
+        .then((items) => {
+          overpassResults = items;
+        });
+      await Promise.race([
+        overpassSearch,
+        new Promise((resolve) => {
+          setTimeout(resolve, OVERPASS_HEAD_START_MS);
+        }),
+      ]);
 
-    if (primaryResults.length + overpassResults.length < 8) {
-      try {
+      const countResults = () =>
+        primaryResults.length + overpassResults.length + nominatimResults.length;
+
+      if (!signal?.aborted && countResults() < ENOUGH_PARLOR_RESULTS) {
         nominatimResults = await queryNominatimFallback({
           lat,
           lng,
@@ -758,9 +776,15 @@ export async function searchNearbyParlors({
           query,
           signal,
         });
-      } catch (err) {
-        if (err?.name === "AbortError" && signal?.aborted) throw err;
       }
+      if (countResults() < ENOUGH_PARLOR_RESULTS) await overpassSearch;
+    } finally {
+      signal?.removeEventListener("abort", stopOverpass);
+      stopOverpass();
+    }
+
+    if (signal?.aborted) {
+      throw new DOMException("Search cancelled", "AbortError");
     }
   }
 
