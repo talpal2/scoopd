@@ -1,45 +1,193 @@
+# Scoop'd! — Complete AI Agent Handoff & File Reference
+
+## Pre-Edit Browser Check (Always Prompt First)
+Before starting any edits or making code changes, **always prompt the user to open these three tabs/windows in their browser**:
+1. **Supabase** (SQL Editor, Table Editor, Auth/RLS)
+2. **Vercel** (Project deployments & logs)
+3. **GitHub** (Repository branches, commits & PRs)
+
+---
+
+## 1. What Scoop'd! Is
+Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https://scoopd-mu.vercel.app/`) for logging, rating, and discovering ice cream scoops, parlors, and packaged pints with friends. It combines a social check-in feed, a Leaflet-powered nearby parlor map, user profiles with interactive Scoop'd Stack towers and World Scoop Maps, tiered/secret badge progression, and parlor-level rollup views.
+
+### Tech Stack
+- **Frontend:** React + Vite + Tailwind CSS (v4) + `lucide-react`
+- **Backend / Auth / DB:** Supabase (`@supabase/supabase-js`, email auth/recovery, PostgreSQL with `JSONB` columns like `flavor_breakdown` and `tasting_notes`)
+- **Maps & Search:** Leaflet + CARTO basemap tiles (`VITE_CARTO_API_KEY` optional) + Geoapify primary geocoding with automatic fallback providers (OpenStreetMap / Overpass API / Nominatim)
+- **Hosting & CI:** Vercel (auto-deploys from `main`) + GitHub Actions (Supabase free-tier keep-alive cron every 3 days)
+
+---
+
+## 2. What We Have Built & Recent Changes
+- **Multi-flavor & At Home check-ins:** Supports single scoops, combo ratings, and individual per-flavor ratings (`flavor_breakdown`), plus acquisition channels (`in_shop`, `parlor_takehome`, `retail`, `homemade`) and `"Scoop'd at Home!"` handling.
+- **Canonical brands & branch rollups:** Normalizes brand names (`normalizeBrandKey`), resolves catalog brands into canonical `makers` rows (`parent_maker_id: null`) with `23505` race recovery, deduplicates parlor locations (`isSameMakerLocation`), and rolls up branch visits/ratings (`getMakerRollupIds`).
+- **Mutual-follower friend tagging:** Loads mutual followers from `follows`, reads `check_in_tags` with joined `profiles`, and performs diffed inserts/deletes on save.
+- **Badge evaluation & attribution:** Evaluates tiered and standalone badges across 8 categories, computes chronological check-in-attributed badges (excluding `Social & Community Badges` from check-in attribution), syncs to `user_badges` via idempotent upsert, and queues unlock banners/history.
+- **Rating, decimal & date conventions:** `0.0`–`5.0` ratings in `0.5` steps (`sanitizeRating`), exact mean display for multi-flavor `individual` check-ins (preserving hundredths when non-zero, otherwise 1 decimal), and `Dec 14, 2026` date stamps derived from `created_at`.
+- **Card & modal UX:** Spread-out `ScoopCard` headers, click-propagation guards for interactive descendants, badge carousels/drawers, photo lightboxes, popped-out card modals, `Scoop!` reactions (toggle + long-press/count modal), inline/confirmed deletes, and parlor detail modals.
+
+---
+
+## 3. Core Files Reference (Detailed Breakdown)
+
+### Application Shell & Core Components
+- **`App_2.jsx` (`src/App.jsx`)** — Top-level auth/recovery flow, 3-tab navigation (`feed`, `nearby`, `profile`), paginated feed (`FEED_PAGE_SIZE = 25`), pull-to-refresh, `all`/`following` feed filters, badge unlock banner queue + `localStorage` history, feed badge map sync, notifications menu, and lazy-loaded modals.
+- **`ScoopCard.jsx` (`src/components/ScoopCard.jsx`)** — Feed check-in card with `Dec 14, 2026` stamps, flavor pills, parlor/At Home links, tagged mutuals, badge carousel + detail drawer, photo lightbox, popped-out modal, `Scoop!` reaction toggle/modal, comments, and owner edit/delete menu.
+- **`ScoopModalShared_4.jsx` (`src/components/ScoopModalShared.jsx`)** — Shared modal shell and field controls (`ModalShell`, `MakerToolbar`, `AtHomeMakerControls`, `AcquisitionChannelControls`, `NearbyParlorsPicker`, `MakerCombobox`, `NewMakerForm`, `RatingSlider`, `TastingNotesPicker`, `FriendTagPicker`, `PhotoUploadRow`) plus `formatStoreAddress`, `isCheckInAtHome`, `deriveAcquisitionChannel`, and `sanitizeRating`.
+- **`LogScoopModal_4.jsx` (`src/components/LogScoopModal.jsx`)** — Check-in creation modal for multi-flavor entries, At Home / acquisition channels, catalog/maker creation, mutual tags, and photo uploads; re-exports `SCOOPD_AT_HOME_LABEL`, `HOMEMADE_MAKER_NAME`, `isCheckInAtHome`, and `formatStoreAddress`.
+- **`EditCheckInModal_4.jsx` (`src/components/EditCheckInModal.jsx`)** — Check-in editing modal preserving original `created_at` while updating flavor rows, combo vs individual ratings, maker/At Home channel, coordinates, tags, notes, and photos.
+- **`TagMutualsPicker.jsx` (`src/components/TagMutualsPicker.jsx`)** — Standalone/alternative mutual-follower tag picker UI.
+- **`ConfirmModal.jsx` (`src/components/ConfirmModal.jsx`)** — Reusable confirmation dialog (`z-[1300]`) for destructive actions.
+- **`ProfileView.jsx` (`src/components/ProfileView.jsx`)** — Overview and Past Scoops tabs, stats grid, Following/Followers modal trigger, World Scoop Map modal trigger, interactive Scoop'd Stack tower with rating drill-down, badge display, and multi-facet past scoop filtering/editing/deleting.
+
+### Core Libraries & Constants
+- **`badgeAttribution_2.js` (`src/lib/badgeAttribution.js`)** — Chronologically sorts a user's check-ins, evaluates badge prefixes to attribute newly unlocked badges to specific `checkin_id`s (skipping `Social & Community Badges`), and upserts `public.user_badges` idempotently on `(user_id, badge_key)`.
+- **`badges_2.js` (`src/lib/badges.js`)** — Defines `BADGE_CATEGORIES` and `BADGE_DEFINITIONS` (tiered and standalone badges), `evaluateBadges`, `getBadgeUnlockKey`, and `detectNewBadgeUnlocks`.
+- **`brandMatching_2.js` (`src/lib/brandMatching.js`)** — Normalizes brand strings (`normalizeBrandKey`), searches/filters `PACKAGED_BRAND_CATALOG`, and resolves catalog entries to canonical `makers` rows (`resolveCatalogBrandToMaker`), handling `23505` race conditions.
+- **`checkinTags_2.js` (`src/lib/checkinTags.js`)** — Loads mutual followers (`loadMutualFollowers`), fetches check-in tags with profile joins (`getCheckInTags`), and diffs/syncs `check_in_tags` (`syncCheckInTags`).
+- **`flavorBreakdown_2.js` (`src/lib/flavorBreakdown.js`)** — Normalizes styles (`Hard Scoop` -> `Traditional Scoop`), extracts structured flavor entries (`getCheckInFlavorEntries`), and collects unique flavor names.
+- **`makerMatching_3.js` (`src/lib/makerMatching.js`)** — Fuzzy maker suggestions (`findDidYouMeanMakers`, `getSimilarityScore`), street address parsing (`extractStreetAddress`), coordinate/address deduplication (`isSameMakerLocation`), and branch rollup IDs (`getMakerRollupIds`).
+- **`iceCreamBrands.js` (`src/constants/iceCreamBrands.js`)** — Static `PACKAGED_BRAND_CATALOG` with aliases and maker types (`packaged_brand`, `both`) used for brand search and resolution.
+
+---
+
+## 4. Other Known Files in the Repository
+- **Config & PWA:** `index.html`, `public/apple-touch-icon.png`, `public/manifest.webmanifest`, `vercel.json`, `.github/workflows/keep-alive.yml`.
+- **Constants & Client:** `src/constants/iceCreamOptions.js` (`ICE_CREAM_STYLES`, `VESSELS`, `DEFAULT_TASTING_NOTES`), `src/lib/supabase.js`, `src/lib/parlorSearch.js`.
+- **Views & Modals:** `src/components/ParlorDetailModal.jsx` (`z-[1200]`), `src/components/FollowingListModal.jsx`, `src/components/FriendsModal.jsx`, `src/components/NotificationsMenu.jsx`, `src/components/NearbyParlorsView.jsx`.
+
+---
+
+## 5. Known Limitations, Edge Cases & Guardrails
+- **Versioned file naming in handoffs:** Core files in these batches use suffixes (`_2`, `_3`, `_4`) reflecting recent iterations; verify target import paths in `src/` before editing.
+- **Social badge attribution gap:** `Social & Community Badges` are intentionally excluded from `computeCheckInBadgeMap` and `ScoopCard` check-in attribution; do not expect per-check-in social badge tags.
+- **Client-side local time & offline/cache state:** Time-based secret badges (`Late Night Craving`, `Morning Brain Freeze`, `Lunch Dessert`, `Weekend Indulgence`) use browser local time, and badge unlock history relies on `localStorage` alongside `user_badges`.
+- **External geocoding/OSM variance:** Overpass/Nominatim/Geoapify responses vary in address formatting; preserve `AbortController`, parallel mirror racing, caching, and strict `1 mi` / `2 mi` radius filtering in `NearbyParlorsView`.
+- **Schema-first changes & security:** Apply DB columns, RPCs, or RLS policies in Supabase before pushing frontend changes; never hardcode secrets or commit `.env` files; always run `npm run build` before pushing to `main`.
+- **Never hardcode secrets:** Always read `import.meta.env.VITE_SUPABASE_URL` and `import.meta.env.VITE_SUPABASE_ANON_KEY` (and optional `import.meta.env.VITE_CARTO_API_KEY`). Never commit `.env` files or API keys.
+
+Old version of AGENTS.md (Dated Dec 14, 2026) below. Use the below to add context to yourself only.
+
 # Scoop'd! — Project Guide for AI Assistants
 
+## Pre-Edit Browser Check (Always Prompt First)
+Before starting any edits or making code changes, **always prompt the user to open these three tabs/windows in their browser**:
+1. **Supabase** (SQL Editor, Table Editor, Auth/RLS)
+2. **Vercel** (Project deployments & logs)
+3. **GitHub** (Repository branches, commits & PRs)
+
+---
+
 ## Overview
-Scoop'd! is a mobile-first Progressive Web App (PWA) for logging, rating, and discovering ice cream scoops, parlors, and pints with friends.
+Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https://scoopd-mu.vercel.app/`) for logging, rating, and discovering ice cream scoops, parlors, and pints with friends. It supports multi-flavor check-ins (both individual rated scoops and combo scoops), required Style and Vessel fields, exact fractional rating precision, `Dec 14, 2026` date stamps on check-ins, parlor-level detail views with interactive maps, tiered award badges, and social interactions (following, reactions, comments, notifications, and user profiles).
 
 ## Tech Stack
 - **Frontend:** React + Vite + Tailwind CSS (v4) + `lucide-react` icons
-- **Backend / Auth / DB:** Supabase (`@supabase/supabase-js`)
-- **Maps & Parlor Search:** Leaflet + OpenStreetMap / Overpass API / Nominatim
+- **Backend / Auth / DB:** Supabase (`@supabase/supabase-js`, built-in email auth/recovery without custom SMTP/domain, PostgreSQL with `JSONB` columns such as `flavor_breakdown`)
+- **Maps & Parlor Search:** Leaflet + CARTO basemap tiles (`VITE_CARTO_API_KEY` optional) + Geoapify primary geocoding with automatic fallback providers (OpenStreetMap / Overpass API / Nominatim)
 - **Hosting & CI:** Vercel (auto-deploys from `main`) + GitHub Actions (Supabase free-tier keep-alive cron)
 
-## Local Commands
-- `npm install` — Install dependencies
-- `npm run dev` — Start local Vite dev server (`http://localhost:5173`)
-- `npm run build` — Verify production bundle builds cleanly before pushing
+## Starting Localhost & Local Commands
+To run the app locally in your terminal:
+1. Open your terminal in the project root directory.
+2. Install dependencies (if needed):
+   ```bash
+   npm install
+
+```
+
+3. Start the Vite localhost dev server:
+```bash
+npm run dev
+
+```
+
+
+By default, Vite serves the app at `http://localhost:5173` (or the next available port printed in the terminal).
+4. Verify the production build before pushing:
+```bash
+npm run build
+
+```
+
+
+
+## Pushing Updates to Git
+
+Use these commands in the terminal when ready to commit and push updates:
+
+* Stage all source and `App.jsx` files, commit, and push to the current branch (`main`):
+```bash
+git add 'src/**/*.jsx' 'src/**/*.js' src/App.jsx && git commit -m "Update Scoop'd components and parlor detail view" && git push
+
+```
+
+
+* Stage all modified/tracked files (including `AGENTS.md` or config files if updated), commit with a custom message, and push:
+```bash
+git add -A && git commit -m "Your commit message here" && git push
+
+```
+
+
+* Check changed files first before staging:
+```bash
+git status -s
+
+```
+
+
 
 ## Key Repository Structure
-- `index.html` — Entry HTML with PWA meta tags, `manifest.webmanifest` link, and `/apple-touch-icon.png`
-- `public/apple-touch-icon.png` — Custom waffle cone app logo used for iOS Home Screen, login emblem, and app header
-- `public/manifest.webmanifest` — Web app manifest (`standalone` mode, pink theme)
-- `vercel.json` — SPA fallback rewrite (`/(.*)` -> `/index.html`) so client routes never 404 on refresh
-- `.github/workflows/keep-alive.yml` — Scheduled workflow (every 3 days) pinging Supabase REST API using repo secrets so the free-tier database stays active
-- `src/lib/supabase.js` — Initialized Supabase client (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`)
-- `src/App.jsx` — Auth flow, main 3-tab shell (`feed` | `nearby` | `profile`), feed filtering (`all` vs `following`), and lazy-loaded modals/views
-- `src/components/ScoopCard.jsx` — Feed card displaying check-in details, ratings, reactions, comments, and edit triggers
-- `src/components/LogScoopModal.jsx` — Modal for logging a new scoop check-in (accepts `initialMakerName` when launched from Nearby)
-- `src/components/EditCheckInModal.jsx` — Modal for editing/deleting an existing scoop check-in
-- `src/components/FriendsModal.jsx` — Search and follow/unfollow other scoopers
-- `src/components/ProfileView.jsx` — User stats, profile settings, and personal scoop history
-- `src/components/NearbyParlorsView.jsx` — Leaflet map + nearby ice cream parlor discovery
 
-## Supabase Data Model (Core Tables)
-- `profiles` — User profiles (`id`, `username`, `display_name`)
-- `follows` — Social graph (`follower_id`, `following_id`)
-- `makers` — Parlors and brands (`name`, `type`, `city`, `country`, coordinates)
-- `flavors` — Flavors tied to a maker (`name`, `base_style`, `maker_id`)
-- `check_ins` — User scoop logs/ratings linked to `profiles` and `flavors`
-- `reactions` & `comments` — Social interactions on `check_ins`
+* `index.html` — Entry HTML with PWA meta tags, `manifest.webmanifest` link, and `/apple-touch-icon.png`
+* `public/apple-touch-icon.png` — Custom waffle cone app logo used for iOS Home Screen, login emblem, and app header
+* `public/manifest.webmanifest` — Web app manifest (`standalone` mode, pink theme)
+* `vercel.json` — SPA fallback rewrite (`/(.*)` -> `/index.html`) so client routes never 404 on refresh
+* `.github/workflows/keep-alive.yml` — Scheduled workflow (every 3 days) pinging Supabase REST API using repo secrets so the free-tier database stays active
+* `src/lib/supabase.js` — Initialized Supabase client (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`)
+* `src/lib/flavorBreakdown.js` — Helper utilities for expanding and normalizing check-in flavor entries (`getCheckInFlavorEntries`), supporting `'individual'` and `'combo'` breakdown modes
+* `src/lib/parlorSearch.js` — Location geocoding (`geocodeLocationQuery`, Geoapify primary with automatic fallbacks) and parlor/OSM search helpers
+* `src/lib/badges.js` — Badge evaluation (`evaluateBadges`), categories, and unlock keys (`getBadgeUnlockKey`)
+* `src/App.jsx` — Auth flow, main 3-tab shell (`feed` | `nearby` | `profile`), paginated feed loading (`FEED_PAGE_SIZE = 25`), feed filtering (`all` vs `following`), top-bar notifications (capped at 10 items), and modals/views (`LogScoopModal`, `EditCheckInModal`, `FriendsModal`, `ProfileView`, `NearbyParlorsView`, `ParlorDetailModal`)
+* `src/components/ScoopCard.jsx` — Feed card displaying check-in details, `Dec 14, 2026` date stamps (`created_at`), individual/combo flavor pills, exact/average ratings, reactions (`Scoop!`), comments, edit/delete controls, and click-to-open parlor detail view (stopping propagation on interactive buttons/links/inputs)
+* `src/components/ParlorDetailModal.jsx` — Modal opened when clicking a check-in card or parlor link (`z-[1200]`); fetches parlor info and all check-ins via `flavors.maker_id`, resolves map coordinates with fallbacks (`makers.lat/lng` -> `check_ins.checkin_lat/lng` -> geocoding + persisting to `makers`), renders an interactive Leaflet map with "My Location" and "Pin" reset controls, aggregates and sorts flavors (`top` rated, `popular` / most logged, `recent`), filters check-ins by selected flavor, shows recent check-ins with `Dec 14, 2026` dates and exact unrounded averages, and provides a "Log a Scoop Here" CTA
+* `src/components/LogScoopModal.jsx` — Modal for logging a new scoop check-in with required **Style** and **Vessel** fields; exports `formatStoreAddress` and `isCheckInAtHome` and accepts `initialMakerName` and `selectedParlor`
+* `src/components/EditCheckInModal.jsx` — Modal for editing/deleting an existing scoop check-in with required **Style** and **Vessel** fields
+* `src/components/FollowingListModal.jsx` — Modal displaying a scooper's following/followers list with follow/follow-back toggles and profile selection
+* `src/components/FriendsModal.jsx` — Search and follow/unfollow other scoopers
+* `src/components/NotificationsMenu.jsx` — Top-bar notifications dropdown capped at 10 items
+* `src/components/ProfileHeaderCard.jsx` — Profile header card with full-width `Go-to:` order block (preventing narrow mobile mid-word wrapping), bio, avatar upload, and follow/edit controls
+* `src/components/BadgesSection.jsx` — Tiered and unlocked award badges section with single-line unlocked counter pill, category filter pills, and unseen badge indicators
+* `src/components/ProfileView.jsx` — User stats, profile settings, Scoop'd Stack (expanding multi-flavor check-ins into individual entries), award badges, and filterable/sortable past scoops history with dates
+* `src/components/NearbyParlorsView.jsx` — Leaflet map + nearby ice cream parlor discovery using strict `1 mi` and `2 mi` search radii
+
+## Supabase Data Model (Core Tables & Joins)
+
+* `profiles` — User profiles (`id`, `username`, `display_name`, `bio`, `go_to_order`, `avatar_url`)
+* `follows` — Social graph (`follower_id`, `following_id`)
+* `makers` — Parlors and brands (`id`, `name`, `type` such as `'parlor'` or `'packaged_brand'`, `address`, `city`, `country`, `lat`, `lng`)
+* `flavors` — Flavors tied to a maker (`id`, `name`, `base_style`, `maker_id`)
+* `check_ins` — User scoop logs/ratings linked to `profiles` and `flavors`, including `rating`, `vessel`, `comment`, `photo_url`, `tasting_notes`, `flavor_breakdown` (`JSONB` with `mode` and `items`), `location_label`, `checkin_lat`, `checkin_lng`, and `created_at`. Queries filtering by parlor use `flavors!inner` with `.eq('flavors.maker_id', resolvedMakerId)`
+* `reactions` & `comments` — Social interactions on `check_ins` (`checkin_id`, `user_id`, etc.)
+
+## Rating, Date & Formatting Conventions
+
+* **Never prematurely round multi-flavor or aggregate averages:** When a check-in has `flavor_breakdown?.mode === 'individual'` with multiple entries, compute the exact mean directly from the entry ratings rather than relying solely on a potentially rounded stored `check_ins.rating` (e.g., `4.5` and `4.0` -> `4.25`, displayed as `Avg 4.25 / 5.0`).
+* **Decimal formatting:** Preserve hundredths when present (`Math.round(roundedTwo * 100) % 10 !== 0` -> `.toFixed(2)`), and show one decimal place otherwise (`.toFixed(1)`), so `4.25` stays `4.25`, `4.5` shows `4.5`, and `4.0` shows `4.0`.
+* **Date stamp formatting:** Display check-in dates from `created_at` in `Dec 14, 2026` format (`month: 'short', day: 'numeric', year: 'numeric'`, `'en-US'`) without timestamps, preserving the original check-in date even if a check-in is edited.
+
+## UI & Card Layout Conventions
+
+* **Spread-out card header in `ScoopCard`:** Keep the top user/action/rating bar separated from full-width flavor pills and parlor address lines so multi-word flavor names and addresses are not squeezed into a narrow left column next to action/rating badges.
+* **Event propagation guard:** When making a card clickable to open `ParlorDetailModal`, ignore clicks originating inside interactive descendants (`button, a, input, textarea, select, form`) and call `e.stopPropagation()` on inline action buttons/links so profile navigation, reactions, comments, edits, and deletes never trigger unintended modal opens.
+* **Narrow mobile layout:** Keep full-width containers for long text fields like `Go-to:` order in `ProfileHeaderCard` and keep badge count pills (`whitespace-nowrap shrink-0`) on a single line in `BadgesSection`.
 
 ## Architecture Guardrails & Conventions
-1. **Never hardcode secrets:** Always read `import.meta.env.VITE_SUPABASE_URL` and `import.meta.env.VITE_SUPABASE_ANON_KEY`. Never commit `.env` files or API keys.
-2. **Preserve `NearbyParlorsView` performance patterns:** Keep `AbortController` request cancellation, parallel Overpass mirror racing (`Promise.any`), generous client timeouts, in-memory query caching, and local `useMemo` merging of Supabase `makers` with OSM results.
+
+1. **Never hardcode secrets:** Always read `import.meta.env.VITE_SUPABASE_URL` and `import.meta.env.VITE_SUPABASE_ANON_KEY` (and optional `import.meta.env.VITE_CARTO_API_KEY`). Never commit `.env` files or API keys.
+2. **Preserve `NearbyParlorsView` performance patterns:** Keep `AbortController` request cancellation, parallel Overpass mirror racing (`Promise.any`), generous client timeouts, in-memory query caching, strict `1 mi` and `2 mi` radius filters, and local `useMemo` merging of Supabase `makers` with OSM results.
 3. **Database changes come first:** Any new columns, views, or Row-Level Security (RLS) policies must be applied in the Supabase SQL Editor *before* pushing frontend code that queries them.
 4. **Mobile-first PWA UI:** Keep layouts constrained cleanly (`max-w-lg mx-auto`), maintain bottom tab navigation clearance (`pb-24`), and preserve the pink/amber color palette (`pink-500`/`600`, `amber-50`).
 5. **Deployment workflow:** Pushing to `main` automatically triggers a Vercel production build. For `.jsx`/`.css` edits, run `npm run build` locally first to catch syntax or bundling issues.
