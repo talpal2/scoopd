@@ -50,6 +50,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 - **`checkinTags_2.js` (`src/lib/checkinTags.js`)** — Loads mutual followers (`loadMutualFollowers`), fetches check-in tags with profile joins (`getCheckInTags`), and diffs/syncs `check_in_tags` (`syncCheckInTags`).
 - **`fetchAll.js` (`src/lib/fetchAll.js`)** — Loads complete lists from Supabase past its 1,000-rows-per-request limit (`fetchAllRows`), including lists looked up by many ids (`fetchAllByIds`).
 - **`flavorBreakdown_2.js` (`src/lib/flavorBreakdown.js`)** — Normalizes styles (`Hard Scoop` -> `Traditional Scoop`), extracts structured flavor entries (`getCheckInFlavorEntries`), and collects unique flavor names.
+- **`flavorName.js` (`src/lib/flavorName.js`)** — Title Case for flavor names (`toFlavorTitleCase`), used by both `LogScoopModal` and `EditCheckInModal` when the member leaves the flavor box and again on save. It only adds capitals (`PB&J` and `McConnell's` stay as typed), keeps small words lowercase (`Cookies and Cream`), and leaves the name alone if the member changes it back.
 - **`makerMatching_3.js` (`src/lib/makerMatching.js`)** — Fuzzy maker suggestions (`findDidYouMeanMakers`, `getSimilarityScore`), street address parsing (`extractStreetAddress`), coordinate/address deduplication (`isSameMakerLocation`), and branch rollup IDs (`getMakerRollupIds`).
 - **`iceCreamBrands.js` (`src/constants/iceCreamBrands.js`)** — Static `PACKAGED_BRAND_CATALOG` with aliases and maker types (`packaged_brand`, `both`) used for brand search and resolution.
 
