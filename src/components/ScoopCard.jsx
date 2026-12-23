@@ -113,6 +113,7 @@ export default function ScoopCard({
   const [showExpandedCard, setShowExpandedCard] = useState(popoutOnly)
   const [showBadgeDetail, setShowBadgeDetail] = useState(false)
   const [showAllExpandedBadges, setShowAllExpandedBadges] = useState(false)
+  const [expandedBadgeKey, setExpandedBadgeKey] = useState(null) // Badge whose details are open in the pop-out
   const [commentText, setCommentText] = useState('')
   const [postingComment, setPostingComment] = useState(false)
   const [reacting, setReacting] = useState(false)
@@ -266,6 +267,7 @@ export default function ScoopCard({
 
   function closeExpandedCard() {
     setMenuLocation(null)
+    setExpandedBadgeKey(null)
     setConfirmingDelete(false)
     setShowExpandedCard(false)
     onClosePopout?.()
@@ -283,12 +285,6 @@ export default function ScoopCard({
     if (earnedBadges.length <= 1) return
     setShowBadgeDetail(false)
     setActiveBadgeIndex((prev) => (prev + 1) % earnedBadges.length)
-  }
-
-  function handleSelectExpandedBadge(index) {
-    setActiveBadgeIndex(index)
-    setShowBadgeDetail(true)
-    if (!popoutOnly) closeExpandedCard()
   }
 
   function handleBadgeTouchStart(e) {
@@ -688,6 +684,8 @@ export default function ScoopCard({
   const expandedBadgesToShow = showAllExpandedBadges
     ? earnedBadges
     : earnedBadges.slice(0, 6)
+  const openExpandedBadge =
+    expandedBadgesToShow.find((badge) => (badge.key || badge.id) === expandedBadgeKey) || null
 
   return (
     <>
@@ -1020,15 +1018,20 @@ export default function ScoopCard({
                   )}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {expandedBadgesToShow.map((badge, index) => {
+                  {expandedBadgesToShow.map((badge) => {
                     const tierLabel = getBadgeTierLabel(badge)
+                    const badgeKey = badge.key || badge.id
+                    const isOpen = badgeKey === expandedBadgeKey
                     return (
                       <button
-                        key={badge.key || badge.id}
+                        key={badgeKey}
                         type="button"
-                        onClick={() => handleSelectExpandedBadge(index)}
-                        title={getBadgeDetailCopy(badge)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white hover:bg-pink-50 border border-pink-200 text-xs font-bold text-[#2c1810] transition"
+                        onClick={() => setExpandedBadgeKey(isOpen ? null : badgeKey)}
+                        aria-expanded={isOpen}
+                        title="View badge details"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white hover:bg-pink-50 border text-xs font-bold text-[#2c1810] transition ${
+                          isOpen ? 'border-[#3b2016]' : 'border-pink-200'
+                        }`}
                       >
                         <span aria-hidden="true">{badge.emoji || '🏅'}</span>
                         <span>{badge.name}</span>
@@ -1041,10 +1044,16 @@ export default function ScoopCard({
                     )
                   })}
                 </div>
-                {popoutOnly && showBadgeDetail && activeBadge && (
-                  <p className="rounded-lg bg-white/85 border border-pink-200/80 px-2.5 py-1.5 text-[11px] text-[#3b2016]">
-                    {activeBadge.name}: {getBadgeDetailCopy(activeBadge)}
-                  </p>
+                {openExpandedBadge && (
+                  <div className="rounded-lg bg-white/85 border border-pink-200/80 px-2.5 py-1.5 text-[11px] text-[#3b2016] flex items-start gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#5c3626]" />
+                    <span>
+                      {earnedBadges.length > 1 && (
+                        <span className="font-bold">{openExpandedBadge.name}: </span>
+                      )}
+                      {getBadgeDetailCopy(openExpandedBadge)}
+                    </span>
+                  </div>
                 )}
               </div>
             )}
