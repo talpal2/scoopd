@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
 import { Camera, Check, IceCream, Pencil, UserCheck, UserPlus, X } from 'lucide-react'
@@ -14,6 +14,8 @@ export default function ProfileHeaderCard({
   followingIds = [],
   onFollowChange,
   onProfileUpdated,
+  startEditing = false,
+  onEditingClosed,
 }) {
   const [displayName, setDisplayName] = useState('')
   const [bio, setBio] = useState('')
@@ -27,16 +29,22 @@ export default function ProfileHeaderCard({
   const [savedBanner, setSavedBanner] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
+  // Read when the profile loads, so a change to it alone never resets the form
+  const startEditingRef = useRef(startEditing)
+  useEffect(() => {
+    startEditingRef.current = startEditing
+  }, [startEditing])
+
   useEffect(() => {
     setDisplayName(profile?.display_name || '')
     setBio(profile?.bio || '')
     setGoToOrder(profile?.go_to_order || '')
     setAvatarUrl(profile?.avatar_url || '')
     setAvatarFile(null)
-    setIsEditing(false)
+    setIsEditing(isOwnProfile && startEditingRef.current)
     setSavedBanner(false)
     setErrorMsg('')
-  }, [profile, userId])
+  }, [profile, userId, isOwnProfile])
 
   useEffect(() => {
     if (!savedBanner) return
@@ -70,6 +78,8 @@ export default function ProfileHeaderCard({
     setAvatarFile(null)
     setErrorMsg('')
     setIsEditing(false)
+    startEditingRef.current = false
+    if (onEditingClosed) onEditingClosed()
   }
 
   async function handleToggleFollow() {
@@ -140,7 +150,9 @@ export default function ProfileHeaderCard({
       setAvatarFile(null)
       setIsEditing(false)
       setSavedBanner(true)
-      if (onProfileUpdated) onProfileUpdated()
+      startEditingRef.current = false
+      if (onEditingClosed) onEditingClosed()
+      if (onProfileUpdated) onProfileUpdated({ hasName: Boolean(displayName.trim()) })
     } catch (err) {
       setErrorMsg(err.message || 'Could not save profile.')
     } finally {
@@ -209,6 +221,7 @@ export default function ProfileHeaderCard({
           !isEditing && (
             <button
               type="button"
+              data-tour="edit-profile"
               onClick={handleStartEdit}
               className="px-3 py-1.5 rounded-xl border border-pink-200 bg-pink-50/60 hover:bg-pink-100/70 text-pink-700 text-xs font-bold flex items-center gap-1.5 shrink-0 transition cursor-pointer"
             >

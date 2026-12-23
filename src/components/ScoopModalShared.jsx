@@ -456,6 +456,7 @@ export function MakerToolbar({
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap sm:overflow-visible">
         <button
           type="button"
+          data-tour="find-near-me"
           aria-pressed={showNearbyPicker}
           onClick={onFindNearMe}
           className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1 transition-all duration-200 ${

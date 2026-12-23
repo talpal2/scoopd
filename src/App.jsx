@@ -3,6 +3,9 @@ import { supabase } from './lib/supabase'
 import { fetchAllByIds, fetchAllRows } from './lib/fetchAll'
 import ScoopCard from './components/ScoopCard'
 import NotificationsMenu from './components/NotificationsMenu'
+import GettingStartedCard from './components/GettingStartedCard'
+import WalkthroughTour, { TOUR_STOPS, WalkthroughWelcome } from './components/WalkthroughTour'
+import { useWalkthrough } from './lib/useWalkthrough'
 import {
   detectNewBadgeUnlocks,
   evaluateBadges,
@@ -141,6 +144,18 @@ export default function App() {
   const [editingCheckIn, setEditingCheckIn] = useState(null)
   const [selectedCheckInForParlor, setSelectedCheckInForParlor] = useState(null)
   const [openedScoop, setOpenedScoop] = useState(null)
+
+  const {
+    showWelcome,
+    showChecklist,
+    nameSaved,
+    markTourSeen,
+    closeChecklist,
+    markNameSaved,
+  } = useWalkthrough(session?.user)
+  // The tour stop being shown, or null when the tour is closed
+  const [tourStop, setTourStop] = useState(null)
+  const [startEditingProfile, setStartEditingProfile] = useState(false)
 
   const [checkIns, setCheckIns] = useState([])
   const [badgesByCheckInId, setBadgesByCheckInId] = useState({})
@@ -476,6 +491,8 @@ export default function App() {
         setViewedUserId(null)
         setSelectedCheckInForParlor(null)
         setOpenedScoop(null)
+        setTourStop(null)
+        setStartEditingProfile(false)
         setMyCheckIns([])
         setMyReactionsGivenCount(0)
         setMyCommentsGivenCount(0)
@@ -706,6 +723,44 @@ export default function App() {
     },
     [refreshFeedFromTop]
   )
+
+  function openLogScoop() {
+    setPrefilledMakerName('')
+    setSelectedParlor(null)
+    setShowLogModal(true)
+  }
+
+  function openTab(tab) {
+    setViewedUserId(null)
+    setStartEditingProfile(false)
+    setActiveTab(tab)
+  }
+
+  function openProfileEditor() {
+    openTab('profile')
+    setStartEditingProfile(true)
+    window.scrollTo({ top: 0 })
+  }
+
+  function goToTourStop(index) {
+    const { screen } = TOUR_STOPS[index]
+    if (screen === 'log') {
+      openLogScoop()
+    } else {
+      setShowLogModal(false)
+      openTab(screen)
+    }
+    window.scrollTo({ top: 0 })
+    setTourStop(index)
+  }
+
+  const endTour = useCallback(() => {
+    setTourStop(null)
+    setShowLogModal(false)
+    setViewedUserId(null)
+    setActiveTab('feed')
+    window.scrollTo({ top: 0 })
+  }, [])
 
   async function handleEmailAuth(e) {
     e.preventDefault()
@@ -1066,15 +1121,47 @@ export default function App() {
   const activeProfileId = viewedUserId || session.user.id
   const isViewingOwnProfile = activeProfileId === session.user.id
 
+  // Signing up fills in the username as the name, so that alone doesn't count
+  const hasOwnName =
+    nameSaved ||
+    Boolean(
+      profile?.display_name &&
+        profile.display_name !== session.user.user_metadata?.display_name &&
+        profile.display_name !== profile.username
+    )
+  const gettingStartedItems = [
+    {
+      label: 'Add your name',
+      hint: "So friends know who's behind the cone",
+      done: hasOwnName,
+      onOpen: openProfileEditor,
+    },
+    {
+      label: 'Add a picture',
+      hint: 'Optional, like sprinkles',
+      done: Boolean(profile?.avatar_url),
+      onOpen: openProfileEditor,
+    },
+    {
+      label: 'Log your first scoop',
+      hint: 'Flavor, place and rating',
+      done: myCheckIns.length > 0,
+      onOpen: openLogScoop,
+    },
+    {
+      label: 'Follow a fellow scooper',
+      hint: 'Their scoops fill your Feed',
+      done: followingIds.length > 0,
+      onOpen: () => setShowFriendsModal(true),
+    },
+  ]
+
   return (
     <div className="min-h-screen bg-amber-50/40 pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
       <header className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b border-pink-100 px-4 py-2.5 flex items-center justify-between max-w-lg mx-auto">
         <button
           type="button"
-          onClick={() => {
-            setViewedUserId(null)
-            setActiveTab('feed')
-          }}
+          onClick={() => openTab('feed')}
           className="flex items-center focus:outline-none"
           title="Go to Feed"
         >
@@ -1096,6 +1183,7 @@ export default function App() {
           />
           <button
             type="button"
+            data-tour="friends"
             onClick={() => setShowFriendsModal(true)}
             title="Fellow Scoopers"
             className="p-2 rounded-full border border-pink-100 bg-pink-50/60 hover:bg-pink-100 text-pink-700"
@@ -1104,11 +1192,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setPrefilledMakerName('')
-              setSelectedParlor(null)
-              setShowLogModal(true)
-            }}
+            onClick={openLogScoop}
             className="px-3 py-1.5 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-xs font-bold flex items-center gap-1 shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" /> Log Scoop
@@ -1230,6 +1314,13 @@ export default function App() {
                 Everyone
               </button>
             </div>
+
+            {showChecklist && tourStop === null && badgeContextHydrated && followingLoaded && profile && (
+              <GettingStartedCard
+                items={gettingStartedItems}
+                onClose={closeChecklist}
+              />
+            )}
 
             {followsNobody && (
               <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center shadow-sm">
@@ -1362,7 +1453,12 @@ export default function App() {
                 setViewedUserId(null)
                 setActiveTab('feed')
               }}
-              onProfileUpdated={() => void fetchProfile(session.user.id)}
+              onProfileUpdated={(details) => {
+                void fetchProfile(session.user.id)
+                if (details?.hasName) markNameSaved()
+              }}
+              startEditing={startEditingProfile}
+              onEditingClosed={() => setStartEditingProfile(false)}
               onOpenFriends={() => setShowFriendsModal(true)}
               onRefreshFeed={refreshFeedFromTop}
               onOpenCheckIn={handleOpenCheckIn}
@@ -1379,10 +1475,7 @@ export default function App() {
         <div className="max-w-lg mx-auto grid grid-cols-3">
           <button
             type="button"
-            onClick={() => {
-              setViewedUserId(null)
-              setActiveTab('feed')
-            }}
+            onClick={() => openTab('feed')}
             className={`pt-2.5 pb-1.5 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
               activeTab === 'feed' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
             }`}
@@ -1392,10 +1485,8 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setViewedUserId(null)
-              setActiveTab('nearby')
-            }}
+            data-tour="nearby-tab"
+            onClick={() => openTab('nearby')}
             className={`pt-2.5 pb-1.5 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
               activeTab === 'nearby' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
             }`}
@@ -1405,10 +1496,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setViewedUserId(null)
-              setActiveTab('profile')
-            }}
+            onClick={() => openTab('profile')}
             className={`pt-2.5 pb-1.5 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
               activeTab === 'profile' && isViewingOwnProfile
                 ? 'text-pink-600'
@@ -1491,6 +1579,27 @@ export default function App() {
             onClose={() => setShowFriendsModal(false)}
           />
         </Suspense>
+      )}
+
+      {showWelcome && tourStop === null && (
+        <WalkthroughWelcome
+          name={profile?.display_name || ''}
+          onStart={() => {
+            markTourSeen()
+            goToTourStop(0)
+          }}
+          onSkip={markTourSeen}
+        />
+      )}
+
+      {tourStop !== null && (
+        <WalkthroughTour
+          stopIndex={tourStop}
+          onNext={() =>
+            tourStop === TOUR_STOPS.length - 1 ? endTour() : goToTourStop(tourStop + 1)
+          }
+          onSkip={endTour}
+        />
       )}
 
       <Analytics />
