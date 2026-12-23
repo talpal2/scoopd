@@ -1085,16 +1085,6 @@ export default function App() {
           />
         </button>
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void handleGlobalRefresh()}
-            disabled={refreshing}
-            title="Refresh"
-            aria-label="Refresh"
-            className="p-2 rounded-full border border-pink-100 bg-white hover:bg-pink-50 text-gray-600 hover:text-pink-600 transition disabled:opacity-60"
-          >
-            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-pink-600' : ''}`} />
-          </button>
           <NotificationsMenu
             key={session.user.id}
             userId={session.user.id}
