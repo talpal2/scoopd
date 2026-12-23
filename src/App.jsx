@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { supabase } from './lib/supabase'
 import { getSignUpErrorMessage } from './lib/signUpError'
 import { fetchAllByIds, fetchAllRows } from './lib/fetchAll'
+import AuthScreen, { AuthField } from './components/AuthScreen'
 import ScoopCard from './components/ScoopCard'
 import NotificationsMenu from './components/NotificationsMenu'
 import ProfileSettingsMenu from './components/ProfileSettingsMenu'
@@ -888,253 +889,202 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-amber-50 text-pink-600 font-semibold">
-        Loading Scoop&apos;d!...
+      <div className="flex min-h-dvh items-center justify-center bg-cream">
+        <img
+          src="/apple-touch-icon.png"
+          alt="Loading Scoop'd!"
+          className="h-24 w-24 rounded-full object-cover shadow-xs motion-safe:animate-pulse"
+        />
       </div>
     )
   }
 
   if (isPasswordRecoveryMode) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-pink-50 via-amber-50 to-white flex flex-col justify-center px-6 py-12">
-        <div className="max-w-sm w-full mx-auto bg-white rounded-3xl shadow-lg border border-pink-100 p-7">
-          <div className="flex flex-col items-center text-center mb-6">
-            <img
-              src="/apple-touch-icon.png"
-              alt="Scoop'd!"
-              className="w-16 h-16 rounded-full object-cover shadow-md border border-pink-100 mb-3"
-            />
-            <h1 className="text-2xl font-extrabold text-gray-900 tracking-tight">Reset Password</h1>
-            <p className="text-sm text-gray-500 mt-1">Choose a new password for your account.</p>
-          </div>
-
+      <AuthScreen title="Reset password" subtitle="Choose a new password for your account.">
+        <form onSubmit={handleUpdateRecoveredPassword} className="space-y-4">
           {passwordUpdateError && (
-            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+            <p role="alert" className="notice-error">
               {passwordUpdateError}
-            </div>
+            </p>
           )}
-
           {passwordUpdateStatus && (
-            <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
+            <p role="status" className="notice-success">
               {passwordUpdateStatus}
+            </p>
+          )}
+
+          <AuthField
+            label="New password"
+            type="password"
+            autoComplete="new-password"
+            minLength={6}
+            placeholder="At least 6 characters"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+          />
+          <AuthField
+            label="Type it again"
+            type="password"
+            autoComplete="new-password"
+            minLength={6}
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+          />
+
+          <button
+            type="submit"
+            disabled={updatingPassword}
+            className="btn-primary mt-2 h-12 w-full text-base"
+          >
+            {updatingPassword ? 'Saving...' : 'Save new password'}
+          </button>
+        </form>
+      </AuthScreen>
+    )
+  }
+
+  if (!session && !isSignUp && showRecoveryForm) {
+    return (
+      <AuthScreen
+        title="Forgot something?"
+        subtitle="Enter your email to get back in."
+      >
+        <form onSubmit={handleAccountRecovery} className="space-y-4">
+          {recoveryError && (
+            <p role="alert" className="notice-error">
+              {recoveryError}
+            </p>
+          )}
+          {recoveryStatus && (
+            <div role="status" className="notice-success space-y-1">
+              <p>{recoveryStatus}</p>
+              {recoveredUsername && (
+                <p className="font-semibold">Username on file: @{recoveredUsername}</p>
+              )}
             </div>
           )}
 
-          <form onSubmit={handleUpdateRecoveredPassword} className="space-y-3">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">New Password</label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                placeholder="••••••••"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
-              />
-            </div>
+          <AuthField
+            label="Email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            value={recoveryEmail}
+            onChange={(e) => setRecoveryEmail(e.target.value)}
+          />
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Confirm New Password
-              </label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                placeholder="••••••••"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
-              />
-            </div>
+          <button
+            type="submit"
+            disabled={recoverySubmitting}
+            className="btn-primary mt-2 h-12 w-full text-base"
+          >
+            {recoverySubmitting ? 'Sending...' : 'Send recovery email'}
+          </button>
+        </form>
 
-            <button
-              type="submit"
-              disabled={updatingPassword}
-              className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white font-semibold text-sm shadow-sm transition disabled:opacity-50"
-            >
-              {updatingPassword ? 'Updating...' : 'Save New Password'}
-            </button>
-          </form>
-        </div>
-      </div>
+        <p className="mt-6 text-center">
+          <button
+            type="button"
+            onClick={() => {
+              setShowRecoveryForm(false)
+              setRecoveryError('')
+              setRecoveryStatus('')
+              setRecoveredUsername('')
+            }}
+            className="btn-text py-1 text-[15px]"
+          >
+            Back to log in
+          </button>
+        </p>
+      </AuthScreen>
     )
   }
 
   if (!session) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-pink-50 via-amber-50 to-white flex flex-col justify-center px-6 py-12">
-        <div className="max-w-sm w-full mx-auto bg-white rounded-3xl shadow-lg border border-pink-100 p-7">
-          <div className="flex flex-col items-center text-center mb-6">
-            <img
-              src="/apple-touch-icon.png"
-              alt="Scoop'd!"
-              className="w-20 h-20 rounded-full object-cover shadow-md border border-pink-100 mb-3"
-            />
-            <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">Scoop&apos;d!</h1>
-            <p className="text-sm text-gray-500 mt-1">Rate every cone, cup, and pint.</p>
-          </div>
-
-          {!isSignUp && showRecoveryForm ? (
-            <div>
-              <div className="mb-4">
-                <h2 className="text-base font-bold text-gray-900">Account Recovery</h2>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Enter your email address to recover your account and reset your password.
-                </p>
-              </div>
-
-              {recoveryError && (
-                <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                  {recoveryError}
-                </div>
-              )}
-
-              {recoveryStatus && (
-                <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-1">
-                  <p>{recoveryStatus}</p>
-                  {recoveredUsername && (
-                    <p className="font-semibold">
-                      Username on file: @{recoveredUsername}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              <form onSubmit={handleAccountRecovery} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">
-                    Email Address
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="you@example.com"
-                    value={recoveryEmail}
-                    onChange={(e) => setRecoveryEmail(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={recoverySubmitting}
-                  className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white font-semibold text-sm shadow-sm transition disabled:opacity-50"
-                >
-                  {recoverySubmitting ? 'Sending...' : 'Send Recovery Email'}
-                </button>
-              </form>
-
-              <p className="text-center text-xs text-gray-500 mt-5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowRecoveryForm(false)
-                    setRecoveryError('')
-                    setRecoveryStatus('')
-                    setRecoveredUsername('')
-                  }}
-                  className="text-pink-600 font-semibold hover:underline"
-                >
-                  Back to Log In
-                </button>
-              </p>
-            </div>
-          ) : (
-            <>
-              {authError && (
-                <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                  {authError}
-                </div>
-              )}
-
-              <form onSubmit={handleEmailAuth} className="space-y-3">
-                {isSignUp && (
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Username</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="cone_enthusiast"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
-                    />
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Email</label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="you@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Password</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
-                  />
-                </div>
-
-                {!isSignUp && (
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowRecoveryForm(true)
-                        setRecoveryEmail(email)
-                        setRecoveryError('')
-                        setRecoveryStatus('')
-                        setRecoveredUsername('')
-                        setAuthError('')
-                      }}
-                      className="text-xs font-semibold text-pink-600 hover:underline"
-                    >
-                      Forgot your Username or Password?
-                    </button>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full py-2.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white font-semibold text-sm shadow-sm transition disabled:opacity-50"
-                >
-                  {submitting ? 'Please wait...' : isSignUp ? 'Create Account' : 'Log In'}
-                </button>
-              </form>
-
-              <p className="text-center text-xs text-gray-500 mt-5">
-                {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSignUp(!isSignUp)
-                    setShowRecoveryForm(false)
-                    setAuthError('')
-                  }}
-                  className="text-pink-600 font-semibold hover:underline"
-                >
-                  {isSignUp ? 'Log In' : 'Sign Up'}
-                </button>
-              </p>
-            </>
+      <AuthScreen title="Scoop'd!" subtitle="Rate every cone, cup, and pint.">
+        <form onSubmit={handleEmailAuth} className="space-y-4">
+          {authError && (
+            <p role="alert" className="notice-error">
+              {authError}
+            </p>
           )}
-        </div>
-      </div>
+
+          {isSignUp && (
+            <AuthField
+              label="Username"
+              type="text"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="cone_enthusiast"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          )}
+          <AuthField
+            label="Email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <AuthField
+            label="Password"
+            type="password"
+            autoComplete={isSignUp ? 'new-password' : 'current-password'}
+            minLength={6}
+            placeholder={isSignUp ? 'At least 6 characters' : undefined}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-primary mt-2 h-12 w-full text-base"
+          >
+            {submitting ? 'Please wait...' : isSignUp ? 'Create account' : 'Log in'}
+          </button>
+        </form>
+
+        {!isSignUp && (
+          <p className="mt-4 text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setShowRecoveryForm(true)
+                setRecoveryEmail(email)
+                setRecoveryError('')
+                setRecoveryStatus('')
+                setRecoveredUsername('')
+                setAuthError('')
+              }}
+              className="py-1 text-sm text-muted hover:text-ink"
+            >
+              Forgot your username or password?
+            </button>
+          </p>
+        )}
+
+        <p className="mt-8 text-center text-[15px] text-muted">
+          {isSignUp ? 'Already have an account?' : 'New here?'}{' '}
+          <button
+            type="button"
+            onClick={() => {
+              setIsSignUp(!isSignUp)
+              setShowRecoveryForm(false)
+              setAuthError('')
+            }}
+            className="btn-text py-1 text-[15px]"
+          >
+            {isSignUp ? 'Log in' : 'Create an account'}
+          </button>
+        </p>
+      </AuthScreen>
     )
   }
 
