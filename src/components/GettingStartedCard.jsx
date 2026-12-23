@@ -15,7 +15,7 @@ export default function GettingStartedCard({ items, onClose }) {
           <p className="text-[13px] text-muted mt-0.5">
             {allDone
               ? 'Tap the X to put this list away. Happy scooping!'
-              : `${doneCount} of ${items.length} scooped. Do these any time, or not at all.`}
+              : `${doneCount} of ${items.length} scoop'd. Do these any time, or not at all.`}
           </p>
         </div>
         <button

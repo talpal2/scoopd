@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { searchNearbyParlors } from './parlorSearch'
+import { findNearbyShops } from './nearbyShops'
 
 const NEARBY_RADIUS_METERS = 3219
 const MAX_NEARBY_SPOTS = 12
@@ -53,13 +53,13 @@ export function useNearbyParlors() {
       const coords = await getCurrentCoords()
       if (controller.signal.aborted) return
       setNearbyCoords(coords)
-      const payload = await searchNearbyParlors({
+      const found = await findNearbyShops({
         ...coords,
         radiusMeters: NEARBY_RADIUS_METERS,
         signal: controller.signal,
       })
       if (controller.signal.aborted) return
-      const spots = (payload?.results || []).slice(0, MAX_NEARBY_SPOTS)
+      const spots = found.slice(0, MAX_NEARBY_SPOTS)
       setNearbyParlors(spots)
       if (spots.length > 0) {
         loadedRef.current = true

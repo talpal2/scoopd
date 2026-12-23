@@ -2,14 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { LocateFixed, MapPin, Plus, Search } from "lucide-react";
-import { supabase } from "../lib/supabase";
-import { fetchAllByIds } from "../lib/fetchAll";
-import { isSameMakerLocation } from "../lib/makerMatching";
-import { RatingScoop } from "./FlavorDisplay";
-import {
-  geocodeLocationQuery,
-  searchNearbyParlors,
-} from "../lib/parlorSearch";
+import { findNearbyShops } from "../lib/nearbyShops";
+import { geocodeLocationQuery } from "../lib/parlorSearch";
 
 const DEFAULT_CENTER = { lat: 40.1106, lng: -88.2073, label: "Champaign–Urbana, IL" };
 const RADIUS_OPTIONS = [
@@ -34,6 +28,12 @@ function matchesSearch(spot, query) {
     .includes(query.trim().toLowerCase());
 }
 
+function getScooperText(spot) {
+  const count = spot.scooperCount || 0;
+  if (count === 0) return "";
+  return `${count} ${count === 1 ? "person" : "people"} scoop'd here`;
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replaceAll("&", "&amp;")
@@ -45,8 +45,6 @@ function escapeHtml(value) {
 
 export default function NearbyParlorsView({
   onSelectParlor,
-  onSelectUser,
-  followingIds = [],
   initialCenter = null,
   refreshKey = 0,
 }) {
@@ -70,123 +68,6 @@ export default function NearbyParlorsView({
   const [geocoding, setGeocoding] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
-
-  const [friendCheckIns, setFriendCheckIns] = useState([]);
-
-  useEffect(() => {
-    const cleanFollowing = Array.from(new Set((followingIds || []).filter(Boolean)));
-    if (cleanFollowing.length === 0) {
-      setFriendCheckIns([]);
-      return;
-    }
-
-    let active = true;
-    fetchAllByIds(cleanFollowing, (ids) =>
-      supabase
-        .from("check_ins")
-        .select(`
-          id,
-          user_id,
-          rating,
-          created_at,
-          profiles (id, username, display_name),
-          flavors (
-            name,
-            makers (id, parent_maker_id, name, address, city, country, lat, lng)
-          )
-        `)
-        .in("user_id", ids)
-        .order("created_at", { ascending: false })
-        .order("id")
-    ).then(({ data, error }) => {
-      if (!active || error) return;
-      // Newest first, because the first scoop seen per friend is their latest flavor
-      setFriendCheckIns(
-        data.sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-      );
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [followingIds]);
-
-  const friendVisitBuckets = useMemo(() => {
-    const grouped = new Map();
-
-    for (const row of friendCheckIns) {
-      const maker = row?.flavors?.makers;
-      if (!maker?.id || !maker?.name) continue;
-
-      const groupKey = maker.parent_maker_id || maker.id;
-
-      if (!grouped.has(groupKey)) {
-        grouped.set(groupKey, {
-          maker,
-          parentMakerId: maker.parent_maker_id || null,
-          makerName: maker.name.trim(),
-          byUser: new Map(),
-          totalScoops: 0,
-        });
-      }
-
-      const bucket = grouped.get(groupKey);
-      bucket.totalScoops += 1;
-
-      const uid = row.user_id;
-      const numericRating = Number(row.rating);
-      const existingFriend = bucket.byUser.get(uid);
-
-      if (!existingFriend) {
-        bucket.byUser.set(uid, {
-          userId: uid,
-          username: row.profiles?.username || "scooper",
-          displayName: row.profiles?.display_name || row.profiles?.username || "Scooper",
-          scoopCount: 1,
-          topRating: Number.isFinite(numericRating) ? numericRating : null,
-          latestFlavor: row.flavors?.name || "",
-        });
-      } else {
-        existingFriend.scoopCount += 1;
-        if (
-          Number.isFinite(numericRating) &&
-          (existingFriend.topRating === null || numericRating > existingFriend.topRating)
-        ) {
-          existingFriend.topRating = numericRating;
-        }
-      }
-    }
-
-    return Array.from(grouped.values()).map((bucket) => ({
-      maker: bucket.maker,
-      parentMakerId: bucket.parentMakerId,
-      makerName: bucket.makerName,
-      totalScoops: bucket.totalScoops,
-      friends: Array.from(bucket.byUser.values()),
-    }));
-  }, [friendCheckIns]);
-
-  const getFriendsForSpot = useCallback(
-    (spot) => {
-      if (!spot?.name) return null;
-
-      const candidate = {
-        name: spot.name,
-        address: spot.street || spot.address || "",
-        city: spot.city || "",
-        country: spot.country || "",
-        lat: spot.lat,
-        lng: spot.lng,
-      };
-
-      return (
-        friendVisitBuckets.find((bucket) =>
-          isSameMakerLocation(candidate, bucket.maker)
-        ) || null
-      );
-    },
-    [friendVisitBuckets]
-  );
 
   const visibleSpots = useMemo(() => {
     // Typing only narrows what's already loaded, so it never needs a lookup
@@ -258,28 +139,21 @@ export default function NearbyParlorsView({
       if (typeof spot.lat !== "number" || typeof spot.lng !== "number") return;
 
       const isSelected = spot.id === selectedSpotId;
-      const friendVisit = getFriendsForSpot(spot);
-      const hasFriendVisit = Boolean(friendVisit && friendVisit.friends.length > 0);
+      const scooperText = getScooperText(spot);
 
       const marker = L.circleMarker([spot.lat, spot.lng], {
-        radius: isSelected ? 10 : hasFriendVisit ? 9 : 8,
-        color: isSelected ? "#9d174d" : hasFriendVisit ? "#db2777" : "#be185d",
-        weight: isSelected || hasFriendVisit ? 3 : 2,
+        radius: isSelected ? 10 : scooperText ? 9 : 8,
+        color: isSelected ? "#9d174d" : scooperText ? "#db2777" : "#be185d",
+        weight: isSelected || scooperText ? 3 : 2,
         fillColor: isSelected ? "#f472b6" : "#ec4899",
         fillOpacity: 0.9,
       });
 
-      const friendSummary = hasFriendVisit
-        ? `${friendVisit.friends.length} ${
-            friendVisit.friends.length === 1 ? "friend" : "friends"
-          } scooped here (${friendVisit.friends.map((f) => `@${f.username}`).join(", ")})`
-        : "";
-
       const popupLines = [
         `<strong>${escapeHtml(spot.name)}</strong>`,
         spot.category ? `<div>${escapeHtml(spot.category)}</div>` : "",
-        friendSummary
-          ? `<div style="margin-top:3px;font-weight:700;color:#be185d">${escapeHtml(friendSummary)}</div>`
+        scooperText
+          ? `<div style="margin-top:3px;font-weight:700;color:#be185d">${escapeHtml(scooperText)}</div>`
           : "",
         spot.distanceLabel ? `<div>${escapeHtml(spot.distanceLabel)} away</div>` : "",
         spot.address ? `<div>${escapeHtml(spot.address)}</div>` : "",
@@ -298,7 +172,7 @@ export default function NearbyParlorsView({
 
       marker.addTo(markersLayer);
     });
-  }, [center, visibleSpots, selectedSpotId, getFriendsForSpot]);
+  }, [center, visibleSpots, selectedSpotId]);
 
   const runParlorSearch = useCallback(
     async ({ targetCenter, targetRadius, forceRefresh = false }) => {
@@ -320,7 +194,7 @@ export default function NearbyParlorsView({
       setStatusMessage("Searching nearby parlors...");
 
       try {
-        const payload = await searchNearbyParlors({
+        const nextResults = await findNearbyShops({
           lat: targetCenter.lat,
           lng: targetCenter.lng,
           radiusMeters: targetRadius,
@@ -328,8 +202,6 @@ export default function NearbyParlorsView({
           signal: controller.signal,
         });
         if (searchControllerRef.current !== controller) return;
-
-        const nextResults = payload.results;
 
         setSpots(nextResults);
         setSelectedSpotId((prev) =>
@@ -597,7 +469,7 @@ export default function NearbyParlorsView({
         <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-white shadow-xs">
           {visibleSpots.map((spot) => {
             const isSelected = spot.id === selectedSpotId;
-            const friendVisit = getFriendsForSpot(spot);
+            const scooperText = getScooperText(spot);
             const badge = formatSpotBadgeLabel(spot);
 
             return (
@@ -649,34 +521,8 @@ export default function NearbyParlorsView({
                   </div>
                 </div>
 
-                {friendVisit && friendVisit.friends.length > 0 && (
-                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
-                    <span className="text-muted">
-                      {friendVisit.friends.length}{" "}
-                      {friendVisit.friends.length === 1 ? "friend" : "friends"} scooped here
-                    </span>
-                    {friendVisit.friends.map((friend) => (
-                      <button
-                        key={friend.userId}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (typeof onSelectUser === "function") {
-                            onSelectUser(friend.userId);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 font-semibold text-ink hover:text-berry"
-                      >
-                        @{friend.username}
-                        {friend.topRating !== null && (
-                          <>
-                            <RatingScoop rating={friend.topRating} className="ml-0.5 h-3.5 w-3.5" />
-                            <span className="tabular-nums">{friend.topRating.toFixed(1)}</span>
-                          </>
-                        )}
-                      </button>
-                    ))}
-                  </div>
+                {scooperText && (
+                  <p className="mt-2 text-[13px] font-semibold text-berry">{scooperText}</p>
                 )}
               </li>
             );

@@ -181,6 +181,7 @@ git status -s
 * `src/lib/supabase.js` — Initialized Supabase client (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`)
 * `src/lib/flavorBreakdown.js` — Helper utilities for expanding and normalizing check-in flavor entries (`getCheckInFlavorEntries`), supporting `'individual'` and `'combo'` breakdown modes
 * `src/lib/parlorSearch.js` — Location geocoding (`geocodeLocationQuery`, Geoapify primary with automatic fallbacks) and nearby shop search (`searchNearbyParlors`)
+* `src/lib/nearbyShops.js` — `findNearbyShops`, the list shown in Nearby and Add New: map shops plus parlors members have logged (from `makers`, no map lookup), with repeats joined. Logged parlors skip the ice cream filter. Each shop has `scooperCount`, the number of members (not only friends) who logged there, shown as "3 people scoop'd here" with no names or ratings. The app's word is "scoop'd", never "scooped"
 * `src/lib/iceCreamFilter.js` — The one place that decides what counts as an ice cream shop (`isIceCreamShop`), used by Nearby and Add New
 * `src/lib/placeCache.js` — Saves map lookups on the device so the free limits last
 * `src/lib/badges.js` — Badge evaluation (`evaluateBadges`), categories, and unlock keys (`getBadgeUnlockKey`)

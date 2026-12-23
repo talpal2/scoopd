@@ -1360,10 +1360,7 @@ export default function App() {
             }
           >
             <NearbyParlorsView
-              currentUserId={session.user.id}
-              followingIds={followingIds}
               refreshKey={refreshKey}
-              onSelectUser={handleOpenUserProfile}
               onSelectParlor={(parlor) => {
                 setPrefilledMakerName(parlor.name)
                 setSelectedParlor(parlor)
