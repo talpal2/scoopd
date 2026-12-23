@@ -68,7 +68,7 @@ export default function ScoopReactionButton({
           hasScooped ? 'hover:bg-pink-700' : 'hover:bg-pink-200'
         }`}
       >
-        <ScooperIcon className="w-6 h-6" iceCream={hasScooped ? '#FF9CC6' : '#FFFFFF'} />
+        <ScooperIcon className="w-6 h-6" bowl={hasScooped ? '#FF9CC6' : '#FFFFFF'} />
         Scoop!
       </button>
       {count > 0 && (

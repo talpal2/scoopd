@@ -62,11 +62,13 @@ export function FlavorList({ flavors, ratedSeparately, showAll = false }) {
         {visible.map((flavor, idx) => (
           <li
             key={`${flavor.name}-${idx}`}
-            className="flex items-start gap-2.5 py-2 text-base leading-snug text-ink first:pt-0 last:pb-0"
+            className="flex items-start gap-3 py-2 text-base leading-snug text-ink first:pt-0 last:pb-0"
           >
-            <RatingScoop rating={flavor.rating} className="mt-[3px] w-4 h-4" />
             <span className="min-w-0 flex-1 font-semibold break-words">{flavor.name}</span>
-            <span className="font-bold tabular-nums">{formatRating(flavor.rating)}</span>
+            <span className="flex shrink-0 items-center gap-1.5 font-bold tabular-nums">
+              <RatingScoop rating={flavor.rating} />
+              {formatRating(flavor.rating)}
+            </span>
           </li>
         ))}
       </ul>

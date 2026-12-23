@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { formatRating } from '../lib/flavorBreakdown'
-import { FlavorCone, RatingScoop } from './FlavorDisplay'
+import { FlavorCone, FlavorList, RatingScoop } from './FlavorDisplay'
 import { formatStoreAddress } from './LogScoopModal'
 
 function ScoopMenu({ deleting, onEdit, onDelete }) {
@@ -96,8 +96,8 @@ function ScoopMenu({ deleting, onEdit, onDelete }) {
 }
 
 // One logged scoop on a profile: used by the Past Scoops tab and the Scoop'd Stack list.
-// `flavors` is [{ name, rating }], one bubble each, already in the order to show. The bubbles
-// carry their own rating only when `ratedSeparately`. `inset` is for cards inside another card.
+// `flavors` and `ratedSeparately` come from `getFlavorSummary`, and show as they do on the
+// Feed. `inset` is for cards inside another card.
 export default function PastScoopCard({
   item,
   flavors,
@@ -126,7 +126,7 @@ export default function PastScoopCard({
     : ''
 
   function handleCardClick(e) {
-    if (e.target.closest('button, a, input, form, ul')) return
+    if (e.target.closest('button, a, input, form')) return
     onOpen?.()
   }
 
@@ -168,22 +168,7 @@ export default function PastScoopCard({
         {canManage && <ScoopMenu deleting={deleting} onEdit={onEdit} onDelete={onDelete} />}
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
-        {flavors.map((flavor, idx) => (
-          <span
-            key={`${flavor.name}-${idx}`}
-            className={`inline-flex max-w-full items-center gap-1.5 rounded-2xl px-2.5 py-1 text-sm font-medium leading-snug text-ink ${
-              inset ? 'bg-white' : 'bg-blush'
-            }`}
-          >
-            {ratedSeparately && <RatingScoop rating={flavor.rating} className="h-3.5 w-3.5" />}
-            <span className="min-w-0 break-words">{flavor.name}</span>
-            {ratedSeparately && (
-              <span className="shrink-0 font-bold tabular-nums">{formatRating(flavor.rating)}</span>
-            )}
-          </span>
-        ))}
-      </div>
+      <FlavorList flavors={flavors} ratedSeparately={ratedSeparately} />
 
       {details.length > 0 && (
         <p className="text-[13px] leading-snug text-muted">{details.join(' · ')}</p>

@@ -85,7 +85,7 @@ export default function PastScoopSocialRow({
       </div>
 
       {showComments && (
-        <div className="space-y-2.5 border-t border-line pt-3">
+        <div onClick={(e) => e.stopPropagation()} className="space-y-2.5 border-t border-line pt-3">
           {comments.length === 0 ? (
             <p className="text-sm text-muted">No comments yet.</p>
           ) : (
