@@ -7,6 +7,7 @@ import {
   geocodeLocationQuery,
   reverseGeocodeAddress,
 } from '../lib/parlorSearch'
+import { getFlavorNameCorrection, getTidyFlavorName } from '../lib/flavorName'
 import { useNearbyParlors } from '../lib/useNearbyParlors'
 import { useParlorFinder } from '../lib/useParlorFinder'
 import { ICE_CREAM_STYLES, VESSELS } from '../constants/iceCreamOptions'
@@ -60,6 +61,7 @@ function createFlavorEntry(overrides = {}) {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     name: '',
+    keepName: null,
     baseStyle: ICE_CREAM_STYLES[0] || '',
     selectedFlavorId: null,
     similarFlavors: [],
@@ -1030,6 +1032,17 @@ export default function LogScoopModal({
     )
   }
 
+  function handleFlavorNameBlur(entry) {
+    // A suggested flavor keeps the name it is already saved under
+    if (entry.selectedFlavorId) return
+    const correction = getFlavorNameCorrection(entry)
+    if (correction) updateFlavorEntry(entry.id, correction)
+  }
+
+  function getFlavorNameToSave(entry) {
+    return entry.selectedFlavorId ? entry.name.trim() : getTidyFlavorName(entry)
+  }
+
   function handleAddFlavor() {
     setFlavors((prev) => [
       ...prev,
@@ -1365,7 +1378,7 @@ export default function LogScoopModal({
       if (isMultiFlavor && ratingMode === 'individual') {
         const resolvedItems = []
         for (const entry of flavors) {
-          const cleanName = entry.name.trim()
+          const cleanName = getFlavorNameToSave(entry)
           const safeFlavorRating = sanitizeRating(entry.rating, 4.0)
           const flavorId = await resolveFlavorId(entry, cleanName)
           resolvedItems.push({
@@ -1394,7 +1407,7 @@ export default function LogScoopModal({
         if (checkinError) throw checkinError
         createdCheckInId = created?.id
       } else if (isMultiFlavor && ratingMode === 'combo') {
-        const comboName = flavors.map((f) => f.name.trim()).join(' + ')
+        const comboName = flavors.map(getFlavorNameToSave).join(' + ')
         const flavorId = await resolveFlavorId(flavors[0], comboName)
         const safeComboRating = sanitizeRating(comboRating, 4.0)
 
@@ -1421,7 +1434,7 @@ export default function LogScoopModal({
         if (checkinError) throw checkinError
         createdCheckInId = created?.id
       } else {
-        const singleName = flavors[0].name.trim()
+        const singleName = getFlavorNameToSave(flavors[0])
         const flavorId = await resolveFlavorId(flavors[0], singleName)
         const safeSingleRating = sanitizeRating(flavors[0].rating, 4.0)
 
@@ -1758,6 +1771,7 @@ export default function LogScoopModal({
                     selectedFlavorId: null,
                   })
                 }
+                onBlur={() => handleFlavorNameBlur(entry)}
                 className={`w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm ${
                   isMultiFlavor && ratingMode === 'individual'
                     ? 'sm:col-span-2'

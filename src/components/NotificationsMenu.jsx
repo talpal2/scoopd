@@ -406,7 +406,7 @@ export default function NotificationsMenu({
     setLoading(false)
   }, [userId, fetchSocialNotifications])
 
-  // Loads on open of the app, on Refresh (button or pull-to-refresh), and on a new badge
+  // Loads on open of the app, on pull-to-refresh, and on a new badge
   useEffect(() => {
     void loadSocialNotifications()
   }, [loadSocialNotifications, refreshKey, badgeUnlocks])
