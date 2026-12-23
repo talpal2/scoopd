@@ -60,6 +60,10 @@
     @apply rounded-2xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700;
   }
 
+  .notice-success {
+    @apply rounded-2xl bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800;
+  }
+
   .rating-slider {
     @apply h-2 w-full cursor-pointer appearance-none rounded-full;
   }
