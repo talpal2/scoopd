@@ -6,14 +6,14 @@ export const TOUR_STOPS = [
   {
     target: 'edit-profile',
     screen: 'profile',
-    title: 'Put a cherry on top',
-    body: "Add your name so friends know who's behind the cone. A picture is optional.",
+    title: "Who's Scoop'n?",
+    body: "Add an optional name and picture so friends know who's behind the cone.",
   },
   {
     target: 'find-near-me',
     screen: 'log',
-    title: 'Log a scoop',
-    body: 'Log the place, the flavor and your rating before it melts. Find Near Me lists shops around you. It will ask to use your location. You can say no and search by name instead.',
+    title: 'Log a Scoop',
+    body: 'Search around you to find the parlor, then log the flavor and your rating!',
   },
   {
     // Points at the tab without opening it, because opening Nearby asks for location
