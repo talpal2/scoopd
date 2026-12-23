@@ -1080,8 +1080,16 @@ export async function reverseGeocodeAddress({ lat, lng, signal }) {
   };
 }
 
-/** `near` ({ lat, lng }) puts places around that point first. */
-export async function geocodeLocationQuery(text, signal, near = null) {
+/**
+ * `near` ({ lat, lng }) puts places around that point first. Set `asYouType` for
+ * suggestions while typing, which Nominatim's rules don't allow, so it's skipped.
+ */
+export async function geocodeLocationQuery(
+  text,
+  signal,
+  near = null,
+  { asYouType = false } = {}
+) {
   const trimmed = (text || "").trim();
   if (!trimmed) return null;
 
@@ -1089,16 +1097,17 @@ export async function geocodeLocationQuery(text, signal, near = null) {
   const cacheKey = [
     trimmed.toLowerCase(),
     near ? `${near.lat.toFixed(1)},${near.lng.toFixed(1)}` : "",
+    asYouType ? "typing" : "",
   ].join("|");
   const saved = geocodeCache.get(cacheKey);
   if (saved) return saved;
 
-  const places = await lookUpLocation(trimmed, signal, near);
+  const places = await lookUpLocation(trimmed, signal, near, asYouType);
   if (places.length > 0) geocodeCache.set(cacheKey, places, DAY_MS * 7);
   return places;
 }
 
-async function lookUpLocation(trimmed, signal, near) {
+async function lookUpLocation(trimmed, signal, near, asYouType) {
   // 1. Primary: Geoapify Geocoding
   const geoapifyItems = await queryGeoapifyGeocode(trimmed, signal, near);
   if (Array.isArray(geoapifyItems) && geoapifyItems.length > 0) {
@@ -1107,7 +1116,9 @@ async function lookUpLocation(trimmed, signal, near) {
 
   // 2. Last resort (OSM): Photon + Nominatim
   const photonItems = await queryPhotonGeocode(trimmed, signal, near);
-  const nominatimItems = await queryNominatimGeocode(trimmed, signal, near);
+  const nominatimItems = asYouType
+    ? []
+    : await queryNominatimGeocode(trimmed, signal, near);
 
   const seen = new Set();
   const merged = [];
