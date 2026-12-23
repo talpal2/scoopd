@@ -17,14 +17,7 @@ const RADIUS_OPTIONS = [
   { label: "2 mi", meters: 3219 },
 ];
 
-const PARLOR_CACHE_TTL_MS = 1000 * 60 * 5;
 const MAX_DISPLAY_SPOTS = 30;
-
-const SCOOP_TREAT_REGEX =
-  /\b(ice\s*cream|gelato|gelateria|froyo|frozen\s*yogurt|frozen\s*custard|custard|sorbet|sherbet|sundae|soft\s*serve|creamery|parlor|parlour|italian\s*ice|snow\s*cone|shaved\s*ice|paleta|paletas|kulfi|dondurma|sweet\s*shop|dessert|bakery|pastry|confectionery|scoop)\b/i;
-
-const NON_SCOOP_BLOCK_REGEX =
-  /\b(burger|burgers|chipotle|taco|tacos|burrito|burritos|quesadilla|mexican\s+restaurant|pizza|pizzeria|sushi|ramen|pho|bbq|barbecue|steak|steakhouse|wing|wings|sandwich|sandwiches|sub|subs|hoagie|deli|bagel|bagels|brewery|brewpub|cocktail|bar\b|pub\b|tavern|winery|salad|poke|noodle|dumpling|thai\s+restaurant|indian\s+restaurant|chinese\s+restaurant|italian\s+restaurant|vegetarian\s+restaurant)\b/i;
 
 function formatSpotBadgeLabel(spot) {
   const raw = String(spot?.sourceLabel || "").trim();
@@ -34,32 +27,11 @@ function formatSpotBadgeLabel(spot) {
   return raw;
 }
 
-function isRelevantScoopSpot(spot) {
-  if (!spot) return false;
-  const name = String(spot.name || "").trim();
-  const category = String(spot.category || "").trim();
-  const combined = `${name} ${category}`.trim();
-
-  if (!combined) return false;
-
-  if (SCOOP_TREAT_REGEX.test(combined)) {
-    return true;
-  }
-
-  if (NON_SCOOP_BLOCK_REGEX.test(combined)) {
-    return false;
-  }
-
-  return true;
-}
-
-function buildCacheKey(lat, lng, radiusMeters, query) {
-  return [
-    Number(lat).toFixed(3),
-    Number(lng).toFixed(3),
-    radiusMeters,
-    (query || "").trim().toLowerCase(),
-  ].join("|");
+function matchesSearch(spot, query) {
+  return [spot.name, spot.category, spot.address, spot.city]
+    .join(" ")
+    .toLowerCase()
+    .includes(query.trim().toLowerCase());
 }
 
 function escapeHtml(value) {
@@ -81,10 +53,12 @@ export default function NearbyParlorsView({
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersLayerRef = useRef(null);
-  const cacheRef = useRef(new Map());
+  const searchControllerRef = useRef(null);
   const autoCenteredOnMountRef = useRef(false);
 
   const [center, setCenter] = useState(initialCenter || DEFAULT_CENTER);
+  // Waits for the phone's location, so no lookup is spent on the default city
+  const [readyToSearch, setReadyToSearch] = useState(Boolean(initialCenter));
   const [radiusMeters, setRadiusMeters] = useState(3219);
   const [searchQuery, setSearchQuery] = useState("");
   const [locationInput, setLocationInput] = useState("");
@@ -215,10 +189,11 @@ export default function NearbyParlorsView({
   );
 
   const visibleSpots = useMemo(() => {
-    const safeSpots = Array.isArray(spots) ? spots : [];
-    const filtered = safeSpots.filter(isRelevantScoopSpot);
-    return filtered.slice(0, MAX_DISPLAY_SPOTS);
-  }, [spots]);
+    // Typing only narrows what's already loaded, so it never needs a lookup
+    return spots
+      .filter((spot) => matchesSearch(spot, searchQuery))
+      .slice(0, MAX_DISPLAY_SPOTS);
+  }, [spots, searchQuery]);
 
   useEffect(() => {
     setSelectedSpotId((prev) =>
@@ -326,7 +301,7 @@ export default function NearbyParlorsView({
   }, [center, visibleSpots, selectedSpotId, getFriendsForSpot]);
 
   const runParlorSearch = useCallback(
-    async ({ targetCenter, targetRadius, targetQuery, forceRefresh = false }) => {
+    async ({ targetCenter, targetRadius, forceRefresh = false }) => {
       if (
         typeof targetCenter?.lat !== "number" ||
         typeof targetCenter?.lng !== "number"
@@ -334,33 +309,10 @@ export default function NearbyParlorsView({
         return;
       }
 
-      const cacheKey = buildCacheKey(
-        targetCenter.lat,
-        targetCenter.lng,
-        targetRadius,
-        targetQuery
-      );
-
-      const cached = cacheRef.current.get(cacheKey);
-      if (
-        !forceRefresh &&
-        cached &&
-        Date.now() - cached.timestamp < PARLOR_CACHE_TTL_MS
-      ) {
-        const safeCachedResults = Array.isArray(cached.results)
-          ? cached.results.filter(isRelevantScoopSpot)
-          : [];
-        if (safeCachedResults.length > 0) {
-          setSpots(safeCachedResults);
-          setSelectedSpotId(safeCachedResults[0]?.id ?? null);
-          setErrorMessage("");
-          setStatusMessage("Showing cached results");
-          return;
-        }
-        cacheRef.current.delete(cacheKey);
-      }
-
+      // A newer search replaces one that's still running
+      searchControllerRef.current?.abort();
       const controller = new AbortController();
+      searchControllerRef.current = controller;
       const timeoutId = window.setTimeout(() => controller.abort(), 15000);
 
       setLoading(true);
@@ -372,19 +324,12 @@ export default function NearbyParlorsView({
           lat: targetCenter.lat,
           lng: targetCenter.lng,
           radiusMeters: targetRadius,
-          query: targetQuery,
+          forceRefresh,
           signal: controller.signal,
         });
+        if (searchControllerRef.current !== controller) return;
 
-        const rawResults = Array.isArray(payload?.results) ? payload.results : [];
-        const nextResults = rawResults.filter(isRelevantScoopSpot);
-
-        if (nextResults.length > 0) {
-          cacheRef.current.set(cacheKey, {
-            timestamp: Date.now(),
-            results: nextResults,
-          });
-        }
+        const nextResults = payload.results;
 
         setSpots(nextResults);
         setSelectedSpotId((prev) =>
@@ -398,6 +343,7 @@ export default function NearbyParlorsView({
             : "No matching ice cream parlors found in this radius. Try switching between 1 mi and 2 mi."
         );
       } catch (err) {
+        if (searchControllerRef.current !== controller) return;
         if (err?.name === "AbortError") {
           setErrorMessage("Parlor search timed out. Try searching again.");
         } else {
@@ -407,25 +353,18 @@ export default function NearbyParlorsView({
         setStatusMessage("");
       } finally {
         window.clearTimeout(timeoutId);
-        setLoading(false);
+        if (searchControllerRef.current === controller) setLoading(false);
       }
     },
     []
   );
 
-  useEffect(() => {
-    if (!refreshKey) return;
-    runParlorSearch({
-      targetCenter: center,
-      targetRadius: radiusMeters,
-      targetQuery: searchQuery,
-      forceRefresh: true,
-    });
-  }, [refreshKey, center, radiusMeters, searchQuery, runParlorSearch]);
+  useEffect(() => () => searchControllerRef.current?.abort(), []);
 
   const handleUseCurrentLocation = useCallback(
     ({ silentOnError = false } = {}) => {
       if (!navigator.geolocation) {
+        setReadyToSearch(true);
         if (!silentOnError) {
           setErrorMessage("Geolocation is not supported by this browser.");
         }
@@ -444,6 +383,7 @@ export default function NearbyParlorsView({
             lng: pos.coords.longitude,
             label: "Current Location",
           });
+          setReadyToSearch(true);
           setLocationSuggestions([]);
         },
         (err) => {
@@ -453,6 +393,7 @@ export default function NearbyParlorsView({
             );
           }
           setStatusMessage("");
+          setReadyToSearch(true);
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
       );
@@ -466,17 +407,15 @@ export default function NearbyParlorsView({
     handleUseCurrentLocation({ silentOnError: true });
   }, [initialCenter, handleUseCurrentLocation]);
 
+  // Also runs on pull-to-refresh, which reuses saved shops when it can
   useEffect(() => {
+    if (!readyToSearch) return;
     const timer = window.setTimeout(() => {
-      runParlorSearch({
-        targetCenter: center,
-        targetRadius: radiusMeters,
-        targetQuery: searchQuery,
-      });
+      runParlorSearch({ targetCenter: center, targetRadius: radiusMeters });
     }, 200);
 
     return () => window.clearTimeout(timer);
-  }, [center, radiusMeters, searchQuery, runParlorSearch]);
+  }, [center, radiusMeters, refreshKey, readyToSearch, runParlorSearch]);
 
   const handleLocationLookup = async (e) => {
     e.preventDefault();
@@ -501,6 +440,7 @@ export default function NearbyParlorsView({
           lng: first.lng,
           label: first.label,
         });
+        setReadyToSearch(true);
       } else {
         setErrorMessage(`No location match found for "${trimmed}".`);
       }
@@ -567,6 +507,7 @@ export default function NearbyParlorsView({
                   lng: sug.lng,
                   label: sug.label,
                 });
+                setReadyToSearch(true);
                 setLocationSuggestions([]);
               }}
               className="rounded-2xl bg-white px-3.5 py-2 text-left text-sm text-ink shadow-xs transition hover:bg-blush"
@@ -619,7 +560,14 @@ export default function NearbyParlorsView({
         <p className="min-w-0">
           Near <span className="font-semibold text-ink">{center.label}</span>
           {!errorMessage && statusMessage && (
-            <span> · {loading ? "Searching..." : statusMessage}</span>
+            <span>
+              {" · "}
+              {loading
+                ? "Searching..."
+                : searchQuery.trim()
+                  ? `${visibleSpots.length} of ${spots.length} match “${searchQuery.trim()}”`
+                  : statusMessage}
+            </span>
           )}
         </p>
         <button
@@ -628,7 +576,6 @@ export default function NearbyParlorsView({
             runParlorSearch({
               targetCenter: center,
               targetRadius: radiusMeters,
-              targetQuery: searchQuery,
               forceRefresh: true,
             })
           }
@@ -642,7 +589,9 @@ export default function NearbyParlorsView({
         <div className="rounded-3xl bg-white px-6 py-10 text-center text-sm text-muted shadow-xs">
           {loading
             ? "Loading nearby ice cream spots..."
-            : "No spots to show right now. Try 2 mi, or search another area."}
+            : spots.length > 0
+              ? "None of the shops here match that. Clear the box to see them all."
+              : "No spots to show right now. Try 2 mi, or search another area."}
         </div>
       ) : (
         <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-white shadow-xs">

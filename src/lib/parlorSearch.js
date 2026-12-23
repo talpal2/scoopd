@@ -1,3 +1,9 @@
+import { distanceMeters } from "./geoDistance";
+import { getIceCreamLabel, isIceCreamShop } from "./iceCreamFilter";
+import { createAreaCache, createTextCache } from "./placeCache";
+
+export { distanceMeters };
+
 const GEOAPIFY_API_KEY = (import.meta.env.VITE_GEOAPIFY_API_KEY || "").trim();
 const OVERTURE_API_KEY = (import.meta.env.VITE_OVERTURE_API_KEY || "").trim();
 
@@ -15,80 +21,51 @@ const PHOTON_URL = "https://photon.komoot.io/api/";
 
 const DEBUG_PARLOR_SEARCH = false;
 const QUOTA_COOLDOWN_MS = 1000 * 60 * 30;
+const DAY_MS = 1000 * 60 * 60 * 24;
+const SEARCH_RADIUS_METERS = 3219; // 2 miles, the widest search offered
 const MIN_PRIMARY_PARLOR_RESULTS = 5;
+// Overture's free plan is only 100 lookups a month (cut off at 200), shared by
+// everyone, so it's asked only when the free maps find almost nothing.
+const MIN_RESULTS_WITHOUT_OVERTURE = 3;
 const ENOUGH_PARLOR_RESULTS = 8;
 const OVERPASS_HEAD_START_MS = 2500;
 
 let geoapifyBlockedUntil = 0;
-let overtureBlockedUntil = 0;
 
-const ICE_CREAM_KEYWORDS = [
-  "ice cream",
-  "ice_cream",
-  "ice_cream_dessert",
-  "desserts",
-  "desserts_and_ice_cream",
-  "ice cream and dessert",
-  "sweet cow",
-  "ice_cream_and_desserts",
-  "gelato",
-  "gelateria",
-  "frozen yogurt",
-  "frozen_yogurt",
-  "froyo",
-  "soft serve",
-  "soft_serve",
-  "sorbet",
-  "sherbet",
-  "sundae",
-  "custard",
-  "frozen custard",
-  "paleta",
-  "paletas",
-  "kulfi",
-  "dondurma",
-  "italian ice",
-  "snow cone",
-  "shaved ice",
-  "rolled ice cream",
-  "creamery",
-  "parlor",
-  "parlour",
-  "scoop",
-  "cone",
-  "icecream",
-];
+const parlorCache = createAreaCache("parlors");
+const overtureCache = createAreaCache("overture");
+const geocodeCache = createTextCache("addresses");
 
-const NON_SCOOP_BLOCK_REGEX =
-  /\b(burger|burgers|chipotle|taco|tacos|burrito|burritos|quesadilla|mexican\s+restaurant|pizza|pizzeria|sushi|ramen|pho|bbq|barbecue|steak|steakhouse|wing|wings|sandwich|sandwiches|sub|subs|hoagie|deli|donut|donuts|doughnut|doughnuts|bagel|bagels|coffee|cafe|café|espresso|tea\s+house|brewery|brewpub|cocktail|bar\b|pub\b|tavern|winery|salad|poke|noodle|dumpling|thai\s+restaurant|indian\s+restaurant|chinese\s+restaurant|italian\s+restaurant|vegetarian\s+restaurant)\b/i;
+// Overture's limit lasts until the end of the month, so a refusal is remembered
+// on the device rather than only until the app is reopened.
+const OVERTURE_BLOCK_KEY = "scoopd_overture_blocked_until";
+
+function isOvertureBlocked() {
+  try {
+    return Date.now() < Number(localStorage.getItem(OVERTURE_BLOCK_KEY) || 0);
+  } catch {
+    return false;
+  }
+}
+
+function blockOverture() {
+  try {
+    localStorage.setItem(OVERTURE_BLOCK_KEY, String(Date.now() + DAY_MS));
+  } catch {
+    // Storage is off: the next search simply asks again
+  }
+}
+
+// Asked for in one lookup, which costs the same as asking for one of them
+const GEOAPIFY_CATEGORIES = [
+  "catering.ice_cream",
+  "catering.cafe.ice_cream",
+  "catering.cafe.frozen_yogurt",
+  "commercial.food_and_drink.ice_cream",
+].join(",");
 
 const STREET_SUFFIX_REGEX =
   /\b(st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|way|pl|place|ct|court|pkwy|parkway|cir|circle|ter|terrace|pde|parade|cres|crescent|esp|esplanade|qy|quay|hwy|highway|walk|grove|rise|mews|sq|square|alley|arcade|bnd|bend|cl|close|cct|circuit|pk|park|tce|trce)\b/i;
-
-function toRad(deg) {
-  return (deg * Math.PI) / 180;
-}
-
-export function distanceMeters(lat1, lng1, lat2, lng2) {
-  if (
-    typeof lat1 !== "number" ||
-    typeof lng1 !== "number" ||
-    typeof lat2 !== "number" ||
-    typeof lng2 !== "number"
-  ) {
-    return null;
-  }
-  const R = 6371000;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) *
-      Math.cos(toRad(lat2)) *
-      Math.sin(dLng / 2) *
-      Math.sin(dLng / 2);
-  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
 
 export function formatDistance(meters) {
   if (typeof meters !== "number" || Number.isNaN(meters)) return "";
@@ -159,33 +136,20 @@ function isQuotaOrRateLimitError(err, status) {
   );
 }
 
-function looksLikeIceCreamSpot({
-  name = "",
-  primaryCategory = "",
-  hierarchy = [],
-  basicCategory = "",
-}) {
-  const haystack = [
-    name,
-    primaryCategory,
-    basicCategory,
-    ...(Array.isArray(hierarchy) ? hierarchy : []),
-  ]
-    .join(" ")
-    .replaceAll("_", " ")
-    .toLowerCase();
-
-  if (!haystack.trim()) return false;
-
-  if (NON_SCOOP_BLOCK_REGEX.test(haystack)) {
-    return false;
-  }
-
-  return (
-    ICE_CREAM_KEYWORDS.some((kw) =>
-      haystack.includes(kw.replaceAll("_", " "))
-    ) || /\b(dessert|bakery|pastry|confectionery|sweet)\b/i.test(haystack)
-  );
+/** The labels OpenStreetMap gives a place, like "hairdresser" or "ice_cream". */
+function getOsmLabels(tags = {}) {
+  // Only the first cuisine: "burger;ice_cream" is a burger place with a freezer
+  const mainCuisine = String(tags.cuisine || "").split(";")[0];
+  return [
+    tags.amenity,
+    tags.shop,
+    tags.craft,
+    tags.office,
+    tags.leisure,
+    tags.tourism,
+    tags.healthcare,
+    mainCuisine,
+  ].filter(Boolean);
 }
 
 function logSearchDiagnostics(payload) {
@@ -206,12 +170,6 @@ function normalizeGeoapifyFeature(feature, originLat, originLng, index) {
   const name =
     String(p.name || p.address_line1 || "").trim() || "Ice Cream Parlor";
   const categories = Array.isArray(p.categories) ? p.categories : [];
-  const primaryCategory =
-    String(categories[0] || "catering.ice_cream")
-      .split(".")
-      .pop()
-      .replaceAll("_", " ") || "Ice Cream Parlor";
-
   const street =
     [p.housenumber, p.street].filter(Boolean).join(" ").trim() ||
     String(p.address_line1 || "").trim();
@@ -225,16 +183,12 @@ function normalizeGeoapifyFeature(feature, originLat, originLng, index) {
       ? p.opening_hours
       : p.datasource?.raw?.opening_hours || "";
 
-  if (NON_SCOOP_BLOCK_REGEX.test(`${name} ${primaryCategory}`)) {
-    return null;
-  }
+  if (!isIceCreamShop({ name, categories })) return null;
 
   return {
     id: p.place_id || `geoapify-${index}-${spotLat}-${spotLng}`,
     name,
-    category: primaryCategory,
-    basicCategory: "ice_cream",
-    hierarchy: categories,
+    category: getIceCreamLabel({ name, categories }),
     sourceLabel: "Parlor",
     lat: spotLat,
     lng: spotLng,
@@ -248,13 +202,12 @@ function normalizeGeoapifyFeature(feature, originLat, originLng, index) {
     openingHours,
     distanceMeters: dist,
     distanceLabel: dist !== null ? formatDistance(dist) : "",
-    _matchesParlor: true,
   };
 }
 
 async function queryGeoapifyPlaces({ lat, lng, radiusMeters, signal }) {
   if (!GEOAPIFY_API_KEY || Date.now() < geoapifyBlockedUntil) {
-    return [];
+    return null;
   }
 
   const clampedRadius = Math.min(
@@ -262,7 +215,7 @@ async function queryGeoapifyPlaces({ lat, lng, radiusMeters, signal }) {
     25000
   );
   const params = new URLSearchParams({
-    categories: "catering.ice_cream",
+    categories: GEOAPIFY_CATEGORIES,
     filter: `circle:${lng},${lat},${clampedRadius}`,
     bias: `proximity:${lng},${lat}`,
     limit: "50",
@@ -321,16 +274,14 @@ function normalizeOvertureFeature(feature, originLat, originLng, index) {
   const props = feature?.properties || feature || {};
   const taxonomy = props.taxonomy || props.categories || {};
   const primaryCategory =
-    taxonomy.primary ||
-    props.basic_category ||
-    props.category ||
-    "Ice Cream & Dessert";
-  const hierarchy = Array.isArray(taxonomy.hierarchy)
-    ? taxonomy.hierarchy
-    : Array.isArray(taxonomy.alternate)
-      ? taxonomy.alternate
-      : [];
-  const basicCategory = props.basic_category || props.category || "";
+    taxonomy.primary || props.basic_category || props.category || "";
+  const alternates = taxonomy.alternates || taxonomy.alternate || [];
+  // The other labels are looser guesses: a burger place can carry "ice cream
+  // shop" as one. They only count for a place that mainly sells desserts.
+  const categories =
+    /dessert/i.test(primaryCategory) && Array.isArray(alternates)
+      ? [primaryCategory, ...alternates]
+      : [primaryCategory];
 
   const name =
     props.names?.primary ||
@@ -357,12 +308,12 @@ function normalizeOvertureFeature(feature, originLat, originLng, index) {
       ? distanceMeters(originLat, originLng, lat, lng)
       : null;
 
+  if (!isIceCreamShop({ name, categories })) return null;
+
   return {
     id: feature?.id || props.id || `spot-${index}-${lat}-${lng}`,
     name,
-    category: String(primaryCategory).replaceAll("_", " "),
-    basicCategory,
-    hierarchy,
+    category: getIceCreamLabel({ name, categories }),
     sourceLabel: "Parlor",
     lat,
     lng,
@@ -374,19 +325,14 @@ function normalizeOvertureFeature(feature, originLat, originLng, index) {
     openingHours,
     distanceMeters: dist,
     distanceLabel: dist !== null ? formatDistance(dist) : "",
-    _matchesParlor: looksLikeIceCreamSpot({
-      name,
-      primaryCategory,
-      hierarchy,
-      basicCategory,
-    }),
   };
 }
 
 async function queryOverturePlaces({ lat, lng, radiusMeters, signal }) {
-  if (!OVERTURE_API_KEY || Date.now() < overtureBlockedUntil) {
-    return { rawNormalized: [], matched: [] };
-  }
+  if (!OVERTURE_API_KEY || isOvertureBlocked()) return [];
+
+  const saved = overtureCache.get({ lat, lng });
+  if (saved) return saved;
 
   const clampedRadius = Math.min(
     Math.max(Number(radiusMeters) || 3200, 100),
@@ -417,7 +363,7 @@ async function queryOverturePlaces({ lat, lng, radiusMeters, signal }) {
       const err = new Error(`Places request failed (${response.status})`);
       err.status = response.status;
       if (isQuotaOrRateLimitError(err, response.status)) {
-        overtureBlockedUntil = Date.now() + QUOTA_COOLDOWN_MS;
+        blockOverture();
       }
       throw err;
     }
@@ -431,17 +377,15 @@ async function queryOverturePlaces({ lat, lng, radiusMeters, signal }) {
           ? data.results
           : [];
 
-    const normalized = rawItems
+    const shops = rawItems
       .map((feat, idx) => normalizeOvertureFeature(feat, lat, lng, idx))
-      .filter((item) => item.lat !== null && item.lng !== null);
-
-    return {
-      rawNormalized: normalized,
-      matched: normalized.filter((item) => item._matchesParlor),
-    };
+      .filter((item) => item && item.lat !== null && item.lng !== null);
+    // Kept even when empty, so a town with no shops doesn't use up the lookups
+    overtureCache.set({ lat, lng }, shops, DAY_MS * 30);
+    return shops;
   } catch (err) {
     if (isQuotaOrRateLimitError(err)) {
-      overtureBlockedUntil = Date.now() + QUOTA_COOLDOWN_MS;
+      blockOverture();
     }
     throw err;
   } finally {
@@ -458,7 +402,7 @@ function normalizeOverpassElement(el, originLat, originLng) {
 
   const tags = el.tags || {};
   const name = tags.name || tags["name:en"] || "Ice Cream Spot";
-  const amenity = tags.amenity || tags.shop || "ice_cream";
+  const categories = getOsmLabels(tags);
   const street = [
     firstHouseNumber(tags["addr:housenumber"]),
     tags["addr:street"],
@@ -471,15 +415,12 @@ function normalizeOverpassElement(el, originLat, originLng) {
 
   const dist = distanceMeters(originLat, originLng, lat, lng);
 
-  if (NON_SCOOP_BLOCK_REGEX.test(`${name} ${amenity}`)) {
-    return null;
-  }
+  if (!isIceCreamShop({ name, categories })) return null;
 
   return {
     id: `place-${el.type}-${el.id}`,
     name,
-    category: amenity.replaceAll("_", " "),
-    basicCategory: amenity,
+    category: getIceCreamLabel({ name, categories }),
     sourceLabel: "Parlor",
     lat,
     lng,
@@ -491,23 +432,23 @@ function normalizeOverpassElement(el, originLat, originLng) {
     openingHours: tags.opening_hours || "",
     distanceMeters: dist,
     distanceLabel: dist !== null ? formatDistance(dist) : "",
-    _matchesParlor: true,
   };
 }
 
 async function queryOverpassFallback({ lat, lng, radiusMeters, signal }) {
   const r = Math.min(Math.max(Number(radiusMeters) || 3200, 200), 25000);
+  const nameRegex =
+    "ice ?cream|gelat|fro-?yo|frozen yog|soft serve|sorbet|custard|creamery|palet(a|eria)|helad|never[ií]a|kulfi|shaved? ice|sno-?w? ?cone|baskin|ben (&|and) jerry|cold stone|dairy queen|sweet cow|salt (&|and) straw";
   const overpassQuery = `
     [out:json][timeout:10];
     (
-      node["amenity"="ice_cream"](around:${r},${lat},${lng});
-      way["amenity"="ice_cream"](around:${r},${lat},${lng});
-      node["shop"="ice_cream"](around:${r},${lat},${lng});
-      way["shop"="ice_cream"](around:${r},${lat},${lng});
-      node["name"~"(ice cream|gelato|gelateria|froyo|frozen yogurt|soft serve|sorbet|custard|creamery|parlor|parlour|scoop|paleta|kulfi|sweet cow)",i](around:${r},${lat},${lng});
-      way["name"~"(ice cream|gelato|gelateria|froyo|frozen yogurt|soft serve|sorbet|custard|creamery|parlor|parlour|scoop|paleta|kulfi|sweet cow)",i](around:${r},${lat},${lng});
+      nwr["amenity"="ice_cream"](around:${r},${lat},${lng});
+      nwr["shop"="ice_cream"](around:${r},${lat},${lng});
+      nwr["cuisine"~"^(ice_cream|frozen_yogurt|gelato)"](around:${r},${lat},${lng});
+      nwr["amenity"~"^(cafe|fast_food|restaurant)$"]["name"~"${nameRegex}",i](around:${r},${lat},${lng});
+      nwr["shop"]["name"~"${nameRegex}",i](around:${r},${lat},${lng});
     );
-    out center 50;
+    out center 100;
   `;
 
   // Ask every mirror at once and use the first good answer, so one stalled
@@ -552,13 +493,8 @@ async function queryOverpassFallback({ lat, lng, radiusMeters, signal }) {
   }
 }
 
-async function queryNominatimFallback({
-  lat,
-  lng,
-  radiusMeters,
-  query = "",
-  signal,
-}) {
+/** Shops around a point, or null if the service didn't answer. */
+async function queryNominatimFallback({ lat, lng, radiusMeters, signal }) {
   const deltaDeg = Math.min(
     Math.max((Number(radiusMeters) || 3200) / 111000, 0.02),
     0.25
@@ -568,256 +504,239 @@ async function queryNominatimFallback({
   const top = (lat + deltaDeg).toFixed(5);
   const bottom = (lat - deltaDeg).toFixed(5);
 
-  const terms =
-    query && query.trim()
-      ? [`${query.trim()} ice cream`, "Sweet Cow ice cream"]
-      : ["ice cream", "Sweet Cow ice cream"];
+  const params = new URLSearchParams({
+    q: "ice cream",
+    format: "jsonv2",
+    addressdetails: "1",
+    extratags: "1",
+    limit: "20",
+    viewbox: `${left},${top},${right},${bottom}`,
+    bounded: "1",
+  });
 
-  const allItems = [];
+  const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 8000);
 
-  for (const searchTerm of terms) {
-    const params = new URLSearchParams({
-      q: searchTerm,
-      format: "jsonv2",
-      addressdetails: "1",
-      limit: "20",
-      viewbox: `${left},${top},${right},${bottom}`,
-      bounded: "1",
+  try {
+    const response = await fetch(`${NOMINATIM_URL}?${params.toString()}`, {
+      headers: {
+        Accept: "application/json",
+      },
+      signal: reqSignal,
     });
+    if (!response.ok) return null;
 
-    const { signal: reqSignal, cleanup } = createCombinedSignal(signal, 8000);
+    const items = await response.json();
+    if (!Array.isArray(items)) return null;
 
-    try {
-      const response = await fetch(`${NOMINATIM_URL}?${params.toString()}`, {
-        headers: {
-          Accept: "application/json",
-        },
-        signal: reqSignal,
-      });
-
-      if (!response.ok) continue;
-
-      const items = await response.json();
-      if (!Array.isArray(items)) continue;
-
-      for (let idx = 0; idx < items.length; idx += 1) {
-        const item = items[idx];
-        const spotLat = Number(item.lat);
-        const spotLng = Number(item.lon);
-        if (Number.isNaN(spotLat) || Number.isNaN(spotLng)) continue;
-
-        const dist = distanceMeters(lat, lng, spotLat, spotLng);
-        const addr = item.address || {};
-        const name =
-          item.name ||
-          (item.display_name ? item.display_name.split(",")[0].trim() : "") ||
-          "Ice Cream Spot";
-        const street = [firstHouseNumber(addr.house_number), addr.road]
-          .filter(Boolean)
-          .join(" ");
-        const city =
-          addr.city || addr.town || addr.village || addr.suburb || "";
-        const region = addr.state || "";
-
-        if (NON_SCOOP_BLOCK_REGEX.test(`${name} ${item.type || ""}`)) {
-          continue;
-        }
-
-        allItems.push({
-          id: item.place_id
-            ? `place-nom-${item.place_id}-${idx}`
-            : `place-nom-${idx}-${spotLat}`,
-          name,
-          category: (item.type || item.category || "Ice Cream").replaceAll(
-            "_",
-            " "
-          ),
-          basicCategory: item.type || "ice_cream",
-          sourceLabel: "Parlor",
-          lat: spotLat,
-          lng: spotLng,
-          street,
-          city,
-          region,
-          country: addr.country || "",
-          address:
-            [street, city, region].filter(Boolean).join(", ") ||
-            item.display_name ||
-            "",
-          openingHours: "",
-          distanceMeters: dist,
-          distanceLabel: dist !== null ? formatDistance(dist) : "",
-          _matchesParlor: true,
-        });
-      }
-    } catch (err) {
-      if (err?.name === "AbortError" && signal?.aborted) throw err;
-    } finally {
-      cleanup();
-    }
+    return items
+      .map((item, idx) => normalizeNominatimItem(item, lat, lng, idx))
+      .filter(Boolean);
+  } catch (err) {
+    if (err?.name === "AbortError" && signal?.aborted) throw err;
+    return null;
+  } finally {
+    cleanup();
   }
-
-  return allItems;
 }
 
-function mergeAndSortResults(primaryList, fallbackList) {
-  const seen = new Set();
+function normalizeNominatimItem(item, originLat, originLng, index) {
+  const lat = Number(item.lat);
+  const lng = Number(item.lon);
+  if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
+
+  const name =
+    item.name ||
+    (item.display_name ? item.display_name.split(",")[0].trim() : "") ||
+    "Ice Cream Spot";
+  const categories = [item.type, ...getOsmLabels(item.extratags || {})];
+  if (!isIceCreamShop({ name, categories })) return null;
+
+  const dist = distanceMeters(originLat, originLng, lat, lng);
+  const addr = item.address || {};
+  const street = [firstHouseNumber(addr.house_number), addr.road]
+    .filter(Boolean)
+    .join(" ");
+  const city = addr.city || addr.town || addr.village || addr.suburb || "";
+  const region = addr.state || "";
+
+  return {
+    id: item.place_id
+      ? `place-nom-${item.place_id}-${index}`
+      : `place-nom-${index}-${lat}`,
+    name,
+    category: getIceCreamLabel({ name, categories }),
+    sourceLabel: "Parlor",
+    lat,
+    lng,
+    street,
+    city,
+    region,
+    country: addr.country || "",
+    address:
+      [street, city, region].filter(Boolean).join(", ") ||
+      item.display_name ||
+      "",
+    openingHours: "",
+    distanceMeters: dist,
+    distanceLabel: dist !== null ? formatDistance(dist) : "",
+  };
+}
+
+const SAME_SHOP_METERS = 100;
+
+/** Joins lists from different maps, keeping the first copy of each shop. */
+function mergeAndSortResults(...lists) {
   const combined = [];
 
-  for (const item of [...primaryList, ...fallbackList]) {
-    const key = `${item.name.toLowerCase().trim()}|${(item.lat || 0).toFixed(4)}|${(item.lng || 0).toFixed(4)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    combined.push(item);
+  for (const item of lists.flat()) {
+    const name = item.name.toLowerCase().trim();
+    const isRepeat = combined.some(
+      (other) =>
+        other.name.toLowerCase().trim() === name &&
+        distanceMeters(other.lat, other.lng, item.lat, item.lng) <=
+          SAME_SHOP_METERS
+    );
+    if (!isRepeat) combined.push(item);
   }
 
-  return combined.sort((a, b) => {
-    const da =
-      typeof a.distanceMeters === "number"
-        ? a.distanceMeters
-        : Number.POSITIVE_INFINITY;
-    const db =
-      typeof b.distanceMeters === "number"
-        ? b.distanceMeters
-        : Number.POSITIVE_INFINITY;
-    return da - db;
-  });
+  return combined.sort((a, b) => a.distanceMeters - b.distanceMeters);
 }
 
+/** Saved shops, measured from where the person is now. */
+function measureFrom(shops, { lat, lng }, radiusMeters) {
+  return shops
+    .map((shop) => {
+      const meters = distanceMeters(lat, lng, shop.lat, shop.lng);
+      return {
+        ...shop,
+        distanceMeters: meters,
+        distanceLabel: formatDistance(meters),
+      };
+    })
+    .filter((shop) => shop.distanceMeters <= radiusMeters)
+    .sort((a, b) => a.distanceMeters - b.distanceMeters);
+}
+
+/**
+ * Ice cream shops within `radiusMeters` (up to 2 miles), nearest first. Always
+ * looks up the full 2 miles and remembers it, so changing the radius or coming
+ * back later doesn't need another lookup. `forceRefresh` looks again.
+ */
 export async function searchNearbyParlors({
   lat,
   lng,
-  radiusMeters = 3200,
-  query = "",
+  radiusMeters = SEARCH_RADIUS_METERS,
+  forceRefresh = false,
   signal,
 }) {
   if (typeof lat !== "number" || typeof lng !== "number") {
     return { results: [] };
   }
 
-  let primaryResults = [];
-  let overtureRawNormalized = [];
-  let primarySucceeded = false;
+  const saved = forceRefresh ? null : parlorCache.get({ lat, lng });
+  if (saved) {
+    return { results: measureFrom(saved, { lat, lng }, radiusMeters) };
+  }
 
-  // 1. Primary: Geoapify Places
+  const search = { lat, lng, radiusMeters: SEARCH_RADIUS_METERS, signal };
+
+  // 1. Geoapify, with 3,000 free credits a day
+  let geoapifyShops = null;
   try {
-    const geoapifyItems = await queryGeoapifyPlaces({
-      lat,
-      lng,
-      radiusMeters,
-      signal,
-    });
-    if (geoapifyItems.length > 0) {
-      primaryResults = mergeAndSortResults(primaryResults, geoapifyItems);
-      primarySucceeded = true;
-    }
+    geoapifyShops = await queryGeoapifyPlaces(search);
   } catch (err) {
     if (err?.name === "AbortError" && signal?.aborted) throw err;
   }
 
-  // 2. Secondary (if configured & not cooled down): Overture Places
-  try {
-    const overturePayload = await queryOverturePlaces({
-      lat,
-      lng,
-      radiusMeters,
-      signal,
-    });
-    overtureRawNormalized = overturePayload.rawNormalized;
-    if (overturePayload.matched.length > 0) {
-      primaryResults = mergeAndSortResults(
-        primaryResults,
-        overturePayload.matched
-      );
-      primarySucceeded = true;
-    }
-  } catch (err) {
-    if (err?.name === "AbortError" && signal?.aborted) throw err;
+  // 2. The free OpenStreetMap services, when Geoapify finds too few
+  let osm = { shops: [], answered: false };
+  if ((geoapifyShops?.length || 0) < MIN_PRIMARY_PARLOR_RESULTS) {
+    osm = await queryOpenStreetMap(search, geoapifyShops?.length || 0);
   }
 
-  // 3. Last resort (OSM): Overpass & Nominatim only when primary sources yield too few spots
-  let overpassResults = [];
-  let nominatimResults = [];
-
-  if (primaryResults.length < MIN_PRIMARY_PARLOR_RESULTS) {
-    // Overpass can take its full 10 seconds to answer. Give it a short head
-    // start, then ask Nominatim too, and only keep waiting if we need more.
-    const overpass = new AbortController();
-    const stopOverpass = () => overpass.abort();
-    signal?.addEventListener("abort", stopOverpass, { once: true });
-    if (signal?.aborted) stopOverpass();
-
+  // 3. Overture, only when there's still almost nothing
+  let shops = mergeAndSortResults(geoapifyShops || [], osm.shops);
+  let overtureShops = [];
+  if (shops.length < MIN_RESULTS_WITHOUT_OVERTURE) {
     try {
-      const overpassSearch = queryOverpassFallback({
-        lat,
-        lng,
-        radiusMeters,
-        signal: overpass.signal,
-      })
-        .catch(() => [])
-        .then((items) => {
-          overpassResults = items;
-        });
-      await Promise.race([
-        overpassSearch,
-        new Promise((resolve) => {
-          setTimeout(resolve, OVERPASS_HEAD_START_MS);
-        }),
-      ]);
-
-      const countResults = () =>
-        primaryResults.length + overpassResults.length + nominatimResults.length;
-
-      if (!signal?.aborted && countResults() < ENOUGH_PARLOR_RESULTS) {
-        nominatimResults = await queryNominatimFallback({
-          lat,
-          lng,
-          radiusMeters,
-          query,
-          signal,
-        });
-      }
-      if (countResults() < ENOUGH_PARLOR_RESULTS) await overpassSearch;
-    } finally {
-      signal?.removeEventListener("abort", stopOverpass);
-      stopOverpass();
-    }
-
-    if (signal?.aborted) {
-      throw new DOMException("Search cancelled", "AbortError");
+      overtureShops = await queryOverturePlaces(search);
+      shops = mergeAndSortResults(shops, overtureShops);
+    } catch (err) {
+      if (err?.name === "AbortError" && signal?.aborted) throw err;
     }
   }
 
-  const fallbackCombined = mergeAndSortResults(overpassResults, nominatimResults);
-  const normalizedQuery = query.trim().toLowerCase();
-
-  const merged = mergeAndSortResults(primaryResults, fallbackCombined).filter(
-    (item) => {
-      if (!normalizedQuery) return true;
-      const hierarchyText = Array.isArray(item.hierarchy)
-        ? item.hierarchy.join(" ")
-        : "";
-      return [item.name, item.category, hierarchyText, item.address, item.city]
-        .join(" ")
-        .toLowerCase()
-        .includes(normalizedQuery);
-    }
-  );
+  // A search where a service was down is kept only briefly
+  const isComplete =
+    geoapifyShops !== null &&
+    (geoapifyShops.length >= MIN_PRIMARY_PARLOR_RESULTS || osm.answered);
+  if (isComplete || shops.length > 0) {
+    parlorCache.set({ lat, lng }, shops, isComplete ? DAY_MS : 1000 * 60 * 10);
+  }
 
   logSearchDiagnostics({
     lat,
     lng,
     radiusMeters,
-    query,
-    primarySucceeded,
-    primaryCount: primaryResults.length,
-    overtureRawCount: overtureRawNormalized.length,
-    overpassCount: overpassResults.length,
-    nominatimCount: nominatimResults.length,
-    mergedCount: merged.length,
+    geoapifyCount: geoapifyShops?.length ?? "no answer",
+    osmCount: osm.shops.length,
+    overtureCount: overtureShops.length,
+    mergedCount: shops.length,
   });
 
-  return { results: merged };
+  return { results: measureFrom(shops, { lat, lng }, radiusMeters) };
+}
+
+/** Overpass and Nominatim together. `answered` is false if neither replied. */
+async function queryOpenStreetMap(search, foundCount) {
+  const { signal } = search;
+  let overpassShops = null;
+  let nominatimShops = null;
+
+  // Overpass can take its full 10 seconds to answer. Give it a short head
+  // start, then ask Nominatim too, and only keep waiting if we need more.
+  const overpass = new AbortController();
+  const stopOverpass = () => overpass.abort();
+  signal?.addEventListener("abort", stopOverpass, { once: true });
+  if (signal?.aborted) stopOverpass();
+
+  try {
+    const overpassSearch = queryOverpassFallback({
+      ...search,
+      signal: overpass.signal,
+    })
+      .catch(() => null)
+      .then((items) => {
+        overpassShops = items;
+      });
+    await Promise.race([
+      overpassSearch,
+      new Promise((resolve) => {
+        setTimeout(resolve, OVERPASS_HEAD_START_MS);
+      }),
+    ]);
+
+    const hasEnough = () =>
+      foundCount + (overpassShops?.length || 0) + (nominatimShops?.length || 0) >=
+      ENOUGH_PARLOR_RESULTS;
+
+    if (!signal?.aborted && !hasEnough()) {
+      nominatimShops = await queryNominatimFallback(search);
+    }
+    if (!hasEnough()) await overpassSearch;
+  } finally {
+    signal?.removeEventListener("abort", stopOverpass);
+    stopOverpass();
+  }
+
+  if (signal?.aborted) {
+    throw new DOMException("Search cancelled", "AbortError");
+  }
+
+  return {
+    shops: [...(overpassShops || []), ...(nominatimShops || [])],
+    answered: overpassShops !== null || nominatimShops !== null,
+  };
 }
 
 function isStreetLikeText(value = "") {
@@ -875,6 +794,7 @@ function buildPhotonFeatureResult(feature, index, fallbackQuery) {
     id: p.osm_id ? `loc-photon-${p.osm_id}-${index}` : `loc-photon-${index}`,
     name: placeName || streetAddress || city || fallbackQuery,
     placeName,
+    categories: getOsmLabels({ ...p.extra, [p.osm_key]: p.osm_value }),
     label,
     streetAddress,
     city,
@@ -949,6 +869,7 @@ async function queryGeoapifyGeocode(trimmed, signal, near) {
           id: item?.place_id ? `loc-geo-${item.place_id}-${idx}` : `loc-geo-${idx}`,
           name: placeName || streetAddress || city || trimmed,
           placeName,
+          categories: item?.category ? [item.category] : [],
           label,
           streetAddress,
           city,
@@ -1079,6 +1000,7 @@ async function queryNominatimGeocode(trimmed, signal, near) {
             : `loc-nom-${idx}`,
           name: placeName || streetAddress || city || trimmed,
           placeName,
+          categories: getOsmLabels({ [item?.category]: item?.type }),
           label,
           streetAddress,
           city,
@@ -1163,6 +1085,20 @@ export async function geocodeLocationQuery(text, signal, near = null) {
   const trimmed = (text || "").trim();
   if (!trimmed) return null;
 
+  // `near` is rounded to about 6 miles, which is plenty for ordering results
+  const cacheKey = [
+    trimmed.toLowerCase(),
+    near ? `${near.lat.toFixed(1)},${near.lng.toFixed(1)}` : "",
+  ].join("|");
+  const saved = geocodeCache.get(cacheKey);
+  if (saved) return saved;
+
+  const places = await lookUpLocation(trimmed, signal, near);
+  if (places.length > 0) geocodeCache.set(cacheKey, places, DAY_MS * 7);
+  return places;
+}
+
+async function lookUpLocation(trimmed, signal, near) {
   // 1. Primary: Geoapify Geocoding
   const geoapifyItems = await queryGeoapifyGeocode(trimmed, signal, near);
   if (Array.isArray(geoapifyItems) && geoapifyItems.length > 0) {

@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { getCurrentCoords } from './useNearbyParlors'
+import { couldSellIceCream, isIceCreamShop } from './iceCreamFilter'
 import {
   distanceMeters,
   geocodeLocationQuery,
@@ -57,6 +58,7 @@ function toPlaceMatch(place) {
   return toSpotMatch({
     id: place.id,
     name: String(place.placeName || '').trim(),
+    categories: place.categories,
     street: place.streetAddress,
     city: place.city,
     region: place.state,
@@ -144,10 +146,13 @@ export function useParlorFinder() {
           .filter(
             (place) =>
               place &&
+              couldSellIceCream(place) &&
               !savedMakers.some((m) =>
                 isSameMakerLocation(m, { ...place, address: place.street })
               )
-          ),
+          )
+          // Ice cream shops first, then other places that sell food
+          .sort((a, b) => isIceCreamShop(b) - isIceCreamShop(a)),
       ].slice(0, MAX_MATCHES)
       setMatches(found)
       if (found.length === 0) {

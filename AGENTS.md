@@ -69,7 +69,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 
 ## 4. Other Known Files in the Repository
 - **Config & PWA:** `index.html`, `public/apple-touch-icon.png`, `public/manifest.webmanifest`, `vercel.json`, `.github/workflows/keep-alive.yml`.
-- **Constants & Client:** `src/constants/iceCreamOptions.js` (`ICE_CREAM_STYLES`, `VESSELS`, `DEFAULT_TASTING_NOTES`), `src/lib/supabase.js`, `src/lib/parlorSearch.js`.
+- **Constants & Client:** `src/constants/iceCreamOptions.js` (`ICE_CREAM_STYLES`, `VESSELS`, `DEFAULT_TASTING_NOTES`), `src/lib/supabase.js`, `src/lib/parlorSearch.js`, `src/lib/iceCreamFilter.js`, `src/lib/placeCache.js`, `src/lib/geoDistance.js`.
 - **Views & Modals:** `src/components/ParlorDetailModal.jsx` (`z-[1200]`), `src/components/FollowingListModal.jsx`, `src/components/FriendsModal.jsx`, `src/components/NotificationsMenu.jsx`, `src/components/NearbyParlorsView.jsx`.
 
 ---
@@ -79,7 +79,9 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 - **Social badge attribution gap:** `Social & Community Badges` are intentionally excluded from `computeCheckInBadgeMap` and `ScoopCard` check-in attribution; do not expect per-check-in social badge tags.
 - **Client-side local time & offline/cache state:** Time-based secret badges (`Late Night Craving`, `Morning Brain Freeze`, `Lunch Dessert`, `Weekend Indulgence`) use browser local time, and badge unlock history relies on `localStorage` alongside `user_badges`.
 - **Supabase 1,000-row limit:** A single request returns at most 1,000 rows, with no error when rows are left out. Load any list that can grow (check-ins, makers, reactions, comments, follows, profiles) with `fetchAllRows` / `fetchAllByIds`, sorted by something unique, and never pass a long list of ids straight to `.in()`, because the request address gets too long and fails.
-- **External geocoding/OSM variance:** Overpass/Nominatim/Geoapify responses vary in address formatting; preserve `AbortController`, parallel mirror racing, caching, and strict `1 mi` / `2 mi` radius filtering in `NearbyParlorsView`.
+- **External geocoding/OSM variance:** Overpass/Nominatim/Geoapify responses vary in address formatting; preserve `AbortController`, parallel mirror racing, saved lookups, and strict `1 mi` / `2 mi` radius filtering in `NearbyParlorsView`.
+- **Free map limits:** Geoapify is the main service (3,000 credits a day). Overture's free plan is 100 lookups a month (cut off at 200), so `searchNearbyParlors` asks it only when the other maps find fewer than 3 shops, and saves its answer for 30 days. Typing in the Nearby filter box, changing the radius and pulling to refresh must not trigger a lookup when the area is already saved.
+- **What counts as an ice cream shop:** Change the rules only in `src/lib/iceCreamFilter.js`. A place needs a frozen treat label from the map or a clear name; words like "parlour" or "scoop" alone are not proof. Raise the version in `placeCache.js` when the rules change, so shops saved under the old rules are dropped.
 - **Schema-first changes & security:** Apply DB columns, RPCs, or RLS policies in Supabase before pushing frontend changes; never hardcode secrets or commit `.env` files; always run `npm run build` before pushing to `main`.
 - **Phone edges:** `index.html` uses `viewport-fit=cover`, so pages reach the edges of the screen. Anything fixed to the top or bottom (bars, bottom sheets) needs `env(safe-area-inset-*)` padding to stay clear of the iPhone home bar and Android gesture bar.
 - **Shared form and sheet styles:** use the classes in `src/index.css` (`field`, `field-label`, `chip` with `chip-on`, `btn-primary`, `btn-soft`, `btn-text`, `sheet-title`, `sheet-close`, `notice`, `notice-error`, `notice-success`) instead of styling each form by hand. Text boxes stay at 16px, because iPhones zoom in on smaller ones.
@@ -178,7 +180,9 @@ git status -s
 * `.github/workflows/keep-alive.yml` — Scheduled workflow (every 3 days) pinging Supabase REST API using repo secrets so the free-tier database stays active
 * `src/lib/supabase.js` — Initialized Supabase client (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`)
 * `src/lib/flavorBreakdown.js` — Helper utilities for expanding and normalizing check-in flavor entries (`getCheckInFlavorEntries`), supporting `'individual'` and `'combo'` breakdown modes
-* `src/lib/parlorSearch.js` — Location geocoding (`geocodeLocationQuery`, Geoapify primary with automatic fallbacks) and parlor/OSM search helpers
+* `src/lib/parlorSearch.js` — Location geocoding (`geocodeLocationQuery`, Geoapify primary with automatic fallbacks) and nearby shop search (`searchNearbyParlors`)
+* `src/lib/iceCreamFilter.js` — The one place that decides what counts as an ice cream shop (`isIceCreamShop`), used by Nearby and Add New
+* `src/lib/placeCache.js` — Saves map lookups on the device so the free limits last
 * `src/lib/badges.js` — Badge evaluation (`evaluateBadges`), categories, and unlock keys (`getBadgeUnlockKey`)
 * `src/App.jsx` — Auth flow, main 3-tab shell (`feed` | `nearby` | `profile`), paginated feed loading (`FEED_PAGE_SIZE = 25`), feed filtering (`all` vs `following`), top-bar notifications, the single-scoop pop-out opened from a notification, and modals/views (`LogScoopModal`, `EditCheckInModal`, `FriendsModal`, `ProfileView`, `NearbyParlorsView`, `ParlorDetailModal`)
 * `src/components/ScoopCard.jsx` — Feed card displaying check-in details, `Dec 14, 2026` date stamps (`created_at`), individual/combo flavor pills, exact/average ratings, reactions (`Scoop!`), comments, edit/delete controls, and click-to-open parlor detail view (stopping propagation on interactive buttons/links/inputs)
@@ -218,7 +222,7 @@ git status -s
 ## Architecture Guardrails & Conventions
 
 1. **Never hardcode secrets:** Always read `import.meta.env.VITE_SUPABASE_URL` and `import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY` (and optional `import.meta.env.VITE_CARTO_API_KEY`). Never commit `.env` files or API keys.
-2. **Preserve `NearbyParlorsView` performance patterns:** Keep `AbortController` request cancellation, parallel Overpass mirror racing (`Promise.any`), generous client timeouts, in-memory query caching, strict `1 mi` and `2 mi` radius filters, and local `useMemo` merging of Supabase `makers` with OSM results.
+2. **Preserve `NearbyParlorsView` performance patterns:** Keep `AbortController` request cancellation, parallel Overpass mirror racing (`Promise.any`), generous client timeouts, saved lookups (`placeCache.js`), strict `1 mi` and `2 mi` radius filters, and local `useMemo` merging of Supabase `makers` with OSM results.
 3. **Database changes come first:** Any new columns, views, or Row-Level Security (RLS) policies must be applied in the Supabase SQL Editor *before* pushing frontend code that queries them.
 4. **Mobile-first PWA UI:** Keep layouts constrained cleanly (`max-w-lg mx-auto`), maintain bottom tab navigation clearance (`pb-24`), and preserve the pink/amber color palette (`pink-500`/`600`, `amber-50`).
 5. **Deployment workflow:** Pushing to `main` automatically triggers a Vercel production build. For `.jsx`/`.css` edits, run `npm run build` locally first to catch syntax or bundling issues, and get the user's yes after they have tried the change locally.
