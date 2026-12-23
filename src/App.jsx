@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
+import { getSignUpErrorMessage } from './lib/signUpError'
 import { fetchAllByIds, fetchAllRows } from './lib/fetchAll'
 import ScoopCard from './components/ScoopCard'
 import NotificationsMenu from './components/NotificationsMenu'
@@ -801,7 +802,7 @@ export default function App() {
             },
           },
         })
-        if (error) throw error
+        if (error) throw new Error(await getSignUpErrorMessage(error, cleanUsername))
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) throw error
