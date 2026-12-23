@@ -3,7 +3,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAll'
-import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
+import { getCheckInFlavorEntries, sortFlavorsByRating } from '../lib/flavorBreakdown'
 import { geocodeLocationQuery } from '../lib/parlorSearch'
 import {
   formatStoreAddress,
@@ -584,7 +584,7 @@ export default function ParlorDetailModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative z-10 bg-white w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 shadow-xl space-y-4"
+        className="relative z-10 bg-white w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-xl space-y-4"
       >
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-100">
           <div className="min-w-0">
@@ -871,7 +871,7 @@ export default function ParlorDetailModal({
                 const isIndividual =
                   row?.flavor_breakdown?.mode === 'individual' && entries.length > 1
                 const labelText = isIndividual
-                  ? entries
+                  ? sortFlavorsByRating(entries)
                       .map((e) => `${e.name} (${Number(e.rating).toFixed(1)}★)`)
                       .join(', ')
                   : row?.flavors?.name || entries[0]?.name || 'Scoop'

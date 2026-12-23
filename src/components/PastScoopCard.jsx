@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { MoreVertical, Pencil, Trash2 } from 'lucide-react'
+import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { formatRating } from '../lib/flavorBreakdown'
+import { FlavorCone, FlavorList, RatingScoop } from './FlavorDisplay'
 import { formatStoreAddress } from './LogScoopModal'
 
 function ScoopMenu({ deleting, onEdit, onDelete }) {
@@ -25,7 +27,7 @@ function ScoopMenu({ deleting, onEdit, onDelete }) {
     <div
       ref={menuRef}
       onClick={(e) => e.stopPropagation()}
-      className="relative shrink-0 -my-1 -mr-1.5"
+      className="relative shrink-0 -mt-1.5 -mr-2"
     >
       <button
         type="button"
@@ -35,13 +37,13 @@ function ScoopMenu({ deleting, onEdit, onDelete }) {
           setConfirmingDelete(false)
           setOpen((prev) => !prev)
         }}
-        className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-800 transition"
+        className="rounded-full p-2 text-muted transition hover:bg-cream hover:text-ink"
       >
-        <MoreVertical className="w-4 h-4" />
+        <MoreHorizontal className="h-5 w-5" />
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-1 w-40 rounded-xl bg-white border border-pink-100 shadow-lg py-1 z-30 text-xs">
+        <div className="absolute right-0 mt-1 w-40 rounded-2xl bg-white shadow-lg ring-1 ring-black/5 py-1 z-30 text-sm">
           {!confirmingDelete ? (
             <>
               <button
@@ -94,13 +96,16 @@ function ScoopMenu({ deleting, onEdit, onDelete }) {
 }
 
 // One logged scoop on a profile: used by the Past Scoops tab and the Scoop'd Stack list.
-// `flavors` is [{ name, rating }], one bubble each; leave `rating` out when the flavors share one.
+// `flavors` and `ratedSeparately` come from `getFlavorSummary`, and show as they do on the
+// Feed. `inset` is for cards inside another card.
 export default function PastScoopCard({
   item,
   flavors,
-  ratingLabel,
+  ratedSeparately = false,
+  rating,
   baseStyle,
   isCombo = false,
+  inset = false,
   canManage = false,
   deleting = false,
   onOpen,
@@ -111,109 +116,75 @@ export default function PastScoopCard({
   const makerName = item.flavors?.makers?.name
   const formattedAddress = formatStoreAddress(item)
   const tastingNotes = Array.isArray(item.tasting_notes) ? item.tasting_notes : []
-
-  const address = formattedAddress ? (
-    <p title={formattedAddress} className="min-w-0 truncate text-[10px] text-gray-500">
-      {formattedAddress}
-    </p>
-  ) : null
+  const details = [isCombo && 'Combo', baseStyle, item.vessel, ...tastingNotes].filter(Boolean)
+  const dateLabel = item.created_at
+    ? new Date(item.created_at).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    : ''
 
   function handleCardClick(e) {
-    if (e.target.closest('button, a, input, form, ul')) return
+    if (e.target.closest('button, a, input, form')) return
     onOpen?.()
   }
 
   return (
     <div
       onClick={handleCardClick}
-      className="rounded-xl border border-pink-100/80 bg-pink-50/20 p-2.5 space-y-1.5 cursor-pointer hover:border-pink-200 transition"
+      className={`cursor-pointer space-y-2.5 rounded-[20px] p-4 ${
+        inset ? 'bg-cream' : 'bg-white shadow-xs'
+      }`}
     >
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-start gap-3">
         {item.photo_url ? (
           <img
             src={item.photo_url}
             alt={flavors.map((f) => f.name).join(' + ')}
-            className="w-11 h-11 rounded-lg object-cover shrink-0 border border-pink-100"
+            className="h-14 w-14 shrink-0 rounded-xl object-cover"
           />
         ) : (
-          <div className="w-11 h-11 rounded-lg bg-pink-100/70 text-pink-500 flex items-center justify-center text-lg shrink-0">
-            🍦
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-orange-100">
+            <FlavorCone flavors={flavors} className="h-12 w-auto" />
           </div>
         )}
 
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="flex items-center justify-between gap-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-700 font-extrabold text-[11px]">
-                {ratingLabel} / 5.0
-              </span>
-              {item.created_at && (
-                <span className="text-[10px] text-gray-500">
-                  {new Date(item.created_at).toLocaleDateString(undefined, {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric',
-                  })}
-                </span>
-              )}
-            </div>
-            {canManage && <ScoopMenu deleting={deleting} onEdit={onEdit} onDelete={onDelete} />}
-          </div>
+        <div className="min-w-0 flex-1">
           {makerName && (
-            <p className="text-[11px] font-semibold leading-snug text-pink-600 break-words">
+            <p className="text-[15px] font-semibold leading-snug text-ink break-words">
               {makerName}
             </p>
           )}
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
+            <RatingScoop rating={rating} />
+            <span className="text-[15px] font-bold tabular-nums text-ink">
+              {formatRating(rating)}
+            </span>
+            {ratedSeparately && <span>avg</span>}
+            {dateLabel && <span>· {dateLabel}</span>}
+          </p>
         </div>
+        {canManage && <ScoopMenu deleting={deleting} onEdit={onEdit} onDelete={onDelete} />}
       </div>
 
-      <div className="flex flex-wrap gap-1">
-        {flavors.map((flavor, idx) => (
-          <span
-            key={`${flavor.name}-${idx}`}
-            className="inline-flex max-w-full items-center gap-1.5 px-2 py-0.5 rounded-xl bg-pink-50 border border-pink-200 text-[11px] font-bold leading-snug text-gray-900"
-          >
-            <span className="min-w-0 break-words">{flavor.name}</span>
-            {flavor.rating != null && (
-              <span className="shrink-0 font-extrabold text-pink-600">
-                {Number(flavor.rating).toFixed(1)}★
-              </span>
-            )}
-          </span>
-        ))}
-      </div>
+      <FlavorList flavors={flavors} ratedSeparately={ratedSeparately} />
 
-      {(isCombo || baseStyle || item.vessel || tastingNotes.length > 0) && (
-        <div className="flex flex-wrap items-center gap-1 text-[10px]">
-          {isCombo && (
-            <span className="px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 font-bold text-pink-700">
-              Combo Scoop
-            </span>
-          )}
-          {baseStyle && (
-            <span className="px-1.5 py-0.5 rounded bg-pink-50 border border-pink-200 text-pink-700 font-medium">
-              {baseStyle}
-            </span>
-          )}
-          {item.vessel && (
-            <span className="px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-600">
-              {item.vessel}
-            </span>
-          )}
-          {tastingNotes.map((tag) => (
-            <span
-              key={tag}
-              className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 font-medium text-amber-900"
-            >
-              {tag}
-            </span>
-          ))}
-        </div>
+      {details.length > 0 && (
+        <p className="text-[13px] leading-snug text-muted">{details.join(' · ')}</p>
       )}
 
-      {item.comment && <p className="text-xs text-gray-700 break-words">{item.comment}</p>}
+      {item.comment && (
+        <p className="text-[15px] leading-snug text-ink break-words">{item.comment}</p>
+      )}
 
-      {renderActions ? renderActions(address) : address}
+      {formattedAddress && (
+        <p title={formattedAddress} className="truncate text-[13px] text-muted">
+          {formattedAddress}
+        </p>
+      )}
+
+      {renderActions?.()}
     </div>
   )
 }

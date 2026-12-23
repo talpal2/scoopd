@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Award, Sparkles } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import {
   BADGE_CATEGORIES,
   evaluateBadges,
@@ -55,20 +55,15 @@ export default function BadgesSection({
   }, [unlockedBadges, unseenSet, onMarkBadgesSeen])
 
   return (
-    <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs space-y-3">
-      <div className="space-y-1">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Award className="w-4 h-4 text-pink-600 shrink-0" />
-            <h3 className="text-sm font-extrabold text-gray-900 truncate">Award Badges</h3>
-          </div>
-          <span className="rounded-full bg-pink-100 px-2.5 py-0.5 text-[11px] font-bold text-pink-700 tabular-nums whitespace-nowrap shrink-0">
-            {unlockedBadges.length} Unlocked
-          </span>
+    <div className="space-y-3 rounded-[20px] bg-white p-4 shadow-xs">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-[17px] font-bold text-ink">Award Badges</h3>
+          <p className="text-[13px] text-muted">Updates with your scoops</p>
         </div>
-        <p className="text-[11px] font-medium text-gray-400 pl-6">
-          Updates with your scoops
-        </p>
+        <span className="mt-1 whitespace-nowrap text-[13px] tabular-nums text-muted">
+          {unlockedBadges.length} unlocked
+        </span>
       </div>
 
       {/* Category Filter Pills */}
@@ -80,10 +75,10 @@ export default function BadgesSection({
               key={cat}
               type="button"
               onClick={() => setSelectedCategory(cat)}
-              className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+              className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${
                 active
-                  ? 'bg-pink-500 text-white'
-                  : 'bg-amber-50/80 text-gray-600 border border-pink-100 hover:bg-pink-50'
+                  ? 'bg-pink-600 text-white'
+                  : 'bg-cream text-ink hover:bg-line'
               }`}
             >
               {cat}
@@ -93,7 +88,7 @@ export default function BadgesSection({
       </div>
 
       {filteredBadges.length === 0 ? (
-        <p className="py-4 text-center text-xs text-gray-400">
+        <p className="py-4 text-center text-sm text-muted">
           {unlockedBadges.length === 0
             ? 'No badges unlocked yet—log scoops, flavors, and photos to discover them!'
             : 'No unlocked badges in this category yet.'}
@@ -112,10 +107,10 @@ export default function BadgesSection({
                     onMarkBadgesSeen([unlockKey])
                   }
                 }}
-                className={`rounded-xl border p-3 transition ${
+                className={`rounded-2xl p-3 transition ${
                   isNew
-                    ? 'border-amber-300 bg-gradient-to-br from-amber-50/90 via-pink-50/70 to-white ring-1 ring-amber-300/70'
-                    : 'border-pink-200 bg-gradient-to-br from-pink-50/70 via-white to-amber-50/60'
+                    ? 'bg-amber-50 ring-1 ring-amber-300'
+                    : 'bg-cream'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -125,7 +120,7 @@ export default function BadgesSection({
                     </span>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className="text-xs font-extrabold text-gray-900 truncate">
+                        <p className="text-[15px] font-semibold text-ink truncate">
                           {badge.name}
                         </p>
                         {isNew && (
@@ -135,14 +130,14 @@ export default function BadgesSection({
                           </span>
                         )}
                         {badge.isTiered && (
-                          <span className="rounded-full bg-pink-100 px-1.5 py-0.5 text-[10px] font-extrabold text-pink-700 shrink-0 tabular-nums">
+                          <span className="text-xs text-muted shrink-0 tabular-nums">
                             {badge.isMaxTier
                               ? `Max Tier (${badge.tierLevel}/${badge.totalTiers})`
                               : `Tier ${badge.tierLevel}/${badge.totalTiers}`}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
+                      <p className="text-[13px] text-muted leading-snug mt-0.5">
                         {badge.description}
                       </p>
                     </div>
@@ -151,13 +146,13 @@ export default function BadgesSection({
 
                 {badge.isTiered && (
                   <div className="mt-2.5">
-                    <div className="flex items-center justify-between text-[10px] font-bold text-gray-500 mb-1">
+                    <div className="flex items-center justify-between text-xs text-muted mb-1">
                       <span className="truncate">
                         {badge.isMaxTier
                           ? 'All tiers completed!'
                           : `Next: ${badge.nextTierName}`}
                       </span>
-                      <span className="text-pink-600 shrink-0 ml-2 tabular-nums">
+                      <span className="font-semibold text-ink shrink-0 ml-2 tabular-nums">
                         {badge.isMaxTier
                           ? `${badge.rawProgress} total`
                           : `${badge.rawProgress} / ${badge.target}`}

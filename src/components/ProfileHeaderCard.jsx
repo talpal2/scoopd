@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { compressScoopImage } from '../lib/imageUtils'
-import { Camera, Check, IceCream, Pencil, UserCheck, UserPlus, X } from 'lucide-react'
+import { Camera, Check, UserCheck, UserPlus, X } from 'lucide-react'
 
 const BIO_MAX_LENGTH = 150
 const GO_TO_MAX_LENGTH = 80
@@ -16,6 +16,7 @@ export default function ProfileHeaderCard({
   onProfileUpdated,
   startEditing = false,
   onEditingClosed,
+  children, // Shown under the bio, such as the counts
 }) {
   const [displayName, setDisplayName] = useState('')
   const [bio, setBio] = useState('')
@@ -163,18 +164,18 @@ export default function ProfileHeaderCard({
   const displayedAvatar = isEditing ? avatarUrl : profile?.avatar_url || ''
 
   return (
-    <section className="bg-white rounded-2xl border border-pink-100 p-5 shadow-xs space-y-3.5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3.5 min-w-0 flex-1">
+    <section className="space-y-4 rounded-[20px] bg-white p-4 shadow-xs">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
           <div className="relative shrink-0">
             {displayedAvatar ? (
               <img
                 src={displayedAvatar}
                 alt={activeName}
-                className="w-16 h-16 rounded-2xl object-cover border border-pink-200"
+                className="w-16 h-16 rounded-full object-cover"
               />
             ) : (
-              <div className="w-16 h-16 rounded-2xl bg-pink-100 text-pink-600 font-extrabold text-xl flex items-center justify-center">
+              <div className="w-16 h-16 rounded-full bg-pink-100 text-pink-800 font-bold text-xl flex items-center justify-center">
                 {(profile?.display_name || profile?.username || 'S')[0].toUpperCase()}
               </div>
             )}
@@ -182,7 +183,7 @@ export default function ProfileHeaderCard({
             {isOwnProfile && isEditing && (
               <label
                 title="Change profile photo"
-                className="absolute -bottom-1.5 -right-1.5 p-1.5 rounded-full bg-pink-500 text-white shadow-xs cursor-pointer hover:bg-pink-600 ring-2 ring-white"
+                className="absolute -bottom-1 -right-1 p-1.5 rounded-full bg-pink-500 text-white shadow-xs cursor-pointer hover:bg-pink-600 ring-2 ring-white"
               >
                 <Camera className="w-3.5 h-3.5" />
                 <input
@@ -201,19 +202,14 @@ export default function ProfileHeaderCard({
             )}
           </div>
 
-          <div className="min-w-0 flex-1 space-y-1">
-            <h2 className="text-lg font-extrabold text-gray-900 break-words leading-tight">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-xl font-bold text-ink break-words leading-tight">
               {activeName}
             </h2>
             {profile?.username && (
-              <p className="text-xs text-gray-500 truncate">@{profile.username}</p>
+              <p className="text-sm text-muted truncate">@{profile.username}</p>
             )}
 
-            {!isEditing && activeBio && (
-              <p className="text-xs text-gray-700 whitespace-pre-line break-words pt-0.5 leading-relaxed">
-                {activeBio}
-              </p>
-            )}
           </div>
         </div>
 
@@ -223,10 +219,9 @@ export default function ProfileHeaderCard({
               type="button"
               data-tour="edit-profile"
               onClick={handleStartEdit}
-              className="px-3 py-1.5 rounded-xl border border-pink-200 bg-pink-50/60 hover:bg-pink-100/70 text-pink-700 text-xs font-bold flex items-center gap-1.5 shrink-0 transition cursor-pointer"
+              className="shrink-0 rounded-full bg-blush px-4 py-2 text-sm font-semibold text-berry transition hover:bg-pink-100"
             >
-              <Pencil className="w-3.5 h-3.5" />
-              <span>Edit Profile</span>
+              Edit
             </button>
           )
         ) : (
@@ -234,10 +229,10 @@ export default function ProfileHeaderCard({
             type="button"
             disabled={followBusy}
             onClick={handleToggleFollow}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition disabled:opacity-50 ${
+            className={`px-4 py-2 rounded-full text-sm font-semibold flex items-center gap-1.5 shrink-0 transition disabled:opacity-50 ${
               isFollowingViewedUser
-                ? 'bg-pink-100 text-pink-700 hover:bg-pink-200'
-                : 'bg-pink-500 text-white hover:bg-pink-600 shadow-2xs'
+                ? 'bg-blush text-berry hover:bg-pink-100'
+                : 'bg-pink-600 text-white hover:bg-pink-700'
             }`}
           >
             {isFollowingViewedUser ? (
@@ -253,15 +248,19 @@ export default function ProfileHeaderCard({
         )}
       </div>
 
-      {!isEditing && activeGoToOrder && (
-        <div className="flex items-start gap-2 text-xs text-gray-800 bg-pink-50/80 border border-pink-100 px-3 py-2 rounded-xl leading-snug">
-          <IceCream className="w-4 h-4 text-pink-500 shrink-0 mt-0.5" />
-          <div className="min-w-0 flex-1">
-            <span className="font-semibold text-gray-500 mr-1.5">Go-to:</span>
-            <span className="font-bold text-gray-900 break-words">{activeGoToOrder}</span>
-          </div>
+      {!isEditing && (activeBio || activeGoToOrder) && (
+        <div className="space-y-1 text-[15px] leading-snug text-ink break-words">
+          {activeBio && <p className="whitespace-pre-line">{activeBio}</p>}
+          {activeGoToOrder && (
+            <p>
+              <span className="text-muted">Go-to: </span>
+              {activeGoToOrder}
+            </p>
+          )}
         </div>
       )}
+
+      {!isEditing && children}
 
       {errorMsg && (
         <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
@@ -276,7 +275,7 @@ export default function ProfileHeaderCard({
       )}
 
       {isOwnProfile && isEditing && (
-        <form onSubmit={handleSaveProfile} className="space-y-3 pt-2 border-t border-pink-100/80">
+        <form onSubmit={handleSaveProfile} className="space-y-3 pt-2 border-t border-line">
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1">
               Real Name (Optional)

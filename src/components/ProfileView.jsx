@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fetchAllByIds, fetchAllRows } from '../lib/fetchAll'
-import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
+import {
+  getCheckInFlavorEntries,
+  getFlavorSummary,
+  isComboCheckIn,
+  splitComboName,
+} from '../lib/flavorBreakdown'
 import { computeCheckInBadgeMap } from '../lib/badgeAttribution'
 import { evaluateBadges, getBadgeUnlockKey } from '../lib/badges'
 import { isCheckInAtHome } from './LogScoopModal'
@@ -17,44 +22,13 @@ import ScoopsWorldMapModal from './ScoopsWorldMapModal'
 import SearchableFilterSelect from './SearchableFilterSelect'
 import {
   ArrowLeft,
-  MapPin,
+  ChevronRight,
   Search,
   SlidersHorizontal,
-  UserCheck,
-  Users,
   X,
 } from 'lucide-react'
 
 const RATING_BUCKETS = Array.from({ length: 11 }, (_, idx) => (idx * 0.5).toFixed(1))
-
-function formatCheckInRating(value) {
-  const num = Number(value ?? 0)
-  if (!Number.isFinite(num)) return '0.0'
-  const roundedTwo = Math.round(num * 100) / 100
-  return Math.abs(roundedTwo * 10 - Math.round(roundedTwo * 10)) < 0.001
-    ? roundedTwo.toFixed(1)
-    : roundedTwo.toFixed(2)
-}
-
-function isComboCheckIn(item) {
-  if (item?.flavor_breakdown?.mode === 'combo') return true
-  if (item?.flavor_breakdown?.mode === 'individual') return false
-  return Boolean(item?.flavors?.name?.includes(' + '))
-}
-
-function getCheckInSummaryTitle(item) {
-  const entries = getCheckInFlavorEntries(item)
-  if (item?.flavor_breakdown?.mode === 'individual' && entries.length > 1) {
-    return entries.map((e) => e.name).join(' + ')
-  }
-  return item?.flavors?.name || entries[0]?.name || 'Scoop'
-}
-
-// Flavors that share one rating: a combo is saved as one name, "Mint + Fudge"
-function getSharedRatingFlavors(name, isCombo) {
-  const names = isCombo ? name.split(' + ').map((n) => n.trim()).filter(Boolean) : [name]
-  return names.map((n) => ({ name: n }))
-}
 
 function buildScoopStackEntries(checkIns) {
   const entries = []
@@ -644,26 +618,22 @@ export default function ProfileView({
   const firstPossessive = isOwnProfile
     ? 'Your'
     : `${viewedProfile?.display_name || viewedProfile?.username || 'Their'}'s`
-  const historyTabLabel = isOwnProfile
-    ? `My Past Scoops (${userCheckIns.length})`
-    : `Past Scoops (${userCheckIns.length})`
-
   if (loadingProfile && !viewedProfile) {
     return (
-      <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center text-xs text-gray-400">
+      <div className="rounded-[20px] bg-white p-6 text-center text-sm text-muted shadow-xs">
         Loading scooper profile...
       </div>
     )
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {!isOwnProfile && onBack && (
         <div className="flex items-center justify-between">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-pink-100 text-xs font-bold text-gray-700 hover:bg-pink-50 hover:text-pink-700 transition shadow-2xs"
+            className="inline-flex items-center gap-1.5 rounded-full py-1.5 pr-3 text-sm font-semibold text-ink hover:underline"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Feed</span>
@@ -672,30 +642,26 @@ export default function ProfileView({
       )}
 
       {/* Profile Sub-Navigation Tabs */}
-      <div className="grid grid-cols-2 gap-1.5 bg-pink-100/70 p-1 rounded-2xl border border-pink-100">
-        <button
-          type="button"
-          onClick={() => setProfileTab('overview')}
-          className={`py-2 rounded-xl text-xs font-extrabold transition ${
-            profileTab === 'overview'
-              ? 'bg-white text-pink-600 shadow-2xs'
-              : 'text-gray-600 hover:text-gray-900'
-          }`}
-        >
-          Overview
-        </button>
-        <button
-          type="button"
-          data-tour="past-scoops-tab"
-          onClick={() => setProfileTab('history')}
-          className={`py-2 rounded-xl text-xs font-extrabold transition ${
-            profileTab === 'history'
-              ? 'bg-white text-pink-600 shadow-2xs'
-              : 'text-gray-600 hover:text-gray-900'
-          }`}
-        >
-          {historyTabLabel}
-        </button>
+      <div className="flex gap-6 border-b border-line px-1">
+        {[
+          { id: 'overview', label: 'Overview' },
+          { id: 'history', label: 'Past Scoops', tour: 'past-scoops-tab' },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            data-tour={tab.tour}
+            aria-pressed={profileTab === tab.id}
+            onClick={() => setProfileTab(tab.id)}
+            className={`-mb-px border-b-2 py-2.5 text-[15px] transition ${
+              profileTab === tab.id
+                ? 'border-pink-600 font-semibold text-ink'
+                : 'border-transparent text-muted hover:text-ink'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {profileTab === 'overview' ? (
@@ -717,115 +683,63 @@ export default function ProfileView({
             }}
             startEditing={startEditing}
             onEditingClosed={onEditingClosed}
-          />
-
-          {/* Scoop Stats Grid */}
-          <section className="grid grid-cols-2 gap-2.5">
-            <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs">
-              <p className="text-[11px] font-semibold text-gray-500">Avg Scoop&apos;d Rating</p>
-              <p className="text-xl font-extrabold text-pink-600 mt-1">
-                {avgRating === '—' ? '—' : `${avgRating} / 5.0 🍦`}
-              </p>
+          >
+            <div className="grid grid-cols-4 text-center">
+              {[
+                { label: 'Scoops', value: userCheckIns.length, onOpen: () => setProfileTab('history') },
+                { label: 'Average', value: avgRating },
+                {
+                  label: 'Following',
+                  value: effectiveFollowingCount,
+                  onOpen: () => setFollowModalMode('following'),
+                },
+                {
+                  label: 'Followers',
+                  value: followersCount,
+                  onOpen: () => setFollowModalMode('followers'),
+                },
+              ].map(({ label, value, onOpen }) => {
+                const Tag = onOpen ? 'button' : 'div'
+                return (
+                  <Tag
+                    key={label}
+                    type={onOpen ? 'button' : undefined}
+                    onClick={onOpen}
+                    className={`rounded-xl py-1 ${onOpen ? 'transition hover:bg-cream' : ''}`}
+                  >
+                    <span className="block text-[19px] font-bold tabular-nums text-ink">
+                      {typeof value === 'number' ? value.toLocaleString('en-US') : value}
+                    </span>
+                    <span className="block text-xs text-muted">{label}</span>
+                  </Tag>
+                )
+              })}
             </div>
-
-            {/* Split Following / Followers Button */}
-            <div className="bg-white rounded-2xl border border-pink-100 shadow-xs grid grid-cols-2 divide-x divide-pink-100 overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setFollowModalMode('following')}
-                className="p-3.5 text-left hover:bg-pink-50/50 transition cursor-pointer flex flex-col justify-between"
-              >
-                <p className="text-[11px] font-semibold text-gray-500 flex items-center justify-between gap-1">
-                  <span className="truncate">Following</span>
-                  <Users className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-                </p>
-                <p className="text-xl font-extrabold text-gray-900 mt-1">
-                  {effectiveFollowingCount}
-                </p>
-                <p className="text-[10px] font-semibold text-pink-600 mt-0.5 truncate">
-                  {isOwnProfile ? 'You follow' : 'Follows'}
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFollowModalMode('followers')}
-                className="p-3.5 text-left hover:bg-pink-50/50 transition cursor-pointer flex flex-col justify-between"
-              >
-                <p className="text-[11px] font-semibold text-gray-500 flex items-center justify-between gap-1">
-                  <span className="truncate">Followers</span>
-                  <UserCheck className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-                </p>
-                <p className="text-xl font-extrabold text-gray-900 mt-1">{followersCount}</p>
-                <p className="text-[10px] font-semibold text-pink-600 mt-0.5 truncate">
-                  {isOwnProfile ? 'Follow you' : 'Followed by'}
-                </p>
-              </button>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs">
-              <p className="text-[11px] font-semibold text-gray-500">Most Common Vessel</p>
-              <p className="text-sm font-extrabold text-gray-900 mt-1.5">
-                {topVessel ? `${topVessel.label} (${topVessel.count})` : '—'}
-              </p>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs">
-              <p className="text-[11px] font-semibold text-gray-500">Favorite Cone Type</p>
-              <p className="text-sm font-extrabold text-gray-900 mt-1.5">
-                {favoriteConeType ? `${favoriteConeType.label} (${favoriteConeType.count})` : '—'}
-              </p>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs">
-              <p className="text-[11px] font-semibold text-gray-500">Go-To Style</p>
-              <p className="text-sm font-extrabold text-gray-900 mt-1.5">
-                {topStyle ? topStyle.label : '—'}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowWorldMapModal(true)}
-              className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs text-left hover:bg-pink-50/40 transition cursor-pointer"
-            >
-              <p className="text-[11px] font-semibold text-gray-500 flex items-center justify-between">
-                <span>Total Scoops &amp; Countries</span>
-                <MapPin className="w-3.5 h-3.5 text-pink-500" />
-              </p>
-              <p className="text-sm font-extrabold text-gray-900 mt-1.5">
-                {userCheckIns.length} scoops • {countries.size}{' '}
-                {countries.size === 1 ? 'country' : 'countries'}
-              </p>
-              <p className="text-[10px] font-semibold text-pink-600 mt-0.5">
-                Tap to view world map
-              </p>
-            </button>
-          </section>
+          </ProfileHeaderCard>
 
           {/* Scoop'd Stack */}
-          <section className="bg-white rounded-2xl border border-pink-100 p-5 shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
+          <section className="space-y-4 rounded-[20px] bg-white p-4 shadow-xs">
+            <div className="flex items-start justify-between gap-2">
               <div>
-                <h3 className="text-sm font-extrabold text-gray-900">
+                <h3 className="text-[17px] font-bold text-ink">
                   {firstPossessive} Scoop&apos;d Stack
                 </h3>
-                <p className="text-[11px] text-gray-500">
+                <p className="text-[13px] text-muted">
                   Tap any scoop to see the ice creams with that rating
                 </p>
               </div>
-              <span className="text-xs font-bold text-pink-600 whitespace-nowrap">
+              <span className="mt-1 text-[13px] text-muted whitespace-nowrap">
                 {stackEntries.length.toLocaleString('en-US')}{' '}
                 {stackEntries.length === 1 ? 'scoop' : 'scoops'}
               </span>
             </div>
 
             {loadingScoops && userCheckIns.length === 0 ? (
-              <p className="text-xs text-gray-400">Loading scoops...</p>
+              <p className="text-sm text-muted">Loading scoops...</p>
             ) : (
               <>
                 {stackEntries.length === 0 && (
-                  <p className="text-xs text-gray-400">
+                  <p className="text-sm text-muted">
                     {isOwnProfile
                       ? 'Log a scoop to start stacking your cone tower.'
                       : 'No scoops logged yet.'}
@@ -844,27 +758,27 @@ export default function ProfileView({
 
             {/* Selected Rating Tier Drill-Down List */}
             {selectedStackBucket && (
-              <div className="pt-3 border-t border-pink-100 space-y-2.5">
+              <div className="space-y-2.5 border-t border-line pt-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-xs font-extrabold text-gray-900">
+                    <h4 className="text-[15px] font-bold text-ink">
                       {selectedStackBucket} Rated Ice Creams ({stackBucketScoops.length})
                     </h4>
-                    <p className="text-[11px] text-gray-500">
+                    <p className="text-[13px] text-muted">
                       Every scoop rated {selectedStackBucket} / 5.0
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setSelectedStackBucket(null)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 text-[11px] font-bold text-gray-600 hover:bg-gray-50"
+                    className="inline-flex items-center gap-1 rounded-full bg-cream px-3 py-1.5 text-[13px] font-semibold text-ink hover:bg-line"
                   >
-                    <X className="w-3 h-3" /> Close
+                    <X className="h-3.5 w-3.5" /> Close
                   </button>
                 </div>
 
                 {stackBucketScoops.length === 0 ? (
-                  <p className="text-xs text-gray-400 py-3 text-center">
+                  <p className="text-sm text-muted py-3 text-center">
                     No ice creams rated {selectedStackBucket} yet.
                   </p>
                 ) : (
@@ -876,8 +790,11 @@ export default function ProfileView({
                         <PastScoopCard
                           key={entry.stackId}
                           item={item}
-                          flavors={getSharedRatingFlavors(flavorName, isCombo)}
-                          ratingLabel={rating.toFixed(1)}
+                          inset
+                          flavors={(isCombo ? splitComboName(flavorName) : [flavorName]).map(
+                            (name) => ({ name, rating })
+                          )}
+                          rating={rating}
                           baseStyle={baseStyle}
                           isCombo={isCombo}
                           canManage={isOwnProfile}
@@ -894,6 +811,39 @@ export default function ProfileView({
             )}
           </section>
 
+          {/* Favorites */}
+          <section className="divide-y divide-line rounded-[20px] bg-white px-4 text-[15px] shadow-xs">
+            {[
+              {
+                label: 'Most common vessel',
+                value: topVessel ? `${topVessel.label} (${topVessel.count})` : '—',
+              },
+              {
+                label: 'Favorite cone',
+                value: favoriteConeType
+                  ? `${favoriteConeType.label} (${favoriteConeType.count})`
+                  : '—',
+              },
+              { label: 'Go-to style', value: topStyle ? topStyle.label : '—' },
+            ].map(({ label, value }) => (
+              <div key={label} className="flex items-center justify-between gap-4 py-3.5">
+                <span className="text-muted">{label}</span>
+                <span className="text-right font-semibold text-ink">{value}</span>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => setShowWorldMapModal(true)}
+              className="flex w-full items-center justify-between gap-4 py-3.5 text-left"
+            >
+              <span className="text-muted">World scoop map</span>
+              <span className="flex items-center gap-1 font-semibold text-ink">
+                {countries.size} {countries.size === 1 ? 'country' : 'countries'}
+                <ChevronRight className="h-4 w-4 text-muted" />
+              </span>
+            </button>
+          </section>
+
           {/* Award Badges */}
           <BadgesSection
             checkIns={userCheckIns}
@@ -907,96 +857,81 @@ export default function ProfileView({
         </>
       ) : (
         /* Past Scoops Tab with Filtering */
-        <section className="bg-white rounded-2xl border border-pink-100 p-3.5 shadow-xs space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-extrabold text-gray-900">
-                {isOwnProfile ? 'My Past Scoops' : `${firstPossessive} Past Scoops`}
-              </h3>
-              <p className="text-[11px] text-gray-500">
-                Showing {sortedCheckIns.length} of {userCheckIns.length} scoops
-              </p>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setShowFilters(!showFilters)}
-                className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 transition ${
-                  showFilters || activeFilterCount > 0
-                    ? 'bg-pink-50 border-pink-200 text-pink-700'
-                    : 'bg-gray-50 border-gray-200 text-gray-600'
-                }`}
-              >
-                <SlidersHorizontal className="w-3 h-3" />
-                <span>Filters</span>
-                {activeFilterCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-pink-500 text-white text-[10px]">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Search + Sort Row */}
-          <div className="flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <section className="space-y-3">
+          <div className="flex gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search className="absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted" />
               <input
                 type="text"
-                placeholder={isOwnProfile ? 'Search your Scoops!' : 'Search scoops...'}
+                aria-label="Search scoops"
+                placeholder={isOwnProfile ? 'Search your scoops' : 'Search scoops'}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-7 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-pink-400"
+                className="h-11 w-full rounded-full bg-white pl-11 pr-10 text-base text-ink shadow-xs placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-pink-400"
               />
               {searchQuery && (
                 <button
                   type="button"
+                  aria-label="Clear search"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-muted hover:text-ink"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="h-4 w-4" />
                 </button>
               )}
             </div>
+            <button
+              type="button"
+              aria-label="Filters"
+              aria-expanded={showFilters}
+              onClick={() => setShowFilters(!showFilters)}
+              className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full shadow-xs transition ${
+                showFilters || activeFilterCount > 0
+                  ? 'bg-pink-100 text-pink-800'
+                  : 'bg-white text-ink hover:bg-blush'
+              }`}
+            >
+              <SlidersHorizontal className="h-[18px] w-[18px]" />
+              {activeFilterCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-pink-600 px-1 text-[11px] font-bold text-white">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </div>
 
-            <div className="flex items-center gap-1 bg-gray-100 p-1 rounded-xl text-[11px] font-semibold shrink-0">
+          <div className="flex items-center gap-5 px-1 text-sm">
+            {[
+              { id: 'recent', label: 'Recent' },
+              { id: 'highest', label: 'Top rated' },
+              { id: 'lowest', label: 'Lowest' },
+            ].map((option) => (
               <button
+                key={option.id}
                 type="button"
-                onClick={() => setSortBy('recent')}
-                className={`px-2.5 py-1 rounded-lg transition ${
-                  sortBy === 'recent' ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-500'
+                aria-pressed={sortBy === option.id}
+                onClick={() => setSortBy(option.id)}
+                className={`py-1 transition ${
+                  sortBy === option.id ? 'font-semibold text-ink' : 'text-muted hover:text-ink'
                 }`}
               >
-                Recent
+                {option.label}
               </button>
-              <button
-                type="button"
-                onClick={() => setSortBy('highest')}
-                className={`px-2.5 py-1 rounded-lg transition ${
-                  sortBy === 'highest' ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-500'
-                }`}
-              >
-                Top Rated
-              </button>
-              <button
-                type="button"
-                onClick={() => setSortBy('lowest')}
-                className={`px-2.5 py-1 rounded-lg transition ${
-                  sortBy === 'lowest' ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-500'
-                }`}
-              >
-                Lowest
-              </button>
-            </div>
+            ))}
+            <span className="ml-auto text-[13px] tabular-nums text-muted">
+              {sortedCheckIns.length === userCheckIns.length
+                ? `${userCheckIns.length.toLocaleString('en-US')} ${
+                    userCheckIns.length === 1 ? 'scoop' : 'scoops'
+                  }`
+                : `${sortedCheckIns.length.toLocaleString('en-US')} of ${userCheckIns.length.toLocaleString('en-US')}`}
+            </span>
           </div>
 
           {/* Collapsible Multi-Filter Drawer */}
           {showFilters && (
-            <div className="p-3 rounded-xl bg-pink-50/40 border border-pink-100 space-y-2.5">
+            <div className="space-y-3 rounded-[20px] bg-white p-4 shadow-xs">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-wide text-gray-500 mb-1">
+                <p className="mb-1.5 text-[13px] font-semibold text-ink">
                   Minimum Rating
                 </p>
                 <div className="flex flex-wrap gap-1.5">
@@ -1011,10 +946,10 @@ export default function ProfileView({
                       key={opt.val}
                       type="button"
                       onClick={() => setMinRating(opt.val)}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                      className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${
                         minRating === opt.val
-                          ? 'bg-pink-500 text-white border-pink-500'
-                          : 'bg-white text-gray-600 border-gray-200 hover:bg-pink-50'
+                          ? 'bg-pink-600 text-white'
+                          : 'bg-cream text-ink hover:bg-line'
                       }`}
                     >
                       {opt.label}
@@ -1095,69 +1030,53 @@ export default function ProfileView({
 
           {/* Filtered Results List */}
           {loadingScoops && userCheckIns.length === 0 ? (
-            <p className="text-xs text-gray-400 py-4 text-center">
+            <p className="text-sm text-muted py-4 text-center">
               Loading past scoops...
             </p>
           ) : userCheckIns.length === 0 ? (
-            <p className="text-xs text-gray-400 py-4 text-center">
+            <p className="text-sm text-muted py-4 text-center">
               {isOwnProfile
                 ? "You haven't logged any scoops yet."
                 : 'No scoops logged yet.'}
             </p>
           ) : sortedCheckIns.length === 0 ? (
             <div className="py-6 text-center space-y-2">
-              <p className="text-xs text-gray-500">No scoops match your current filters.</p>
+              <p className="text-sm text-muted">No scoops match your current filters.</p>
               <button
                 type="button"
                 onClick={resetFilters}
-                className="px-3 py-1.5 rounded-xl bg-pink-500 text-white text-xs font-bold hover:bg-pink-600"
+                className="px-4 py-2 rounded-full bg-pink-600 text-white text-sm font-semibold hover:bg-pink-700"
               >
                 Clear Filters
               </button>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-3">
               {sortedCheckIns.map((item) => {
-                const summaryTitle = getCheckInSummaryTitle(item)
-                const flavorEntries = getCheckInFlavorEntries(item)
-                const isIndividualBreakdown =
-                  item?.flavor_breakdown?.mode === 'individual' &&
-                  flavorEntries.length > 1
-                const displayedRating = isIndividualBreakdown
-                  ? formatCheckInRating(
-                      flavorEntries.reduce((sum, f) => sum + Number(f.rating || 0), 0) /
-                        flavorEntries.length
-                    )
-                  : formatCheckInRating(item.rating)
+                const { flavors, ratedSeparately, isCombo, rating, title } = getFlavorSummary(item)
 
                 return (
                   <PastScoopCard
                     key={item.id}
                     item={item}
-                    flavors={
-                      isIndividualBreakdown
-                        ? flavorEntries
-                        : getSharedRatingFlavors(summaryTitle, isComboCheckIn(item))
-                    }
-                    ratingLabel={
-                      isIndividualBreakdown ? `Avg ${displayedRating}` : displayedRating
-                    }
+                    flavors={flavors}
+                    ratedSeparately={ratedSeparately}
+                    rating={rating}
                     baseStyle={item.flavors?.base_style}
-                    isCombo={isComboCheckIn(item)}
+                    isCombo={isCombo}
                     canManage={isOwnProfile}
                     deleting={deletingId === item.id}
                     onOpen={() => handleOpenScoop(item)}
                     onEdit={() => setEditingScoop(item)}
                     onDelete={() => handleDeleteScoop(item.id)}
-                    renderActions={(address) => (
+                    renderActions={() => (
                       <PastScoopSocialRow
                         item={item}
-                        trailing={address}
-                        summaryTitle={summaryTitle}
+                        summaryTitle={title}
                         currentUserId={currentUserId}
                         onSelectUser={onSelectUser}
-                        onOpenReactions={(checkInId, title) =>
-                          setReactionsTarget({ checkInId, title })
+                        onOpenReactions={(checkInId, scoopTitle) =>
+                          setReactionsTarget({ checkInId, title: scoopTitle })
                         }
                         onMutated={() => {
                           void loadAllUserCheckIns()

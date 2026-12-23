@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fetchAllByIds, fetchAllRows } from '../lib/fetchAll'
-import { X, Loader2, IceCream } from 'lucide-react'
+import { X, Loader2 } from 'lucide-react'
+import ScooperIcon from './ScooperIcon'
 
 export default function ScoopReactionsModal({
   checkInId,
@@ -100,13 +101,13 @@ export default function ScoopReactionsModal({
       }}
     >
       <div
-        className="relative z-10 bg-white w-full max-w-md max-h-[80vh] flex flex-col rounded-t-3xl sm:rounded-3xl p-5 shadow-xl"
+        className="relative z-10 bg-white w-full max-w-md max-h-[80vh] flex flex-col rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-gray-100">
           <div className="min-w-0">
             <h3 className="text-base font-extrabold text-gray-900 flex items-center gap-1.5">
-              <IceCream className="w-4 h-4 text-pink-500 shrink-0" />
+              <ScooperIcon className="w-5 h-5 text-pink-600 shrink-0" />
               <span>Scoop&apos;d By</span>
             </h3>
             <p className="text-[11px] text-gray-500 truncate">{scoopTitle}</p>
@@ -165,8 +166,9 @@ export default function ScoopReactionsModal({
                       )}
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-pink-100 text-pink-700 text-[10px] font-bold shrink-0">
-                    Scoop! 🍦
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-100 text-pink-700 text-[11px] font-bold shrink-0">
+                    <ScooperIcon className="w-3.5 h-3.5" />
+                    Scoop!
                   </span>
                 </button>
               )

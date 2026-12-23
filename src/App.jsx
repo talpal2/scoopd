@@ -3,6 +3,7 @@ import { supabase } from './lib/supabase'
 import { fetchAllByIds, fetchAllRows } from './lib/fetchAll'
 import ScoopCard from './components/ScoopCard'
 import NotificationsMenu from './components/NotificationsMenu'
+import ProfileSettingsMenu from './components/ProfileSettingsMenu'
 import GettingStartedCard from './components/GettingStartedCard'
 import WalkthroughTour, { TOUR_STOPS, WalkthroughWelcome } from './components/WalkthroughTour'
 import { useWalkthrough } from './lib/useWalkthrough'
@@ -16,7 +17,6 @@ import {
   syncUserBadgesToSupabase,
 } from './lib/badgeAttribution'
 import {
-  LogOut,
   Plus,
   Users,
   IceCreamCone,
@@ -38,6 +38,8 @@ const ParlorDetailModal = lazy(() => import('./components/ParlorDetailModal'))
 
 const FEED_PAGE_SIZE = 25
 const PULL_THRESHOLD = 72
+
+const TAB_TITLES = { feed: 'Feed', nearby: 'Nearby', profile: 'Profile' }
 
 const CHECK_IN_SELECT = `
   *,
@@ -131,6 +133,23 @@ function buildCheckInsSignature(rows = []) {
   const first = rows[0]
   const last = rows[rows.length - 1]
   return `${rows.length}:${first?.id || ''}:${first?.updated_at || first?.created_at || ''}:${last?.id || ''}`
+}
+
+function NavButton({ icon: Icon, label, active, tour, onClick }) {
+  return (
+    <button
+      type="button"
+      data-tour={tour}
+      aria-current={active ? 'page' : undefined}
+      onClick={onClick}
+      className={`flex min-h-12 flex-col items-center gap-0.5 text-[11px] font-medium ${
+        active ? 'text-pink-600' : 'text-muted hover:text-ink'
+      }`}
+    >
+      <Icon className="h-6 w-6" strokeWidth={active ? 2.2 : 1.8} />
+      {label}
+    </button>
+  )
 }
 
 export default function App() {
@@ -1157,21 +1176,22 @@ export default function App() {
   ]
 
   return (
-    <div className="min-h-screen bg-amber-50/40 pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
-      <header className="sticky top-0 z-10 bg-white/90 backdrop-blur border-b border-pink-100 px-4 py-2.5 flex items-center justify-between max-w-lg mx-auto">
+    <div className="min-h-screen bg-cream pb-[calc(7rem+env(safe-area-inset-bottom))]">
+      <header className="sticky top-0 z-10 bg-cream/95 backdrop-blur px-5 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] flex items-center justify-between max-w-lg mx-auto">
         <button
           type="button"
           onClick={() => openTab('feed')}
-          className="flex items-center focus:outline-none"
+          className="rounded-full"
           title="Go to Feed"
         >
           <img
             src="/apple-touch-icon.png"
             alt="Scoop'd!"
-            className="w-10 h-10 rounded-full object-cover shadow-xs border border-pink-100"
+            className="w-9 h-9 rounded-full object-cover"
           />
         </button>
-        <div className="flex items-center gap-1.5">
+        <h1 className="ml-2.5 flex-1 text-xl font-bold text-ink">{TAB_TITLES[activeTab]}</h1>
+        <div className="flex items-center">
           <NotificationsMenu
             key={session.user.id}
             userId={session.user.id}
@@ -1181,30 +1201,12 @@ export default function App() {
             onOpenCheckIn={handleOpenCheckIn}
             onOpenBadges={() => handleOpenUserProfile(session.user.id)}
           />
-          <button
-            type="button"
-            data-tour="friends"
-            onClick={() => setShowFriendsModal(true)}
-            title="Fellow Scoopers"
-            className="p-2 rounded-full border border-pink-100 bg-pink-50/60 hover:bg-pink-100 text-pink-700"
-          >
-            <Users className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={openLogScoop}
-            className="px-3 py-1.5 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-xs font-bold flex items-center gap-1 shadow-xs"
-          >
-            <Plus className="w-3.5 h-3.5" /> Log Scoop
-          </button>
-          <button
-            type="button"
-            onClick={() => supabase.auth.signOut()}
-            title="Log out"
-            className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+          {activeTab === 'profile' && isViewingOwnProfile && (
+            <ProfileSettingsMenu
+              onEditProfile={openProfileEditor}
+              onLogOut={() => supabase.auth.signOut()}
+            />
+          )}
         </div>
       </header>
 
@@ -1213,7 +1215,7 @@ export default function App() {
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
-        className="max-w-lg mx-auto p-4 space-y-3"
+        className="max-w-lg mx-auto px-3 pt-1 pb-4 space-y-3"
       >
         {(pullDistance > 8 || refreshing) && (
           <div
@@ -1290,29 +1292,23 @@ export default function App() {
 
         {activeTab === 'feed' && (
           <div className="space-y-3">
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setFeedTab('following')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
-                  feedTab === 'following'
-                    ? 'bg-pink-500 text-white'
-                    : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
-                }`}
-              >
-                Following ({followingIds.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFeedTab('all')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
-                  feedTab === 'all'
-                    ? 'bg-pink-500 text-white'
-                    : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
-                }`}
-              >
-                Everyone
-              </button>
+            <div className="flex gap-1">
+              {[
+                { id: 'following', label: 'Following' },
+                { id: 'all', label: 'Everyone' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={feedTab === tab.id}
+                  onClick={() => setFeedTab(tab.id)}
+                  className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+                    feedTab === tab.id ? 'bg-[#4a1530] text-white' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
             {showChecklist && tourStop === null && badgeContextHydrated && followingLoaded && profile && (
@@ -1323,7 +1319,7 @@ export default function App() {
             )}
 
             {followsNobody && (
-              <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center shadow-sm">
+              <div className="bg-white rounded-[20px] p-6 text-center shadow-xs">
                 <p className="text-lg font-bold text-gray-900">Follow friends to fill your feed 🍦</p>
                 <p className="text-sm text-gray-500 mt-1">
                   You&apos;re not following anyone yet. Scoops from people you follow will show up here.
@@ -1348,13 +1344,13 @@ export default function App() {
             )}
 
             {(loadingFeed || waitingForFollowing) && checkIns.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center text-xs text-gray-400 flex items-center justify-center gap-2">
+              <div className="bg-white rounded-[20px] p-6 text-center text-sm text-muted shadow-xs flex items-center justify-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin text-pink-500" />
                 <span>Loading scoops...</span>
               </div>
             ) : checkIns.length === 0 ? (
               !followsNobody && (
-                <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center shadow-sm">
+                <div className="bg-white rounded-[20px] p-6 text-center shadow-xs">
                   <p className="text-lg font-bold text-gray-900">
                     {feedTab === 'following'
                       ? 'No scoops from your circle yet'
@@ -1362,8 +1358,8 @@ export default function App() {
                   </p>
                   <p className="text-sm text-gray-500 mt-1">
                     {feedTab === 'following'
-                      ? 'Tap the fellow scoopers icon in the header to follow friends or switch back to Everyone.'
-                      : 'Tap Log Scoop above to add a parlor or brand and rate your first flavor.'}
+                      ? 'Tap Friends below to follow people, or switch to Everyone.'
+                      : 'Tap the + below to add a parlor or brand and rate your first flavor.'}
                   </p>
                 </div>
               )
@@ -1387,7 +1383,7 @@ export default function App() {
                     type="button"
                     disabled={loadingMore}
                     onClick={() => fetchCheckIns({ reset: false, offset: checkIns.length })}
-                    className="w-full py-2.5 rounded-2xl bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 font-bold text-xs shadow-2xs transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    className="w-full py-3 rounded-full bg-white hover:bg-blush text-berry font-semibold text-sm shadow-xs transition flex items-center justify-center gap-1.5 disabled:opacity-50"
                   >
                     {loadingMore ? (
                       <>
@@ -1407,7 +1403,7 @@ export default function App() {
         {activeTab === 'nearby' && (
           <Suspense
             fallback={
-              <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center text-xs text-gray-400">
+              <div className="bg-white rounded-[20px] p-6 text-center text-sm text-muted shadow-xs">
                 Loading nearby parlors map...
               </div>
             }
@@ -1429,7 +1425,7 @@ export default function App() {
         {activeTab === 'profile' && (
           <Suspense
             fallback={
-              <div className="bg-white rounded-2xl border border-pink-100 p-6 text-center text-xs text-gray-400">
+              <div className="bg-white rounded-[20px] p-6 text-center text-sm text-muted shadow-xs">
                 Loading profile...
               </div>
             }
@@ -1471,41 +1467,43 @@ export default function App() {
         )}
       </main>
 
-      <nav className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-pink-100 z-20 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <div className="max-w-lg mx-auto grid grid-cols-3">
-          <button
-            type="button"
+      <nav className="fixed bottom-0 inset-x-0 z-20 bg-white shadow-[0_-1px_0_var(--color-line)] pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-lg mx-auto grid grid-cols-5 items-start pt-2.5">
+          <NavButton
+            icon={IceCreamCone}
+            label="Feed"
+            active={activeTab === 'feed'}
             onClick={() => openTab('feed')}
-            className={`pt-2.5 pb-1.5 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
-              activeTab === 'feed' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
-            }`}
-          >
-            <IceCreamCone className="w-5 h-5" />
-            <span>Feed</span>
-          </button>
-          <button
-            type="button"
-            data-tour="nearby-tab"
+          />
+          <NavButton
+            icon={MapPin}
+            label="Nearby"
+            tour="nearby-tab"
+            active={activeTab === 'nearby'}
             onClick={() => openTab('nearby')}
-            className={`pt-2.5 pb-1.5 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
-              activeTab === 'nearby' ? 'text-pink-600' : 'text-gray-400 hover:text-gray-600'
-            }`}
-          >
-            <MapPin className="w-5 h-5" />
-            <span>Nearby</span>
-          </button>
+          />
           <button
             type="button"
-            onClick={() => openTab('profile')}
-            className={`pt-2.5 pb-1.5 flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${
-              activeTab === 'profile' && isViewingOwnProfile
-                ? 'text-pink-600'
-                : 'text-gray-400 hover:text-gray-600'
-            }`}
+            aria-label="Log a scoop"
+            title="Log a scoop"
+            onClick={openLogScoop}
+            className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-pink-600 text-white transition hover:bg-pink-700"
           >
-            <User className="w-5 h-5" />
-            <span>My Profile</span>
+            <Plus className="h-6 w-6" strokeWidth={2.4} />
           </button>
+          <NavButton
+            icon={Users}
+            label="Friends"
+            tour="friends"
+            active={showFriendsModal}
+            onClick={() => setShowFriendsModal(true)}
+          />
+          <NavButton
+            icon={User}
+            label="Profile"
+            active={activeTab === 'profile' && isViewingOwnProfile}
+            onClick={() => openTab('profile')}
+          />
         </div>
       </nav>
 

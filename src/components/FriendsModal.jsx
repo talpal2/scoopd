@@ -64,7 +64,7 @@ export default function FriendsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 shadow-xl">
+      <div className="bg-white w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-xl">
         <div className="flex items-center justify-between pb-3 border-b border-gray-100">
           <div>
             <h2 className="text-lg font-extrabold text-gray-900">Fellow Scoopers</h2>

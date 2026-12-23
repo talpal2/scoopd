@@ -1,1 +1,11 @@
 @import "tailwindcss";
+
+/* The app's own colors: `text-ink`, `bg-cream` and so on */
+@theme {
+  --color-ink: #2a1a24; /* main text */
+  --color-muted: #756b75; /* details and dates */
+  --color-cream: #f8f3ef; /* page background */
+  --color-line: #f1e9e6; /* thin dividers */
+  --color-blush: #fff1f6; /* soft fill behind pills */
+  --color-berry: #c4005f; /* links and small pink text */
+}
