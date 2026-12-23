@@ -138,8 +138,9 @@ function isQuotaOrRateLimitError(err, status) {
 
 /** The labels OpenStreetMap gives a place, like "hairdresser" or "ice_cream". */
 function getOsmLabels(tags = {}) {
-  // Only the first cuisine: "burger;ice_cream" is a burger place with a freezer
-  const mainCuisine = String(tags.cuisine || "").split(";")[0];
+  // Every cuisine counts: Lana's in Oakland is "burger;ice_cream", and mappers
+  // use a separate tag for places that just have a freezer (ice_cream=yes)
+  const cuisines = String(tags.cuisine || "").split(";");
   return [
     tags.amenity,
     tags.shop,
@@ -148,7 +149,7 @@ function getOsmLabels(tags = {}) {
     tags.leisure,
     tags.tourism,
     tags.healthcare,
-    mainCuisine,
+    ...cuisines,
   ].filter(Boolean);
 }
 
@@ -444,7 +445,7 @@ async function queryOverpassFallback({ lat, lng, radiusMeters, signal }) {
     (
       nwr["amenity"="ice_cream"](around:${r},${lat},${lng});
       nwr["shop"="ice_cream"](around:${r},${lat},${lng});
-      nwr["cuisine"~"^(ice_cream|frozen_yogurt|gelato)"](around:${r},${lat},${lng});
+      nwr["cuisine"~"ice_cream|frozen_yogurt|gelato"](around:${r},${lat},${lng});
       nwr["amenity"~"^(cafe|fast_food|restaurant)$"]["name"~"${nameRegex}",i](around:${r},${lat},${lng});
       nwr["shop"]["name"~"${nameRegex}",i](around:${r},${lat},${lng});
     );
