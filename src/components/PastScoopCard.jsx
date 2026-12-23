@@ -22,7 +22,11 @@ function ScoopMenu({ deleting, onEdit, onDelete }) {
   }, [open])
 
   return (
-    <div ref={menuRef} className="relative shrink-0 -mt-1 -mr-1.5">
+    <div
+      ref={menuRef}
+      onClick={(e) => e.stopPropagation()}
+      className="relative shrink-0 -my-1 -mr-1.5"
+    >
       <button
         type="button"
         aria-label="Scoop options"
@@ -90,7 +94,7 @@ function ScoopMenu({ deleting, onEdit, onDelete }) {
 }
 
 // One logged scoop on a profile: used by the Past Scoops tab and the Scoop'd Stack list.
-// `flavors` is [{ id, name, rating }]; ratings show per line only when there are several.
+// `flavors` is [{ name, rating }], one bubble each; leave `rating` out when the flavors share one.
 export default function PastScoopCard({
   item,
   flavors,
@@ -99,32 +103,47 @@ export default function PastScoopCard({
   isCombo = false,
   canManage = false,
   deleting = false,
+  onOpen,
   onEdit,
   onDelete,
-  children,
+  renderActions,
 }) {
   const makerName = item.flavors?.makers?.name
   const formattedAddress = formatStoreAddress(item)
   const tastingNotes = Array.isArray(item.tasting_notes) ? item.tasting_notes : []
 
+  const address = formattedAddress ? (
+    <p title={formattedAddress} className="min-w-0 truncate text-[10px] text-gray-500">
+      {formattedAddress}
+    </p>
+  ) : null
+
+  function handleCardClick(e) {
+    if (e.target.closest('button, a, input, form, ul')) return
+    onOpen?.()
+  }
+
   return (
-    <div className="rounded-xl border border-pink-100/80 bg-pink-50/20 p-3 space-y-2">
-      <div className="flex items-start gap-3">
+    <div
+      onClick={handleCardClick}
+      className="rounded-xl border border-pink-100/80 bg-pink-50/20 p-2.5 space-y-1.5 cursor-pointer hover:border-pink-200 transition"
+    >
+      <div className="flex items-center gap-2.5">
         {item.photo_url ? (
           <img
             src={item.photo_url}
             alt={flavors.map((f) => f.name).join(' + ')}
-            className="w-14 h-14 rounded-lg object-cover shrink-0 border border-pink-100"
+            className="w-11 h-11 rounded-lg object-cover shrink-0 border border-pink-100"
           />
         ) : (
-          <div className="w-14 h-14 rounded-lg bg-pink-100/70 text-pink-500 flex items-center justify-center text-lg shrink-0">
+          <div className="w-11 h-11 rounded-lg bg-pink-100/70 text-pink-500 flex items-center justify-center text-lg shrink-0">
             🍦
           </div>
         )}
 
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-start justify-between gap-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-700 font-extrabold text-[11px]">
                 {ratingLabel} / 5.0
               </span>
@@ -140,32 +159,32 @@ export default function PastScoopCard({
             </div>
             {canManage && <ScoopMenu deleting={deleting} onEdit={onEdit} onDelete={onDelete} />}
           </div>
-
-          <div className="space-y-0.5">
-            {flavors.map((flavor, idx) => (
-              <div
-                key={`${flavor.id}-${idx}`}
-                className="flex items-start justify-between gap-3 text-xs font-extrabold leading-snug"
-              >
-                <span className="min-w-0 break-words text-gray-900">{flavor.name}</span>
-                {flavors.length > 1 && (
-                  <span className="shrink-0 text-pink-600">
-                    {Number(flavor.rating).toFixed(1)}★
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-
-          <div className="text-[11px] leading-snug break-words">
-            {makerName && <p className="font-semibold text-pink-600">{makerName}</p>}
-            {formattedAddress && <p className="text-gray-500">{formattedAddress}</p>}
-          </div>
+          {makerName && (
+            <p className="text-[11px] font-semibold leading-snug text-pink-600 break-words">
+              {makerName}
+            </p>
+          )}
         </div>
       </div>
 
-      {(isCombo || baseStyle || item.vessel) && (
-        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+      <div className="flex flex-wrap gap-1">
+        {flavors.map((flavor, idx) => (
+          <span
+            key={`${flavor.name}-${idx}`}
+            className="inline-flex max-w-full items-center gap-1.5 px-2 py-0.5 rounded-xl bg-pink-50 border border-pink-200 text-[11px] font-bold leading-snug text-gray-900"
+          >
+            <span className="min-w-0 break-words">{flavor.name}</span>
+            {flavor.rating != null && (
+              <span className="shrink-0 font-extrabold text-pink-600">
+                {Number(flavor.rating).toFixed(1)}★
+              </span>
+            )}
+          </span>
+        ))}
+      </div>
+
+      {(isCombo || baseStyle || item.vessel || tastingNotes.length > 0) && (
+        <div className="flex flex-wrap items-center gap-1 text-[10px]">
           {isCombo && (
             <span className="px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 font-bold text-pink-700">
               Combo Scoop
@@ -181,17 +200,10 @@ export default function PastScoopCard({
               {item.vessel}
             </span>
           )}
-        </div>
-      )}
-
-      {item.comment && <p className="text-xs text-gray-700 break-words">{item.comment}</p>}
-
-      {tastingNotes.length > 0 && (
-        <div className="flex flex-wrap gap-1">
           {tastingNotes.map((tag) => (
             <span
               key={tag}
-              className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-900"
+              className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 font-medium text-amber-900"
             >
               {tag}
             </span>
@@ -199,7 +211,9 @@ export default function PastScoopCard({
         </div>
       )}
 
-      {children}
+      {item.comment && <p className="text-xs text-gray-700 break-words">{item.comment}</p>}
+
+      {renderActions ? renderActions(address) : address}
     </div>
   )
 }

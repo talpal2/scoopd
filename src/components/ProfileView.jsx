@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fetchAllByIds, fetchAllRows } from '../lib/fetchAll'
 import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
+import { computeCheckInBadgeMap } from '../lib/badgeAttribution'
 import { evaluateBadges, getBadgeUnlockKey } from '../lib/badges'
 import { isCheckInAtHome } from './LogScoopModal'
 import BadgesSection from './BadgesSection'
@@ -47,6 +48,12 @@ function getCheckInSummaryTitle(item) {
     return entries.map((e) => e.name).join(' + ')
   }
   return item?.flavors?.name || entries[0]?.name || 'Scoop'
+}
+
+// Flavors that share one rating: a combo is saved as one name, "Mint + Fudge"
+function getSharedRatingFlavors(name, isCombo) {
+  const names = isCombo ? name.split(' + ').map((n) => n.trim()).filter(Boolean) : [name]
+  return names.map((n) => ({ name: n }))
 }
 
 function buildScoopStackEntries(checkIns) {
@@ -111,6 +118,7 @@ export default function ProfileView({
   onRefreshFeed,
   seenBadgeKeys = [],
   onMarkBadgesSeen,
+  onOpenCheckIn,
   refreshKey = 0,
 }) {
   const isOwnProfile = !currentUserId || userId === currentUserId
@@ -150,10 +158,6 @@ export default function ProfileView({
   const profileSeqRef = useRef(0)
   const ownCheckInsRef = useRef(ownCheckIns)
   const followingCountRef = useRef(followingIds.length)
-
-  useEffect(() => {
-    ownCheckInsRef.current = ownCheckIns
-  }, [ownCheckIns])
 
   useEffect(() => {
     followingCountRef.current = followingIds.length
@@ -391,7 +395,14 @@ export default function ProfileView({
     void loadAllUserCheckIns()
   }, [loadAllUserCheckIns])
 
-useEffect(() => {
+  // Show changes made elsewhere, such as in the pop-out, once the app has reloaded your scoops
+  useEffect(() => {
+    if (ownCheckInsRef.current === ownCheckIns) return
+    ownCheckInsRef.current = ownCheckIns
+    if (Array.isArray(ownCheckIns)) void loadAllUserCheckIns()
+  }, [ownCheckIns, loadAllUserCheckIns])
+
+  useEffect(() => {
     if (!refreshKey) return
     void loadViewedProfile()
     void loadFollowCounts()
@@ -443,6 +454,14 @@ useEffect(() => {
         .map((b) => getBadgeUnlockKey(b)),
     [evaluatedBadges, seenBadgeSet]
   )
+
+  function handleOpenScoop(item) {
+    // The app already knows the badges on your own scoops
+    const badges = isOwnProfile
+      ? undefined
+      : computeCheckInBadgeMap(userCheckIns).get(item.id) || []
+    onOpenCheckIn?.(item.id, badges)
+  }
 
   async function handleDeleteScoop(scoopId) {
     if (!isOwnProfile) return
@@ -852,12 +871,13 @@ useEffect(() => {
                         <PastScoopCard
                           key={entry.stackId}
                           item={item}
-                          flavors={[{ id: entry.stackId, name: flavorName, rating }]}
+                          flavors={getSharedRatingFlavors(flavorName, isCombo)}
                           ratingLabel={rating.toFixed(1)}
                           baseStyle={baseStyle}
                           isCombo={isCombo}
                           canManage={isOwnProfile}
                           deleting={deletingId === item.id}
+                          onOpen={() => handleOpenScoop(item)}
                           onEdit={() => setEditingScoop(item)}
                           onDelete={() => handleDeleteScoop(item.id)}
                         />
@@ -882,7 +902,7 @@ useEffect(() => {
         </>
       ) : (
         /* Past Scoops Tab with Filtering */
-        <section className="bg-white rounded-2xl border border-pink-100 p-5 shadow-xs space-y-3.5">
+        <section className="bg-white rounded-2xl border border-pink-100 p-3.5 shadow-xs space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-extrabold text-gray-900">
@@ -1091,7 +1111,7 @@ useEffect(() => {
               </button>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {sortedCheckIns.map((item) => {
                 const summaryTitle = getCheckInSummaryTitle(item)
                 const flavorEntries = getCheckInFlavorEntries(item)
@@ -1112,7 +1132,7 @@ useEffect(() => {
                     flavors={
                       isIndividualBreakdown
                         ? flavorEntries
-                        : [{ id: item.id, name: summaryTitle, rating: item.rating }]
+                        : getSharedRatingFlavors(summaryTitle, isComboCheckIn(item))
                     }
                     ratingLabel={
                       isIndividualBreakdown ? `Avg ${displayedRating}` : displayedRating
@@ -1121,27 +1141,30 @@ useEffect(() => {
                     isCombo={isComboCheckIn(item)}
                     canManage={isOwnProfile}
                     deleting={deletingId === item.id}
+                    onOpen={() => handleOpenScoop(item)}
                     onEdit={() => setEditingScoop(item)}
                     onDelete={() => handleDeleteScoop(item.id)}
-                  >
-                    <PastScoopSocialRow
-                      item={item}
-                      summaryTitle={summaryTitle}
-                      currentUserId={currentUserId}
-                      onSelectUser={onSelectUser}
-                      onOpenReactions={(checkInId, title) =>
-                        setReactionsTarget({ checkInId, title })
-                      }
-                      onMutated={() => {
-                        void loadAllUserCheckIns()
-                        void loadSocialCounts()
-                        void loadFollowCounts()
-                        if (onRefreshFeed) {
-                          onRefreshFeed()
+                    renderActions={(address) => (
+                      <PastScoopSocialRow
+                        item={item}
+                        trailing={address}
+                        summaryTitle={summaryTitle}
+                        currentUserId={currentUserId}
+                        onSelectUser={onSelectUser}
+                        onOpenReactions={(checkInId, title) =>
+                          setReactionsTarget({ checkInId, title })
                         }
-                      }}
-                    />
-                  </PastScoopCard>
+                        onMutated={() => {
+                          void loadAllUserCheckIns()
+                          void loadSocialCounts()
+                          void loadFollowCounts()
+                          if (onRefreshFeed) {
+                            onRefreshFeed()
+                          }
+                        }}
+                      />
+                    )}
+                  />
                 )
               })}
             </div>

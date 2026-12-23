@@ -9,6 +9,7 @@ export default function PastScoopSocialRow({
   onSelectUser,
   onOpenReactions,
   onMutated,
+  trailing = null, // Shown at the right end of the buttons row
 }) {
   const [showComments, setShowComments] = useState(false)
   const [commentText, setCommentText] = useState('')
@@ -88,7 +89,7 @@ export default function PastScoopSocialRow({
   }
 
   return (
-    <div className="pt-1.5 border-t border-pink-100/70 space-y-2">
+    <div className="space-y-2">
       <div className="flex items-center gap-2">
         <div
           onPointerDown={handlePillPointerDown}
@@ -99,7 +100,7 @@ export default function PastScoopSocialRow({
             e.preventDefault()
             onOpenReactions(item.id, summaryTitle)
           }}
-          className={`inline-flex items-center rounded-full text-[11px] font-bold border transition overflow-hidden select-none ${
+          className={`inline-flex shrink-0 items-center rounded-full text-[11px] font-bold border transition overflow-hidden select-none ${
             hasScooped
               ? 'bg-pink-500 text-white border-pink-500'
               : 'bg-pink-50/70 text-pink-700 border-pink-200'
@@ -145,11 +146,13 @@ export default function PastScoopSocialRow({
         <button
           type="button"
           onClick={() => setShowComments((prev) => !prev)}
-          className="px-2.5 py-1 rounded-full text-[11px] font-semibold border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 flex items-center gap-1"
+          className="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 flex items-center gap-1"
         >
           <MessageCircle className="w-3 h-3" />
           <span>{comments.length}</span>
         </button>
+
+        {trailing && <div className="ml-auto min-w-0">{trailing}</div>}
       </div>
 
       {showComments && (

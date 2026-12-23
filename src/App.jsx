@@ -671,15 +671,16 @@ export default function App() {
     [session?.user?.id]
   )
 
-  // Opens one scoop on its own, such as from a notification. Resolves to whether it opened.
-  const handleOpenCheckIn = useCallback(async (checkInId) => {
+  // Opens one scoop on its own, such as from a notification or a profile. Resolves to whether
+  // it opened. Pass `badges` when the scoop may be from someone whose badges aren't loaded here.
+  const handleOpenCheckIn = useCallback(async (checkInId, badges) => {
     const { data, error } = await supabase
       .from('check_ins')
       .select(CHECK_IN_SELECT)
       .eq('id', checkInId)
       .maybeSingle()
     if (error || !data) return false
-    setOpenedScoop(data)
+    setOpenedScoop(badges ? { ...data, earned_badges: badges } : data)
     return true
   }, [])
 
@@ -692,7 +693,16 @@ export default function App() {
         .eq('id', checkInId)
         .maybeSingle()
       // Leave it closed if it was closed while loading
-      if (!error) setOpenedScoop((prev) => (prev?.id === checkInId ? data : prev))
+      if (!error) {
+        setOpenedScoop((prev) => {
+          if (prev?.id !== checkInId) return prev
+          return data && prev.earned_badges
+            ? { ...data, earned_badges: prev.earned_badges }
+            : data
+        })
+      }
+      // Keep the profile behind the pop-out up to date
+      setRefreshKey((k) => k + 1)
     },
     [refreshFeedFromTop]
   )
@@ -1365,6 +1375,7 @@ export default function App() {
               onProfileUpdated={() => void fetchProfile(session.user.id)}
               onOpenFriends={() => setShowFriendsModal(true)}
               onRefreshFeed={refreshFeedFromTop}
+              onOpenCheckIn={handleOpenCheckIn}
               seenBadgeKeys={seenBadgeKeys}
               onBadgesUnlocked={handleBadgesUnlocked}
               onMarkBadgesSeen={handleMarkBadgesSeen}
