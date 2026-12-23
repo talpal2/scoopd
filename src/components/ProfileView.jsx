@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fetchAllByIds, fetchAllRows } from '../lib/fetchAll'
 import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
+import { computeCheckInBadgeMap } from '../lib/badgeAttribution'
 import { evaluateBadges, getBadgeUnlockKey } from '../lib/badges'
-import { formatStoreAddress, isCheckInAtHome } from './LogScoopModal'
+import { isCheckInAtHome } from './LogScoopModal'
 import BadgesSection from './BadgesSection'
 import EditCheckInModal from './EditCheckInModal'
 import FollowingListModal from './FollowingListModal'
+import PastScoopCard from './PastScoopCard'
 import PastScoopSocialRow from './PastScoopSocialRow'
 import ProfileHeaderCard from './ProfileHeaderCard'
 import ScoopReactionsModal from './ScoopReactionsModal'
@@ -16,10 +18,8 @@ import SearchableFilterSelect from './SearchableFilterSelect'
 import {
   ArrowLeft,
   MapPin,
-  Pencil,
   Search,
   SlidersHorizontal,
-  Trash2,
   UserCheck,
   Users,
   X,
@@ -48,6 +48,12 @@ function getCheckInSummaryTitle(item) {
     return entries.map((e) => e.name).join(' + ')
   }
   return item?.flavors?.name || entries[0]?.name || 'Scoop'
+}
+
+// Flavors that share one rating: a combo is saved as one name, "Mint + Fudge"
+function getSharedRatingFlavors(name, isCombo) {
+  const names = isCombo ? name.split(' + ').map((n) => n.trim()).filter(Boolean) : [name]
+  return names.map((n) => ({ name: n }))
 }
 
 function buildScoopStackEntries(checkIns) {
@@ -95,47 +101,6 @@ function getTopValue(items, keyFn) {
   return { label: entries[0][0], count: entries[0][1] }
 }
 
-function ScoopEntryHeader({ item }) {
-  const flavorEntries = getCheckInFlavorEntries(item)
-  const isIndividualBreakdown =
-    item?.flavor_breakdown?.mode === 'individual' && flavorEntries.length > 1
-  const isCombo = isComboCheckIn(item)
-  const formattedAddress = formatStoreAddress(item)
-
-  return (
-    <div className="min-w-0">
-      {isIndividualBreakdown ? (
-        <div className="flex flex-wrap gap-1 mb-0.5">
-          {flavorEntries.map((entry) => (
-            <span
-              key={entry.id}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-gray-800"
-            >
-              <span>{entry.name}</span>
-              <span className="text-pink-600">{Number(entry.rating).toFixed(1)}★</span>
-            </span>
-          ))}
-        </div>
-      ) : (
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <p className="text-xs font-extrabold text-gray-900 truncate">
-            {item.flavors?.name || flavorEntries[0]?.name}
-          </p>
-          {isCombo && (
-            <span className="px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700 shrink-0">
-              Combo Scoop
-            </span>
-          )}
-        </div>
-      )}
-      <p className="text-[11px] font-medium text-pink-600 truncate">
-        {item.flavors?.makers?.name}
-        {formattedAddress ? ` • ${formattedAddress}` : ''}
-      </p>
-    </div>
-  )
-}
-
 export default function ProfileView({
   userId,
   currentUserId,
@@ -153,6 +118,7 @@ export default function ProfileView({
   onRefreshFeed,
   seenBadgeKeys = [],
   onMarkBadgesSeen,
+  onOpenCheckIn,
   refreshKey = 0,
 }) {
   const isOwnProfile = !currentUserId || userId === currentUserId
@@ -192,10 +158,6 @@ export default function ProfileView({
   const profileSeqRef = useRef(0)
   const ownCheckInsRef = useRef(ownCheckIns)
   const followingCountRef = useRef(followingIds.length)
-
-  useEffect(() => {
-    ownCheckInsRef.current = ownCheckIns
-  }, [ownCheckIns])
 
   useEffect(() => {
     followingCountRef.current = followingIds.length
@@ -433,7 +395,14 @@ export default function ProfileView({
     void loadAllUserCheckIns()
   }, [loadAllUserCheckIns])
 
-useEffect(() => {
+  // Show changes made elsewhere, such as in the pop-out, once the app has reloaded your scoops
+  useEffect(() => {
+    if (ownCheckInsRef.current === ownCheckIns) return
+    ownCheckInsRef.current = ownCheckIns
+    if (Array.isArray(ownCheckIns)) void loadAllUserCheckIns()
+  }, [ownCheckIns, loadAllUserCheckIns])
+
+  useEffect(() => {
     if (!refreshKey) return
     void loadViewedProfile()
     void loadFollowCounts()
@@ -486,12 +455,16 @@ useEffect(() => {
     [evaluatedBadges, seenBadgeSet]
   )
 
-  async function handleDeleteScoop(scoopId, flavorLabel) {
+  function handleOpenScoop(item) {
+    // The app already knows the badges on your own scoops
+    const badges = isOwnProfile
+      ? undefined
+      : computeCheckInBadgeMap(userCheckIns).get(item.id) || []
+    onOpenCheckIn?.(item.id, badges)
+  }
+
+  async function handleDeleteScoop(scoopId) {
     if (!isOwnProfile) return
-    const confirmed = window.confirm(
-      `Delete your scoop of "${flavorLabel || 'this flavor'}"? This cannot be undone.`
-    )
-    if (!confirmed) return
 
     setDeletingId(scoopId)
     try {
@@ -893,110 +866,21 @@ useEffect(() => {
                   <div className="space-y-2">
                     {stackBucketScoops.map((entry) => {
                       const { checkIn: item, flavorName, baseStyle, rating, isCombo } = entry
-                      const formattedAddress = formatStoreAddress(item)
 
                       return (
-                        <div
+                        <PastScoopCard
                           key={entry.stackId}
-                          className="rounded-xl border border-pink-100/80 bg-pink-50/20 p-3 flex items-start gap-3"
-                        >
-                          {item.photo_url ? (
-                            <img
-                              src={item.photo_url}
-                              alt={flavorName}
-                              className="w-12 h-12 rounded-lg object-cover shrink-0 border border-pink-100"
-                            />
-                          ) : (
-                            <div className="w-12 h-12 rounded-lg bg-pink-100/70 text-pink-500 flex items-center justify-center text-base shrink-0">
-                              🍦
-                            </div>
-                          )}
-
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <p className="text-xs font-extrabold text-gray-900 truncate">
-                                    {flavorName}
-                                  </p>
-                                  {isCombo && (
-                                    <span className="px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700 shrink-0">
-                                      Combo Scoop
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-[11px] font-medium text-pink-600 truncate">
-                                  {item.flavors?.makers?.name}
-                                  {formattedAddress ? ` • ${formattedAddress}` : ''}
-                                </p>
-                              </div>
-                              <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-700 font-extrabold text-[11px] shrink-0">
-                                {rating.toFixed(1)} / 5.0
-                              </span>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-gray-500">
-                              {baseStyle && (
-                                <span className="px-1.5 py-0.5 rounded bg-pink-50 border border-pink-200 text-pink-700 font-medium">
-                                  {baseStyle}
-                                </span>
-                              )}
-                              {item.vessel && (
-                                <span className="px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-600">
-                                  {item.vessel}
-                                </span>
-                              )}
-                              {item.created_at && (
-                                <span>
-                                  {new Date(item.created_at).toLocaleDateString(undefined, {
-                                    month: 'short',
-                                    day: 'numeric',
-                                    year: 'numeric',
-                                  })}
-                                </span>
-                              )}
-                            </div>
-
-                            {item.comment && (
-                              <p className="text-xs text-gray-700">{item.comment}</p>
-                            )}
-
-                            {Array.isArray(item.tasting_notes) && item.tasting_notes.length > 0 && (
-                              <div className="flex flex-wrap gap-1 pt-0.5">
-                                {item.tasting_notes.map((tag) => (
-                                  <span
-                                    key={tag}
-                                    className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-900"
-                                  >
-                                    {tag}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-
-                            {isOwnProfile && (
-                              <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-pink-100/70">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingScoop(item)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-pink-50 hover:border-pink-200 hover:text-pink-700 transition"
-                                >
-                                  <Pencil className="w-3 h-3" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={deletingId === item.id}
-                                  onClick={() => handleDeleteScoop(item.id, flavorName)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-red-600 hover:bg-red-50 hover:border-red-200 transition disabled:opacity-50"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                  <span>{deletingId === item.id ? 'Deleting...' : 'Delete'}</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        </div>
+                          item={item}
+                          flavors={getSharedRatingFlavors(flavorName, isCombo)}
+                          ratingLabel={rating.toFixed(1)}
+                          baseStyle={baseStyle}
+                          isCombo={isCombo}
+                          canManage={isOwnProfile}
+                          deleting={deletingId === item.id}
+                          onOpen={() => handleOpenScoop(item)}
+                          onEdit={() => setEditingScoop(item)}
+                          onDelete={() => handleDeleteScoop(item.id)}
+                        />
                       )
                     })}
                   </div>
@@ -1018,7 +902,7 @@ useEffect(() => {
         </>
       ) : (
         /* Past Scoops Tab with Filtering */
-        <section className="bg-white rounded-2xl border border-pink-100 p-5 shadow-xs space-y-3.5">
+        <section className="bg-white rounded-2xl border border-pink-100 p-3.5 shadow-xs space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-extrabold text-gray-900">
@@ -1227,7 +1111,7 @@ useEffect(() => {
               </button>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {sortedCheckIns.map((item) => {
                 const summaryTitle = getCheckInSummaryTitle(item)
                 const flavorEntries = getCheckInFlavorEntries(item)
@@ -1242,71 +1126,28 @@ useEffect(() => {
                   : formatCheckInRating(item.rating)
 
                 return (
-                  <div
+                  <PastScoopCard
                     key={item.id}
-                    className="rounded-xl border border-pink-100/80 bg-pink-50/20 p-3 flex items-start gap-3"
-                  >
-                    {item.photo_url ? (
-                      <img
-                        src={item.photo_url}
-                        alt={summaryTitle}
-                        className="w-14 h-14 rounded-lg object-cover shrink-0 border border-pink-100"
-                      />
-                    ) : (
-                      <div className="w-14 h-14 rounded-lg bg-pink-100/70 text-pink-500 flex items-center justify-center text-lg shrink-0">
-                        🍦
-                      </div>
-                    )}
-
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <ScoopEntryHeader item={item} />
-                        <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-700 font-extrabold text-[11px] shrink-0">
-                          {isIndividualBreakdown ? `Avg ${displayedRating}` : displayedRating} / 5.0
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-gray-500">
-                        {item.flavors?.base_style && (
-                          <span className="px-1.5 py-0.5 rounded bg-pink-50 border border-pink-200 text-pink-700 font-medium">
-                            {item.flavors.base_style}
-                          </span>
-                        )}
-                        {item.vessel && (
-                          <span className="px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-600">
-                            {item.vessel}
-                          </span>
-                        )}
-                        {item.created_at && (
-                          <span>
-                            {new Date(item.created_at).toLocaleDateString(undefined, {
-                              month: 'short',
-                              day: 'numeric',
-                              year: 'numeric',
-                            })}
-                          </span>
-                        )}
-                      </div>
-
-                      {item.comment && (
-                        <p className="text-xs text-gray-700">{item.comment}</p>
-                      )}
-
-                      {Array.isArray(item.tasting_notes) && item.tasting_notes.length > 0 && (
-                        <div className="flex flex-wrap gap-1 pt-0.5">
-                          {item.tasting_notes.map((tag) => (
-                            <span
-                              key={tag}
-                              className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-900"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
+                    item={item}
+                    flavors={
+                      isIndividualBreakdown
+                        ? flavorEntries
+                        : getSharedRatingFlavors(summaryTitle, isComboCheckIn(item))
+                    }
+                    ratingLabel={
+                      isIndividualBreakdown ? `Avg ${displayedRating}` : displayedRating
+                    }
+                    baseStyle={item.flavors?.base_style}
+                    isCombo={isComboCheckIn(item)}
+                    canManage={isOwnProfile}
+                    deleting={deletingId === item.id}
+                    onOpen={() => handleOpenScoop(item)}
+                    onEdit={() => setEditingScoop(item)}
+                    onDelete={() => handleDeleteScoop(item.id)}
+                    renderActions={(address) => (
                       <PastScoopSocialRow
                         item={item}
+                        trailing={address}
                         summaryTitle={summaryTitle}
                         currentUserId={currentUserId}
                         onSelectUser={onSelectUser}
@@ -1322,31 +1163,8 @@ useEffect(() => {
                           }
                         }}
                       />
-
-                      {/* Edit & Delete Actions (Own Profile Only) */}
-                      {isOwnProfile && (
-                        <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-pink-100/70">
-                          <button
-                            type="button"
-                            onClick={() => setEditingScoop(item)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-gray-700 hover:bg-pink-50 hover:border-pink-200 hover:text-pink-700 transition"
-                          >
-                            <Pencil className="w-3 h-3" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={deletingId === item.id}
-                            onClick={() => handleDeleteScoop(item.id, summaryTitle)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-[11px] font-bold text-red-600 hover:bg-red-50 hover:border-red-200 transition disabled:opacity-50"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>{deletingId === item.id ? 'Deleting...' : 'Delete'}</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                    )}
+                  />
                 )
               })}
             </div>
