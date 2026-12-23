@@ -3,7 +3,7 @@ import { fetchAllRows } from './fetchAll'
 
 // What a member has read and cleared, stored in public.notification_marks so
 // all their devices agree. Each row is one notification id. This row instead
-// holds the time up to which all follows, reactions, and comments are done.
+// holds the time up to which all follows, reactions, comments, and tags are done.
 export const EVERYTHING_ID = 'everything'
 
 /** Resolves to a Map of notification id to row, or null if it could not load. */
@@ -37,7 +37,7 @@ export async function saveNotificationMarks(userId, marks) {
   )
 }
 
-/** Removes single follow, reaction, and comment marks once the 'everything' time covers them. */
+/** Removes single follow, reaction, comment, and tag marks once the 'everything' time covers them. */
 export async function deleteCoveredMarks(userId) {
   await supabase
     .from('notification_marks')

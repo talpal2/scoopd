@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, UserPlus, Heart, MessageCircle, CheckCheck, Trash2 } from 'lucide-react'
+import { Bell, UserPlus, Heart, MessageCircle, Tag, CheckCheck, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fetchAllByIds } from '../lib/fetchAll'
 import {
@@ -9,7 +9,7 @@ import {
   saveNotificationMarks,
 } from '../lib/notificationMarks'
 
-// Newest follows, reactions, and comments loaded, each
+// Newest follows, reactions, comments, and tags loaded, each
 const MAX_PER_TYPE = 100
 const REFRESH_INTERVAL_MS = 60 * 1000
 
@@ -154,10 +154,8 @@ function findUnsavedMarks({ marks, savedMarks, badges, socialItems }) {
 // Joins each reaction or comment to its scoop, so only the ones on your own scoops load
 const MY_CHECK_IN_JOIN = 'check_ins!inner(user_id, flavor_breakdown, flavors(name))'
 
-function getScoopLabel(checkIn) {
-  return (
-    checkIn?.flavor_breakdown?.items?.[0]?.name || checkIn?.flavors?.name || 'your scoop'
-  )
+function getScoopLabel(checkIn, fallback = 'your scoop') {
+  return checkIn?.flavor_breakdown?.items?.[0]?.name || checkIn?.flavors?.name || fallback
 }
 
 export default function NotificationsMenu({
@@ -243,7 +241,7 @@ export default function NotificationsMenu({
       const since = marksRef.current.clearedAt
       const onlyUncleared = (query) => (since ? query.gt('created_at', since) : query)
 
-      const [followsRes, reactionsRes, commentsRes] = await Promise.all([
+      const [followsRes, reactionsRes, commentsRes, tagsRes] = await Promise.all([
         onlyUncleared(
           supabase
             .from('follows')
@@ -270,10 +268,21 @@ export default function NotificationsMenu({
         )
           .order('created_at', { ascending: false })
           .limit(MAX_PER_TYPE),
+        // Only a scoop's owner can add tags, so the owner is who tagged you
+        onlyUncleared(
+          supabase
+            .from('check_in_tags')
+            .select(
+              'id, checkin_id, created_at, check_ins!inner(user_id, flavor_breakdown, flavors(name))'
+            )
+            .eq('tagged_user_id', userId)
+        )
+          .order('created_at', { ascending: false })
+          .limit(MAX_PER_TYPE),
       ])
 
       // Keep the current list if any part failed, rather than showing it half empty
-      if (followsRes.error || reactionsRes.error || commentsRes.error) return
+      if (followsRes.error || reactionsRes.error || commentsRes.error || tagsRes.error) return
 
       const actorIds = new Set()
       for (const f of followsRes.data || []) {
@@ -284,6 +293,9 @@ export default function NotificationsMenu({
       }
       for (const c of commentsRes.data || []) {
         if (c.user_id) actorIds.add(c.user_id)
+      }
+      for (const t of tagsRes.data || []) {
+        if (t.check_ins?.user_id) actorIds.add(t.check_ins.user_id)
       }
 
       const profileMap = new Map()
@@ -339,9 +351,26 @@ export default function NotificationsMenu({
         })
       }
 
+      for (const t of tagsRes.data || []) {
+        const handle = profileMap.get(t.check_ins?.user_id) || 'Someone'
+        const scoopLabel = getScoopLabel(t.check_ins, '')
+        next.push({
+          id: `tag-${t.id}`,
+          type: 'tag',
+          actorId: t.check_ins?.user_id,
+          checkInId: t.checkin_id,
+          text: scoopLabel
+            ? `@${handle} tagged you in their scoop of ${scoopLabel}`
+            : `@${handle} tagged you in their scoop`,
+          createdAt: t.created_at,
+        })
+      }
+
       setSocialItems(next)
       setHasMore(
-        [followsRes, reactionsRes, commentsRes].some((res) => res.data.length === MAX_PER_TYPE)
+        [followsRes, reactionsRes, commentsRes, tagsRes].some(
+          (res) => res.data.length === MAX_PER_TYPE
+        )
       )
 
       if (savedMarks) {
@@ -567,7 +596,7 @@ export default function NotificationsMenu({
               <div className="p-4 text-center text-gray-400">Loading activity...</div>
             ) : visibleNotifications.length === 0 ? (
               <div className="p-5 text-center text-gray-400">
-                You're all caught up. New badges, follows, reactions, and comments will appear here.
+                You're all caught up. New badges, follows, reactions, comments, and tags will appear here.
               </div>
             ) : (
               visibleNotifications.map((notif) => {
@@ -588,6 +617,7 @@ export default function NotificationsMenu({
                       {notif.type === 'follow' && <UserPlus className="w-3.5 h-3.5" />}
                       {notif.type === 'reaction' && <Heart className="w-3.5 h-3.5" />}
                       {notif.type === 'comment' && <MessageCircle className="w-3.5 h-3.5" />}
+                      {notif.type === 'tag' && <Tag className="w-3.5 h-3.5" />}
                     </span>
                     <div className="min-w-0 flex-1">
                       <p
