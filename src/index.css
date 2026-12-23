@@ -9,3 +9,64 @@
   --color-blush: #fff1f6; /* soft fill behind pills */
   --color-berry: #c4005f; /* links and small pink text */
 }
+
+/* Shared pieces for forms and sheets. Tailwind classes on the element still win over these. */
+@layer components {
+  /* 16px text, because iPhones zoom in on anything smaller when you tap it */
+  .field {
+    @apply h-11 w-full rounded-2xl bg-cream px-4 text-base text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-pink-400;
+  }
+  textarea.field {
+    @apply h-auto py-2.5;
+  }
+  select.field {
+    @apply appearance-none truncate pl-3.5 pr-7;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23756b75' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.5rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+  }
+  .field-label {
+    @apply block text-sm font-semibold text-ink;
+  }
+
+  .chip {
+    @apply inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-cream px-3.5 text-sm font-medium text-ink transition hover:bg-pink-100 disabled:opacity-50;
+  }
+  .chip-on {
+    @apply bg-pink-600 font-semibold text-white hover:bg-pink-700;
+  }
+
+  .btn-primary {
+    @apply inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-pink-600 px-5 text-[15px] font-bold text-white transition hover:bg-pink-700 disabled:opacity-50;
+  }
+  .btn-soft {
+    @apply inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-pink-100 px-5 text-[15px] font-semibold text-pink-800 transition hover:bg-pink-200 disabled:opacity-50;
+  }
+  .btn-text {
+    @apply inline-flex items-center gap-1 text-sm font-semibold text-berry hover:text-pink-800 disabled:opacity-50;
+  }
+
+  .sheet-title {
+    @apply text-lg font-bold leading-tight text-ink;
+  }
+  .sheet-close {
+    @apply -mt-1 -mr-1.5 shrink-0 rounded-full p-1.5 text-muted transition hover:bg-cream hover:text-ink;
+  }
+  .notice {
+    @apply rounded-2xl bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900;
+  }
+  .notice-error {
+    @apply rounded-2xl bg-red-50 px-3.5 py-2.5 text-sm text-red-700;
+  }
+
+  .rating-slider {
+    @apply h-2 w-full cursor-pointer appearance-none rounded-full;
+  }
+  .rating-slider::-webkit-slider-thumb {
+    @apply h-6 w-6 appearance-none rounded-full border-[5px] border-pink-600 bg-white shadow-sm;
+  }
+  .rating-slider::-moz-range-thumb {
+    @apply box-border h-6 w-6 rounded-full border-[5px] border-pink-600 bg-white shadow-sm;
+  }
+}

@@ -55,7 +55,7 @@ export default function ScoopReactionButton({
         clearPressTimer()
         onShowPeople()
       }}
-      className={`inline-flex h-10 shrink-0 items-stretch overflow-hidden rounded-full text-[15px] font-bold select-none transition ${
+      className={`inline-flex h-8 shrink-0 items-stretch overflow-hidden rounded-full text-[13px] font-bold select-none transition ${
         hasScooped ? 'bg-pink-600 text-white' : 'bg-pink-100 text-pink-800'
       }`}
     >
@@ -64,11 +64,11 @@ export default function ScoopReactionButton({
         aria-pressed={hasScooped}
         disabled={disabled}
         onClick={(e) => handleTap(e, onToggle)}
-        className={`flex items-center gap-1.5 pl-3 transition ${count > 0 ? 'pr-2' : 'pr-4'} ${
+        className={`flex items-center gap-1 pl-2.5 transition ${count > 0 ? 'pr-1.5' : 'pr-3'} ${
           hasScooped ? 'hover:bg-pink-700' : 'hover:bg-pink-200'
         }`}
       >
-        <ScooperIcon className="w-6 h-6" bowl={hasScooped ? '#FF9CC6' : '#FFFFFF'} />
+        <ScooperIcon className="w-5 h-5" bowl={hasScooped ? '#FF9CC6' : '#FFFFFF'} />
         Scoop!
       </button>
       {count > 0 && (
@@ -77,7 +77,7 @@ export default function ScoopReactionButton({
           aria-label={`${count} ${count === 1 ? 'person' : 'people'} gave a Scoop! See who`}
           title="See who clicked Scoop!"
           onClick={(e) => handleTap(e, onShowPeople)}
-          className={`pl-2 pr-4 tabular-nums transition ${
+          className={`pl-1.5 pr-3 tabular-nums transition ${
             hasScooped ? 'hover:bg-pink-700' : 'hover:bg-pink-200'
           }`}
         >

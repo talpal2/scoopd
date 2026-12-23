@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { Users } from "lucide-react";
+import { LocateFixed, MapPin, Plus, Search } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { fetchAllByIds } from "../lib/fetchAll";
 import { isSameMakerLocation } from "../lib/makerMatching";
+import { RatingScoop } from "./FlavorDisplay";
 import {
   geocodeLocationQuery,
   searchNearbyParlors,
@@ -225,11 +226,6 @@ export default function NearbyParlorsView({
     );
   }, [visibleSpots]);
 
-  const selectedSpot = useMemo(
-    () => visibleSpots.find((s) => s.id === selectedSpotId) || null,
-    [visibleSpots, selectedSpotId]
-  );
-
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
@@ -308,7 +304,7 @@ export default function NearbyParlorsView({
         `<strong>${escapeHtml(spot.name)}</strong>`,
         spot.category ? `<div>${escapeHtml(spot.category)}</div>` : "",
         friendSummary
-          ? `<div style="margin-top:3px;font-weight:700;color:#be185d">🍦 ${escapeHtml(friendSummary)}</div>`
+          ? `<div style="margin-top:3px;font-weight:700;color:#be185d">${escapeHtml(friendSummary)}</div>`
           : "",
         spot.distanceLabel ? `<div>${escapeHtml(spot.distanceLabel)} away</div>` : "",
         spot.address ? `<div>${escapeHtml(spot.address)}</div>` : "",
@@ -520,81 +516,90 @@ export default function NearbyParlorsView({
     }
   };
 
+  // From the list, bring the map back into view so the picked spot can be seen
+  const handlePickFromList = (spotId) => {
+    setSelectedSpotId(spotId);
+    mapContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
   return (
-    <section className="relative z-0 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
-        <div>
-          <h2 className="text-lg font-semibold text-stone-900">Nearby Parlors</h2>
-          <p className="text-sm text-stone-600">
-            Center: <span className="font-medium text-stone-800">{center.label}</span>
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleUseCurrentLocation({ silentOnError: false })}
-            className="rounded-lg bg-pink-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-pink-700"
-          >
-            Use My Location
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              runParlorSearch({
-                targetCenter: center,
-                targetRadius: radiusMeters,
-                targetQuery: searchQuery,
-                forceRefresh: true,
-              })
-            }
-            className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-50"
-          >
-            Refresh
-          </button>
-        </div>
-      </div>
-
-      <div className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs md:grid-cols-3">
-        <form onSubmit={handleLocationLookup} className="flex gap-2">
+    <section className="relative z-0 space-y-3">
+      <div className="flex gap-2">
+        <form onSubmit={handleLocationLookup} className="relative min-w-0 flex-1">
+          <MapPin className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted" />
           <input
             type="text"
+            enterKeyHint="search"
             value={locationInput}
             onChange={(e) => setLocationInput(e.target.value)}
-            placeholder="City, neighborhood, or address..."
+            placeholder="City or address"
             aria-label="Location lookup"
-            className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm text-stone-900 focus:border-pink-500 focus:outline-none"
+            className="field rounded-full bg-white pl-11 pr-16 shadow-xs"
           />
           <button
             type="submit"
-            disabled={geocoding}
-            className="shrink-0 rounded-lg bg-stone-900 px-3 py-2 text-sm font-medium text-white hover:bg-stone-800 disabled:opacity-50"
+            disabled={geocoding || !locationInput.trim()}
+            className="absolute right-1.5 top-1/2 h-8 -translate-y-1/2 rounded-full bg-pink-600 px-3.5 text-sm font-bold text-white transition hover:bg-pink-700 disabled:bg-cream disabled:text-muted"
           >
             {geocoding ? "..." : "Go"}
           </button>
         </form>
+        <button
+          type="button"
+          aria-label="Use my location"
+          title="Use my location"
+          onClick={() => handleUseCurrentLocation({ silentOnError: false })}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-ink shadow-xs transition hover:bg-blush"
+        >
+          <LocateFixed className="h-[18px] w-[18px]" />
+        </button>
+      </div>
 
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Filter by name, gelato, froyo..."
-          aria-label="Filter parlors"
-          className="rounded-lg border border-stone-300 px-3 py-2 text-sm text-stone-900 focus:border-pink-500 focus:outline-none"
-        />
+      {locationSuggestions.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {locationSuggestions.slice(0, 5).map((sug, idx) => (
+            <button
+              key={`${sug.id}-${idx}-${Number(sug.lat || 0).toFixed(4)}-${Number(sug.lng || 0).toFixed(4)}`}
+              type="button"
+              onClick={() => {
+                setCenter({
+                  lat: sug.lat,
+                  lng: sug.lng,
+                  label: sug.label,
+                });
+                setLocationSuggestions([]);
+              }}
+              className="rounded-2xl bg-white px-3.5 py-2 text-left text-sm text-ink shadow-xs transition hover:bg-blush"
+            >
+              {sug.label}
+            </button>
+          ))}
+        </div>
+      )}
 
-        <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Name, gelato, froyo"
+            aria-label="Filter parlors"
+            className="field rounded-full bg-white pl-11 shadow-xs"
+          />
+        </div>
+        <div className="flex h-11 shrink-0 items-center rounded-full bg-white p-1 shadow-xs">
           {RADIUS_OPTIONS.map((opt) => {
             const active = radiusMeters === opt.meters;
             return (
               <button
                 key={opt.meters}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setRadiusMeters(opt.meters)}
-                className={`flex-1 rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-                  active
-                    ? "bg-pink-600 text-white"
-                    : "border border-stone-300 bg-white text-stone-700 hover:bg-stone-50"
+                className={`h-9 rounded-full px-3 text-sm transition ${
+                  active ? "bg-pink-600 font-semibold text-white" : "text-muted hover:text-ink"
                 }`}
               >
                 {opt.label}
@@ -602,155 +607,132 @@ export default function NearbyParlorsView({
             );
           })}
         </div>
-
-        {locationSuggestions.length > 0 && (
-          <div className="md:col-span-3 flex flex-wrap gap-2 border-t border-stone-100 pt-2">
-            {locationSuggestions.slice(0, 5).map((sug, idx) => (
-              <button
-                key={`${sug.id}-${idx}-${Number(sug.lat || 0).toFixed(4)}-${Number(sug.lng || 0).toFixed(4)}`}
-                type="button"
-                onClick={() => {
-                  setCenter({
-                    lat: sug.lat,
-                    lng: sug.lng,
-                    label: sug.label,
-                  });
-                  setLocationSuggestions([]);
-                }}
-                className="rounded-md bg-stone-100 px-2.5 py-1 text-xs text-stone-700 hover:bg-stone-200"
-              >
-                {sug.label}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
-      {errorMessage && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {errorMessage}
+      {errorMessage && <div className="notice-error">{errorMessage}</div>}
+
+      <div className="relative z-0 overflow-hidden rounded-3xl bg-white shadow-xs">
+        <div ref={mapContainerRef} className="h-72 w-full scroll-mt-20" />
+      </div>
+
+      <div className="flex items-start justify-between gap-3 px-1 text-[13px] text-muted">
+        <p className="min-w-0">
+          Near <span className="font-semibold text-ink">{center.label}</span>
+          {!errorMessage && statusMessage && (
+            <span> · {loading ? "Searching..." : statusMessage}</span>
+          )}
+        </p>
+        <button
+          type="button"
+          onClick={() =>
+            runParlorSearch({
+              targetCenter: center,
+              targetRadius: radiusMeters,
+              targetQuery: searchQuery,
+              forceRefresh: true,
+            })
+          }
+          className="btn-text shrink-0 text-[13px]"
+        >
+          Search again
+        </button>
+      </div>
+
+      {visibleSpots.length === 0 ? (
+        <div className="rounded-3xl bg-white px-6 py-10 text-center text-sm text-muted shadow-xs">
+          {loading
+            ? "Loading nearby ice cream spots..."
+            : "No spots to show right now. Try 2 mi, or search another area."}
         </div>
-      )}
+      ) : (
+        <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-white shadow-xs">
+          {visibleSpots.map((spot) => {
+            const isSelected = spot.id === selectedSpotId;
+            const friendVisit = getFriendsForSpot(spot);
+            const badge = formatSpotBadgeLabel(spot);
 
-      {!errorMessage && statusMessage && (
-        <div className="text-xs text-stone-500">
-          {loading ? "Searching..." : statusMessage}
-        </div>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-12">
-        <div className="relative z-0 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs lg:col-span-7">
-          <div ref={mapContainerRef} className="h-[380px] w-full" />
-        </div>
-
-        <div className="max-h-[380px] space-y-2.5 overflow-y-auto rounded-2xl border border-stone-200 bg-white p-3 shadow-xs lg:col-span-5">
-          {visibleSpots.length === 0 ? (
-            <div className="flex h-full min-h-[240px] items-center justify-center p-6 text-center text-sm text-stone-500">
-              {loading
-                ? "Loading nearby ice cream spots..."
-                : "No spots to display right now. Try switching between 1 mi and 2 mi or searching another area."}
-            </div>
-          ) : (
-            visibleSpots.map((spot) => {
-              const isSelected = spot.id === selectedSpotId;
-              const friendVisit = getFriendsForSpot(spot);
-
-              return (
-                <div
-                  key={spot.id}
-                  onClick={() => setSelectedSpotId(spot.id)}
-                  className={`cursor-pointer rounded-xl border p-3 transition ${
-                    isSelected
-                      ? "border-pink-400 bg-pink-50/60"
-                      : "border-stone-200 bg-white hover:border-stone-300 hover:bg-stone-50"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-semibold text-stone-900">{spot.name}</h3>
-                      <p className="text-xs text-stone-500">
-                        {spot.category || "Ice Cream Parlor"}
-                        {spot.distanceLabel ? ` • ${spot.distanceLabel}` : ""}
+            return (
+              <li
+                key={spot.id}
+                onClick={() => handlePickFromList(spot.id)}
+                className={`cursor-pointer px-4 py-3.5 transition ${
+                  isSelected ? "bg-blush" : "hover:bg-cream"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-base font-semibold leading-snug text-ink">{spot.name}</h3>
+                    <p className="text-[13px] text-muted first-letter:uppercase">
+                      {spot.category || "Ice Cream Parlor"}
+                      {badge !== "Parlor" ? ` · ${badge}` : ""}
+                    </p>
+                    {spot.address && (
+                      <p className="mt-0.5 text-[13px] text-muted">{spot.address}</p>
+                    )}
+                    {spot.openingHours && (
+                      <p className="mt-0.5 text-[13px] text-muted">
+                        Hours:{" "}
+                        {typeof spot.openingHours === "string" ? spot.openingHours : "Available"}
                       </p>
-                    </div>
-                    <span className="rounded-md bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">
-                      {formatSpotBadgeLabel(spot)}
-                    </span>
+                    )}
                   </div>
 
-                  {friendVisit && friendVisit.friends.length > 0 && (
-                    <div className="mt-2 rounded-lg border border-pink-200/80 bg-pink-50/80 px-2.5 py-1.5">
-                      <p className="flex items-center gap-1 text-[11px] font-bold text-pink-800">
-                        <Users className="h-3 w-3 shrink-0 text-pink-600" />
-                        <span>
-                          {friendVisit.friends.length}{" "}
-                          {friendVisit.friends.length === 1 ? "friend" : "friends"} scooped here
-                        </span>
-                      </p>
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {friendVisit.friends.map((friend) => (
-                          <button
-                            key={friend.userId}
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (typeof onSelectUser === "function") {
-                                onSelectUser(friend.userId);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-pink-700 border border-pink-200 hover:bg-pink-100 transition"
-                          >
-                            <span>@{friend.username}</span>
-                            {friend.topRating !== null && (
-                              <span className="text-amber-700">
-                                • {friend.topRating.toFixed(1)}★
-                              </span>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {spot.address && (
-                    <p className="mt-1.5 text-xs text-stone-600">{spot.address}</p>
-                  )}
-
-                  {spot.openingHours && (
-                    <p className="mt-1 text-xs text-stone-500">
-                      Hours:{" "}
-                      {typeof spot.openingHours === "string"
-                        ? spot.openingHours
-                        : "Available"}
-                    </p>
-                  )}
-
-                  {typeof onSelectParlor === "function" && (
-                    <div className="mt-2.5 flex justify-end">
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    {spot.distanceLabel && (
+                      <span className="text-[13px] tabular-nums text-muted">
+                        {spot.distanceLabel}
+                      </span>
+                    )}
+                    {typeof onSelectParlor === "function" && (
                       <button
                         type="button"
+                        aria-label={`Log a scoop at ${spot.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           onSelectParlor(spot);
                         }}
-                        className="rounded-lg bg-pink-600 px-3 py-1 text-xs font-medium text-white hover:bg-pink-700"
+                        className="inline-flex h-8 items-center gap-1 rounded-full bg-pink-100 pl-2.5 pr-3 text-[13px] font-bold text-pink-800 transition hover:bg-pink-200"
                       >
-                        Log Scoop Here
+                        <Plus className="h-4 w-4" />
+                        Log
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
-              );
-            })
-          )}
-        </div>
-      </div>
 
-      {selectedSpot && (
-        <div className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-xs text-stone-600">
-          Selected: <span className="font-semibold text-stone-800">{selectedSpot.name}</span>
-          {selectedSpot.address ? ` — ${selectedSpot.address}` : ""}
-        </div>
+                {friendVisit && friendVisit.friends.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+                    <span className="text-muted">
+                      {friendVisit.friends.length}{" "}
+                      {friendVisit.friends.length === 1 ? "friend" : "friends"} scooped here
+                    </span>
+                    {friendVisit.friends.map((friend) => (
+                      <button
+                        key={friend.userId}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (typeof onSelectUser === "function") {
+                            onSelectUser(friend.userId);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 font-semibold text-ink hover:text-berry"
+                      >
+                        @{friend.username}
+                        {friend.topRating !== null && (
+                          <>
+                            <RatingScoop rating={friend.topRating} className="ml-0.5 h-3.5 w-3.5" />
+                            <span className="tabular-nums">{friend.topRating.toFixed(1)}</span>
+                          </>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
     </section>
   );

@@ -1502,7 +1502,7 @@ export default function LogScoopModal({
       errorMsg={errorMsg}
       formRef={formRef}
       onSubmit={handleSubmit}
-      footerLabel="Post Scoop! 🍦"
+      footerLabel="Post Scoop!"
       submittingLabel="Saving Scoop..."
       submitting={saving}
     >
@@ -1690,59 +1690,59 @@ export default function LogScoopModal({
       </div>
 
       {isMultiFlavor && (
-        <div className="p-3 rounded-2xl bg-pink-50/70 border border-pink-100 space-y-2">
+        <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => setRatingMode('combo')}
-              className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+              className={`chip h-10 justify-center ${
                 ratingMode === 'combo'
-                  ? 'bg-pink-500 text-white border-pink-500'
-                  : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+                  ? 'chip-on'
+                  : ''
               }`}
             >
-              Rate as a Combo
+              Rate as a combo
             </button>
             <button
               type="button"
               onClick={() => setRatingMode('individual')}
-              className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+              className={`chip h-10 justify-center ${
                 ratingMode === 'individual'
-                  ? 'bg-pink-500 text-white border-pink-500'
-                  : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+                  ? 'chip-on'
+                  : ''
               }`}
             >
-              Rate Individually
+              Rate each one
             </button>
           </div>
           {ratingMode === 'individual' && (
-            <p className="text-[11px] text-gray-500">
-              Average {individualAvgRating?.toFixed(2)}★ (saved as{' '}
+            <p className="text-[13px] text-muted">
+              Average {individualAvgRating?.toFixed(2)} (saved as{' '}
               {snappedIndividualAvgRating?.toFixed(1)} / 5.0)
             </p>
           )}
         </div>
       )}
 
-      <div className="space-y-2.5">
+      <div className="space-y-3">
         {flavors.map((entry, idx) => (
           <div
             key={entry.id}
             className={
               isMultiFlavor
-                ? 'p-3 rounded-2xl border border-gray-200 bg-gray-50/50 space-y-2.5'
+                ? 'rounded-2xl bg-cream p-3.5 space-y-3'
                 : 'space-y-2'
             }
           >
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-gray-700">
-                {isMultiFlavor ? `Flavor #${idx + 1}` : 'Flavor'}
+              <label className="field-label">
+                {isMultiFlavor ? `Flavor ${idx + 1}` : 'Flavor'}
               </label>
               {isMultiFlavor && (
                 <button
                   type="button"
                   onClick={() => handleRemoveFlavor(entry.id)}
-                  className="text-xs font-semibold text-gray-400 hover:text-red-600 flex items-center gap-1"
+                  className="text-[13px] font-medium text-muted hover:text-red-600 flex items-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" /> Remove
                 </button>
@@ -1761,7 +1761,7 @@ export default function LogScoopModal({
                 required
                 placeholder={
                   isMultiFlavor
-                    ? `Flavor #${idx + 1} (e.g., Honey Lavender)`
+                    ? `Flavor ${idx + 1} (e.g., Honey Lavender)`
                     : 'e.g., Honey Lavender, Mint Chip'
                 }
                 value={entry.name}
@@ -1772,7 +1772,7 @@ export default function LogScoopModal({
                   })
                 }
                 onBlur={() => handleFlavorNameBlur(entry)}
-                className={`w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm ${
+                className={`field ${isMultiFlavor ? 'bg-white' : ''} ${
                   isMultiFlavor && ratingMode === 'individual'
                     ? 'sm:col-span-2'
                     : ''
@@ -1786,7 +1786,7 @@ export default function LogScoopModal({
                   onChange={(e) =>
                     updateFlavorEntry(entry.id, { baseStyle: e.target.value })
                   }
-                  className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-xs bg-white"
+                  className="field bg-white"
                 >
                   {ICE_CREAM_STYLES.map((s) => (
                     <option key={s} value={s}>
@@ -1811,9 +1811,9 @@ export default function LogScoopModal({
                         similarFlavors: [],
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-xs font-medium text-amber-950 hover:bg-amber-100"
+                    className={`chip ${isMultiFlavor ? 'bg-white' : ''}`}
                   >
-                    {sim.name} {sim.avg_rating ? `(${sim.avg_rating}★)` : ''}
+                    {sim.name} {sim.avg_rating ? `· ${sim.avg_rating}` : ''}
                   </button>
                 ))}
               </div>
@@ -1822,7 +1822,7 @@ export default function LogScoopModal({
             {isMultiFlavor && ratingMode === 'individual' && (
               <RatingSlider
                 compact
-                label={entry.name.trim() || `Flavor #${idx + 1} Rating`}
+                label={entry.name.trim() || `Flavor ${idx + 1} Rating`}
                 value={entry.rating}
                 onChange={(val) => updateFlavorEntry(entry.id, { rating: val })}
               />
@@ -1833,9 +1833,9 @@ export default function LogScoopModal({
         <button
           type="button"
           onClick={handleAddFlavor}
-          className="w-full py-2 rounded-xl border border-dashed border-pink-300 bg-pink-50/40 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+          className="btn-soft w-full"
         >
-          <Plus className="w-3.5 h-3.5" /> Add Another Flavor
+          <Plus className="w-4 h-4" /> Add another flavor
         </button>
       </div>
 
@@ -1850,9 +1850,9 @@ export default function LogScoopModal({
         />
       )}
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-[1.15fr_1fr] gap-2.5">
         <div>
-          <label className="block text-xs font-semibold text-gray-700 mb-1">
+          <label className="field-label mb-1.5">
             Style
           </label>
           <select
@@ -1861,7 +1861,7 @@ export default function LogScoopModal({
             onChange={(e) =>
               updateFlavorEntry(flavors[0].id, { baseStyle: e.target.value })
             }
-            className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
+            className="field"
           >
             {ICE_CREAM_STYLES.map((s) => (
               <option key={s} value={s}>
@@ -1871,14 +1871,14 @@ export default function LogScoopModal({
           </select>
         </div>
         <div>
-          <label className="block text-xs font-semibold text-gray-700 mb-1">
+          <label className="field-label mb-1.5">
             Vessel
           </label>
           <select
             required
             value={vessel}
             onChange={(e) => setVessel(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
+            className="field"
           >
             {VESSELS.map((v) => (
               <option key={v} value={v}>
@@ -1902,15 +1902,15 @@ export default function LogScoopModal({
       />
 
       <div>
-        <label className="block text-xs font-semibold text-gray-700 mb-1">
-          Comment <span className="text-gray-400 font-normal">(optional)</span>
+        <label className="field-label mb-1.5">
+          Comment <span className="text-muted font-normal">(optional)</span>
         </label>
         <textarea
           rows={2}
           placeholder="How did it taste?"
           value={comment}
           onChange={(e) => setComment(e.target.value)}
-          className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm"
+          className="field"
         />
       </div>
 
@@ -1918,10 +1918,10 @@ export default function LogScoopModal({
         photoFile={photoFile}
         onSelectFile={setPhotoFile}
         rightMeta={
-          <span className="text-[11px] text-gray-400 flex items-center gap-1 max-w-[45%]">
+          <span className="text-[13px] text-muted flex items-center gap-1 max-w-[45%]">
             {isAtHome ? (
               <>
-                <Home className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                <Home className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
                   {formatAcquisitionChannelLabel(activeChannel)}
                 </span>
