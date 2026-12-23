@@ -10,12 +10,12 @@ export default function GettingStartedCard({ items, onClose }) {
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-base font-extrabold text-gray-900">
-            {allDone ? "You're all set! 🎉" : 'Getting started 🍦'}
+            {allDone ? "You're all set! 🥳" : 'Your first few licks 🍦'}
           </h2>
           <p className="text-xs text-gray-500 mt-0.5">
             {allDone
               ? 'Tap the X to put this list away. Happy scooping!'
-              : `${doneCount} of ${items.length} done. Do these any time, or not at all.`}
+              : `${doneCount} of ${items.length} scooped. Do these any time, or not at all.`}
           </p>
         </div>
         <button

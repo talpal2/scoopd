@@ -1132,13 +1132,13 @@ export default function App() {
   const gettingStartedItems = [
     {
       label: 'Add your name',
-      hint: "So friends know it's you",
+      hint: "So friends know who's behind the cone",
       done: hasOwnName,
       onOpen: openProfileEditor,
     },
     {
       label: 'Add a picture',
-      hint: 'Optional',
+      hint: 'Optional, like sprinkles',
       done: Boolean(profile?.avatar_url),
       onOpen: openProfileEditor,
     },
@@ -1149,7 +1149,7 @@ export default function App() {
       onOpen: openLogScoop,
     },
     {
-      label: 'Follow someone',
+      label: 'Follow a fellow scooper',
       hint: 'Their scoops fill your Feed',
       done: followingIds.length > 0,
       onOpen: () => setShowFriendsModal(true),

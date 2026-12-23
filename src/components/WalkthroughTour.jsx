@@ -6,33 +6,33 @@ export const TOUR_STOPS = [
   {
     target: 'edit-profile',
     screen: 'profile',
-    title: 'Make it yours',
-    body: 'Add your name so friends can spot you. A picture is optional.',
+    title: 'Put a cherry on top',
+    body: "Add your name so friends know who's behind the cone. A picture is optional.",
   },
   {
     target: 'find-near-me',
     screen: 'log',
     title: 'Log a scoop',
-    body: 'Pick the place, the flavor and a rating. Find Near Me lists shops around you. It will ask to use your location. You can say no and search by name instead.',
+    body: 'Log the place, the flavor and your rating before it melts. Find Near Me lists shops around you. It will ask to use your location. You can say no and search by name instead.',
   },
   {
     // Points at the tab without opening it, because opening Nearby asks for location
     target: 'nearby-tab',
     screen: 'feed',
-    title: 'Ice cream near you',
-    body: 'Nearby is a map of shops within a mile or two. It asks for your location when you open it. Say no and you can type a city instead.',
+    title: 'Follow your cravings',
+    body: 'Nearby maps the ice cream within a mile or two. It asks for your location when you open it. Say no and you can type a city instead.',
   },
   {
     target: 'past-scoops-tab',
     screen: 'profile',
-    title: 'Every scoop, saved',
-    body: 'Everything you log lives here. Search it, sort it, or relive it.',
+    title: 'Scoops that never melt',
+    body: 'Every scoop you log is kept here. Search them, sort them, or savor them again.',
   },
   {
     target: 'friends',
     screen: 'feed',
-    title: 'Follow someone',
-    body: 'Find friends here. Their scoops show up in your Feed.',
+    title: 'Ice cream is better with friends',
+    body: 'Find fellow scoopers here. Their scoops show up in your Feed.',
   },
 ]
 
@@ -124,11 +124,11 @@ export function WalkthroughWelcome({ name, onStart, onSkip }) {
           id="walkthrough-welcome-title"
           className="text-xl font-extrabold text-gray-900 break-words"
         >
-          {name ? `Hi ${name}, welcome to Scoop'd!` : "Welcome to Scoop'd!"}
+          {name ? `Hi ${name}, welcome to Scoop'd! 🍦` : "Welcome to Scoop'd! 🍦"}
         </h2>
         <p className="text-sm text-gray-600 mt-1.5">
-          Want a quick look around? It takes under a minute, and you don&apos;t have to fill
-          anything in.
+          Want a quick taste of the app? It takes under a minute, and you don&apos;t have to
+          fill anything in.
         </p>
         <button
           type="button"
@@ -136,7 +136,7 @@ export function WalkthroughWelcome({ name, onStart, onSkip }) {
           onClick={onStart}
           className="mt-5 w-full py-3 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-sm font-bold transition"
         >
-          Show me around
+          Give me a taste
         </button>
         <button
           type="button"
