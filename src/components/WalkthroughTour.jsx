@@ -134,7 +134,7 @@ export function WalkthroughWelcome({ name, onStart, onSkip }) {
           type="button"
           autoFocus
           onClick={onStart}
-          className="mt-5 w-full py-3 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-sm font-bold transition"
+          className="mt-5 w-full py-3 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-300"
         >
           Give me a taste
         </button>
@@ -244,7 +244,7 @@ export default function WalkthroughTour({ stopIndex, onNext, onSkip }) {
             ref={nextButtonRef}
             type="button"
             onClick={onNext}
-            className="px-5 py-2 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-sm font-bold transition"
+            className="px-5 py-2 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-300"
           >
             {isLast ? 'Done' : 'Next'}
           </button>
