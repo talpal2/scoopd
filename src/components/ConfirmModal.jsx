@@ -16,17 +16,17 @@ export default function ConfirmModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-2xl bg-white border border-pink-100 shadow-2xl p-5 space-y-4"
+        className="w-full max-w-sm rounded-3xl bg-white shadow-2xl p-5 space-y-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
               <AlertTriangle className="w-4 h-4" />
             </span>
             <div>
-              <h3 className="text-sm font-extrabold text-gray-900">{title}</h3>
+              <h3 className="text-base font-bold text-ink">{title}</h3>
               {message && (
-                <p className="text-xs text-gray-600 mt-1 leading-relaxed">{message}</p>
+                <p className="text-sm text-muted mt-1 leading-relaxed">{message}</p>
               )}
             </div>
           </div>
@@ -35,7 +35,7 @@ export default function ConfirmModal({
             onClick={onCancel}
             disabled={loading}
             aria-label="Close confirmation"
-            className="p-1 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+            className="sheet-close"
           >
             <X className="w-4 h-4" />
           </button>
@@ -46,7 +46,7 @@ export default function ConfirmModal({
             type="button"
             onClick={onCancel}
             disabled={loading}
-            className="px-3.5 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            className="chip h-10 px-4"
           >
             {cancelLabel}
           </button>
@@ -54,7 +54,7 @@ export default function ConfirmModal({
             type="button"
             onClick={onConfirm}
             disabled={loading}
-            className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold disabled:opacity-50"
+            className="h-10 px-4 rounded-full bg-red-600 hover:bg-red-700 text-white text-sm font-bold disabled:opacity-50"
           >
             {loading ? 'Working...' : confirmLabel}
           </button>

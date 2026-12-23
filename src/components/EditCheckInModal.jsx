@@ -1398,51 +1398,51 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       </div>
 
       {isMultiFlavor && (
-        <div className="grid grid-cols-2 gap-2 p-2.5 rounded-2xl bg-pink-50/70 border border-pink-100">
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => setRatingMode('combo')}
-            className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+            className={`chip h-10 justify-center ${
               ratingMode === 'combo'
-                ? 'bg-pink-500 text-white border-pink-500'
-                : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+                ? 'chip-on'
+                : ''
             }`}
           >
-            Combo Rating
+            Rate as a combo
           </button>
           <button
             type="button"
             onClick={() => setRatingMode('individual')}
-            className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+            className={`chip h-10 justify-center ${
               ratingMode === 'individual'
-                ? 'bg-pink-500 text-white border-pink-500'
-                : 'bg-white text-gray-700 border-gray-200 hover:bg-pink-50'
+                ? 'chip-on'
+                : ''
             }`}
           >
-            Rate Individually
+            Rate each one
           </button>
         </div>
       )}
 
-      <div className="space-y-2.5">
+      <div className="space-y-3">
         {flavorRows.map((row, idx) => (
           <div
             key={row.id}
             className={
               isMultiFlavor
-                ? 'p-3 rounded-2xl border border-gray-200 bg-gray-50/50 space-y-2.5'
+                ? 'rounded-2xl bg-cream p-3.5 space-y-3'
                 : 'space-y-2'
             }
           >
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-gray-700">
-                {isMultiFlavor ? `Flavor #${idx + 1}` : 'Flavor Name'}
+              <label className="field-label">
+                {isMultiFlavor ? `Flavor ${idx + 1}` : 'Flavor Name'}
               </label>
               {isMultiFlavor && (
                 <button
                   type="button"
                   onClick={() => handleRemoveFlavorRow(row.id)}
-                  className="text-xs font-semibold text-gray-400 hover:text-red-600 flex items-center gap-1"
+                  className="text-[13px] font-medium text-muted hover:text-red-600 flex items-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" /> Remove
                 </button>
@@ -1455,7 +1455,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                 required
                 placeholder={
                   isMultiFlavor
-                    ? `Flavor #${idx + 1} name`
+                    ? `Flavor ${idx + 1} name`
                     : 'e.g., Honey Lavender'
                 }
                 value={row.name}
@@ -1463,7 +1463,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                   updateFlavorRow(row.id, { name: e.target.value })
                 }
                 onBlur={() => handleFlavorNameBlur(row)}
-                className="sm:col-span-2 w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm bg-white"
+                className={`field sm:col-span-2 ${isMultiFlavor ? 'bg-white' : ''}`}
               />
 
               <select
@@ -1472,7 +1472,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                 onChange={(e) =>
                   updateFlavorRow(row.id, { baseStyle: e.target.value })
                 }
-                className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
+                aria-label="Style"
+                className={`field ${isMultiFlavor ? 'bg-white' : ''}`}
               >
                 {ICE_CREAM_STYLES.map((s) => (
                   <option key={s} value={s}>
@@ -1485,7 +1486,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             {isMultiFlavor && ratingMode === 'individual' && (
               <RatingSlider
                 compact
-                label={row.name.trim() || `Flavor #${idx + 1} Rating`}
+                label={row.name.trim() || `Flavor ${idx + 1} Rating`}
                 value={row.rating}
                 onChange={(val) => updateFlavorRow(row.id, { rating: val })}
               />
@@ -1496,9 +1497,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         <button
           type="button"
           onClick={handleAddFlavorRow}
-          className="w-full py-2 rounded-xl border border-dashed border-pink-300 bg-pink-50/40 hover:bg-pink-50 text-pink-700 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+          className="btn-soft w-full"
         >
-          <Plus className="w-3.5 h-3.5" /> Add Another Flavor
+          <Plus className="w-4 h-4" /> Add another flavor
         </button>
       </div>
 
@@ -1511,14 +1512,14 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       )}
 
       <div>
-        <label className="block text-xs font-semibold text-gray-700 mb-1">
+        <label className="field-label mb-1.5">
           Vessel
         </label>
         <select
           required
           value={vessel}
           onChange={(e) => setVessel(e.target.value)}
-          className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs bg-white"
+          className="field"
         >
           {VESSELS.map((v) => (
             <option key={v} value={v}>
@@ -1541,15 +1542,15 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       />
 
       <div>
-        <label className="block text-xs font-semibold text-gray-700 mb-1">
-          Comment <span className="text-gray-400 font-normal">(optional)</span>
+        <label className="field-label mb-1.5">
+          Comment <span className="text-muted font-normal">(optional)</span>
         </label>
         <textarea
           rows={2}
           placeholder="Update your tasting notes..."
           value={comment}
           onChange={(e) => setComment(e.target.value)}
-          className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm"
+          className="field"
         />
       </div>
 
