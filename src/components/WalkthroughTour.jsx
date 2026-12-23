@@ -1,0 +1,255 @@
+import { useEffect, useRef, useState } from 'react'
+
+// Each stop points at the element with the matching data-tour attribute.
+// App.jsx opens the right screen for a stop, using `screen`.
+export const TOUR_STOPS = [
+  {
+    target: 'edit-profile',
+    screen: 'profile',
+    title: 'Make it yours',
+    body: 'Add your name so friends can spot you. A picture is optional.',
+  },
+  {
+    target: 'find-near-me',
+    screen: 'log',
+    title: 'Log a scoop',
+    body: 'Pick the place, the flavor and a rating. Find Near Me lists shops around you. It will ask to use your location. You can say no and search by name instead.',
+  },
+  {
+    // Points at the tab without opening it, because opening Nearby asks for location
+    target: 'nearby-tab',
+    screen: 'feed',
+    title: 'Ice cream near you',
+    body: 'Nearby is a map of shops within a mile or two. It asks for your location when you open it. Say no and you can type a city instead.',
+  },
+  {
+    target: 'past-scoops-tab',
+    screen: 'profile',
+    title: 'Every scoop, saved',
+    body: 'Everything you log lives here. Search it, sort it, or relive it.',
+  },
+  {
+    target: 'friends',
+    screen: 'feed',
+    title: 'Follow someone',
+    body: 'Find friends here. Their scoops show up in your Feed.',
+  },
+]
+
+const HOLE_PADDING = 6
+const BUBBLE_GAP = 16
+const SCREEN_MARGIN = 20
+const BUBBLE_MAX_WIDTH = 384
+
+/** Follows an element's place on screen, including while its screen is still loading. */
+function useTargetBox(target) {
+  const [box, setBox] = useState(null)
+
+  useEffect(() => {
+    let frame = 0
+    let last = ''
+
+    function measure() {
+      const rect = document.querySelector(`[data-tour="${target}"]`)?.getBoundingClientRect()
+      const next = rect?.width
+        ? {
+            target,
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            screenWidth: window.innerWidth,
+            screenHeight: window.innerHeight,
+          }
+        : null
+      const signature = JSON.stringify(next)
+      if (signature !== last) {
+        last = signature
+        setBox(next)
+      }
+      frame = window.requestAnimationFrame(measure)
+    }
+
+    measure()
+    return () => window.cancelAnimationFrame(frame)
+  }, [target])
+
+  return box?.target === target ? box : null
+}
+
+/** Keeps the keyboard on the tour's own buttons, and lets Escape skip. */
+function useTourKeys(onSkip) {
+  const dialogRef = useRef(null)
+
+  useEffect(() => {
+    function handleKeyDown(e) {
+      if (e.key === 'Escape') {
+        onSkip()
+        return
+      }
+      if (e.key !== 'Tab') return
+      const buttons = Array.from(dialogRef.current?.querySelectorAll('button') || [])
+      if (buttons.length === 0) return
+      e.preventDefault()
+      const step = e.shiftKey ? -1 : 1
+      const current = buttons.indexOf(document.activeElement)
+      buttons[(current + step + buttons.length) % buttons.length].focus()
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onSkip])
+
+  return dialogRef
+}
+
+export function WalkthroughWelcome({ name, onStart, onSkip }) {
+  const dialogRef = useTourKeys(onSkip)
+
+  return (
+    <div className="fixed inset-0 z-[1400] bg-black/55 flex items-end sm:items-center justify-center sm:p-4">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="walkthrough-welcome-title"
+        className="bg-white w-full max-w-lg sm:max-w-sm rounded-t-3xl sm:rounded-3xl shadow-xl px-6 pt-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center"
+      >
+        <img
+          src="/apple-touch-icon.png"
+          alt=""
+          className="w-20 h-20 mx-auto mb-3 rounded-full object-cover border border-pink-100"
+        />
+        <h2
+          id="walkthrough-welcome-title"
+          className="text-xl font-extrabold text-gray-900 break-words"
+        >
+          {name ? `Hi ${name}, welcome to Scoop'd!` : "Welcome to Scoop'd!"}
+        </h2>
+        <p className="text-sm text-gray-600 mt-1.5">
+          Want a quick look around? It takes under a minute, and you don&apos;t have to fill
+          anything in.
+        </p>
+        <button
+          type="button"
+          autoFocus
+          onClick={onStart}
+          className="mt-5 w-full py-3 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-sm font-bold transition"
+        >
+          Show me around
+        </button>
+        <button
+          type="button"
+          onClick={onSkip}
+          className="mt-1 w-full py-3 text-sm font-semibold text-gray-500 hover:text-gray-700"
+        >
+          Skip for now
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export default function WalkthroughTour({ stopIndex, onNext, onSkip }) {
+  const stop = TOUR_STOPS[stopIndex]
+  const isLast = stopIndex === TOUR_STOPS.length - 1
+  const box = useTargetBox(stop.target)
+  const dialogRef = useTourKeys(onSkip)
+  const nextButtonRef = useRef(null)
+
+  useEffect(() => {
+    nextButtonRef.current?.focus({ preventScroll: true })
+  }, [stopIndex])
+
+  let bubbleStyle = {
+    left: SCREEN_MARGIN,
+    right: SCREEN_MARGIN,
+    bottom: 100,
+    maxWidth: BUBBLE_MAX_WIDTH,
+    margin: '0 auto',
+  }
+  let arrowStyle = null
+
+  if (box) {
+    const holeTop = box.y - HOLE_PADDING
+    const holeBottom = box.y + box.height + HOLE_PADDING
+    const isBelow = box.y + box.height / 2 < box.screenHeight / 2
+    const width = Math.min(BUBBLE_MAX_WIDTH, box.screenWidth - SCREEN_MARGIN * 2)
+    const middle = box.x + box.width / 2
+
+    bubbleStyle = {
+      width,
+      left: Math.min(
+        Math.max(SCREEN_MARGIN, middle - width / 2),
+        box.screenWidth - width - SCREEN_MARGIN
+      ),
+      ...(isBelow
+        ? { top: holeBottom + BUBBLE_GAP }
+        : { bottom: box.screenHeight - holeTop + BUBBLE_GAP }),
+    }
+    arrowStyle = {
+      left: middle - 8,
+      top: isBelow ? holeBottom + BUBBLE_GAP - 7 : holeTop - BUBBLE_GAP - 9,
+    }
+  }
+
+  return (
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="walkthrough-stop-title"
+      aria-describedby="walkthrough-stop-body"
+      className={`fixed inset-0 z-[1400] touch-none ${box ? '' : 'bg-black/55'}`}
+    >
+      {box && (
+        <>
+          <div
+            className="fixed rounded-2xl pointer-events-none"
+            style={{
+              left: box.x - HOLE_PADDING,
+              top: box.y - HOLE_PADDING,
+              width: box.width + HOLE_PADDING * 2,
+              height: box.height + HOLE_PADDING * 2,
+              boxShadow: '0 0 0 3px #ec4899, 0 0 0 200vmax rgb(0 0 0 / 0.55)',
+            }}
+          />
+          <div className="fixed w-4 h-4 bg-white rotate-45 rounded-[3px]" style={arrowStyle} />
+        </>
+      )}
+
+      <div className="fixed bg-white rounded-2xl shadow-xl px-4 pt-3.5 pb-3" style={bubbleStyle}>
+        <p className="text-[11px] font-semibold text-gray-500">
+          {stopIndex + 1} of {TOUR_STOPS.length}
+        </p>
+        <h2 id="walkthrough-stop-title" className="text-base font-extrabold text-gray-900">
+          {stop.title}
+        </h2>
+        <p id="walkthrough-stop-body" className="text-sm text-gray-600 mt-0.5 leading-snug">
+          {stop.body}
+        </p>
+        <div className="mt-3 flex items-center justify-between">
+          {isLast ? (
+            <span />
+          ) : (
+            <button
+              type="button"
+              onClick={onSkip}
+              className="py-2 pr-3 text-sm font-semibold text-gray-500 hover:text-gray-700"
+            >
+              Skip tour
+            </button>
+          )}
+          <button
+            ref={nextButtonRef}
+            type="button"
+            onClick={onNext}
+            className="px-5 py-2 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-sm font-bold transition"
+          >
+            {isLast ? 'Done' : 'Next'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -120,6 +120,9 @@ export default function ProfileView({
   onMarkBadgesSeen,
   onOpenCheckIn,
   refreshKey = 0,
+  startEditing = false,
+  onEditingClosed,
+  onReplayTour,
 }) {
   const isOwnProfile = !currentUserId || userId === currentUserId
 
@@ -684,6 +687,7 @@ export default function ProfileView({
         </button>
         <button
           type="button"
+          data-tour="past-scoops-tab"
           onClick={() => setProfileTab('history')}
           className={`py-2 rounded-xl text-xs font-extrabold transition ${
             profileTab === 'history'
@@ -708,10 +712,12 @@ export default function ProfileView({
               setBadgeRefreshVersion((v) => v + 1)
               if (onFollowChange) onFollowChange()
             }}
-            onProfileUpdated={() => {
+            onProfileUpdated={(details) => {
               void loadViewedProfile()
-              if (onProfileUpdated) onProfileUpdated()
+              if (onProfileUpdated) onProfileUpdated(details)
             }}
+            startEditing={startEditing}
+            onEditingClosed={onEditingClosed}
           />
 
           {/* Scoop Stats Grid */}
@@ -899,6 +905,16 @@ export default function ProfileView({
             unseenBadgeKeys={isOwnProfile ? unseenBadgeKeys : []}
             onMarkBadgesSeen={isOwnProfile ? onMarkBadgesSeen : undefined}
           />
+
+          {isOwnProfile && onReplayTour && (
+            <button
+              type="button"
+              onClick={onReplayTour}
+              className="block mx-auto px-3 py-2 text-xs font-semibold text-pink-600 hover:underline"
+            >
+              Take the app tour
+            </button>
+          )}
         </>
       ) : (
         /* Past Scoops Tab with Filtering */
