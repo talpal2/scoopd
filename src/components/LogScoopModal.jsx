@@ -440,7 +440,12 @@ export default function LogScoopModal({
           }
         }
 
-        const remoteMatches = await geocodeLocationQuery(query, controller.signal)
+        const remoteMatches = await geocodeLocationQuery(
+          query,
+          controller.signal,
+          null,
+          { asYouType: true }
+        )
         const parsedRemote = (Array.isArray(remoteMatches) ? remoteMatches : [])
           .map((item) => {
             const parsed = parseCityAndCountry(item.label, item.country || '')

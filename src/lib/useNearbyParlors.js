@@ -1,20 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { distanceMeters, searchNearbyParlors } from './parlorSearch'
+import { searchNearbyParlors } from './parlorSearch'
 
 const NEARBY_RADIUS_METERS = 3219
 const MAX_NEARBY_SPOTS = 12
-const REUSE_MS = 1000 * 60 * 10
-const REUSE_METERS = 200
-
-// The place services limit how often we can ask, so a recent search from about
-// the same spot is reused when the form is opened again.
-let lastSearch = null
-
-function getRecentSpots({ lat, lng }) {
-  if (!lastSearch || Date.now() - lastSearch.at > REUSE_MS) return null
-  const moved = distanceMeters(lat, lng, lastSearch.lat, lastSearch.lng)
-  return moved <= REUSE_METERS ? lastSearch.spots : null
-}
 
 export function getCurrentCoords() {
   return new Promise((resolve, reject) => {
@@ -65,17 +53,13 @@ export function useNearbyParlors() {
       const coords = await getCurrentCoords()
       if (controller.signal.aborted) return
       setNearbyCoords(coords)
-      let spots = getRecentSpots(coords)
-      if (!spots) {
-        const payload = await searchNearbyParlors({
-          ...coords,
-          radiusMeters: NEARBY_RADIUS_METERS,
-          signal: controller.signal,
-        })
-        if (controller.signal.aborted) return
-        spots = (payload?.results || []).slice(0, MAX_NEARBY_SPOTS)
-        if (spots.length > 0) lastSearch = { ...coords, spots, at: Date.now() }
-      }
+      const payload = await searchNearbyParlors({
+        ...coords,
+        radiusMeters: NEARBY_RADIUS_METERS,
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
+      const spots = (payload?.results || []).slice(0, MAX_NEARBY_SPOTS)
       setNearbyParlors(spots)
       if (spots.length > 0) {
         loadedRef.current = true
