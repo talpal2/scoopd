@@ -584,7 +584,7 @@ export default function ParlorDetailModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative z-10 bg-white w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 shadow-xl space-y-4"
+        className="relative z-10 bg-white w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-xl space-y-4"
       >
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-100">
           <div className="min-w-0">

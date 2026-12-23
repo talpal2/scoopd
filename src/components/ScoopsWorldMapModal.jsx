@@ -356,7 +356,7 @@ export default function ScoopsWorldMapModal({ title, scoops, countriesList, onCl
 
   return (
     <div className="fixed inset-0 z-[1200] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="relative z-10 bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-3xl p-5 shadow-xl space-y-3.5">
+      <div className="relative z-10 bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-xl space-y-3.5">
         <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
           <div>
             <h3 className="text-base font-extrabold text-gray-900 flex items-center gap-1.5">

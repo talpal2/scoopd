@@ -264,7 +264,7 @@ export function ModalShell({
           {children}
         </form>
 
-        <div className="sticky bottom-0 z-20 bg-white/95 backdrop-blur-xs px-5 py-3.5 border-t border-gray-100">
+        <div className="sticky bottom-0 z-20 bg-white/95 backdrop-blur-xs px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3.5 border-t border-gray-100">
           <button
             type="button"
             disabled={submitting}

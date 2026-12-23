@@ -1176,8 +1176,8 @@ export default function App() {
   ]
 
   return (
-    <div className="min-h-screen bg-cream pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
-      <header className="sticky top-0 z-10 bg-cream/95 backdrop-blur px-4 h-14 flex items-center justify-between max-w-lg mx-auto">
+    <div className="min-h-screen bg-cream pb-[calc(7rem+env(safe-area-inset-bottom))]">
+      <header className="sticky top-0 z-10 bg-cream/95 backdrop-blur px-5 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] flex items-center justify-between max-w-lg mx-auto">
         <button
           type="button"
           onClick={() => openTab('feed')}
@@ -1191,7 +1191,7 @@ export default function App() {
           />
         </button>
         <h1 className="ml-2.5 flex-1 text-xl font-bold text-ink">{TAB_TITLES[activeTab]}</h1>
-        <div className="-mr-2 flex items-center">
+        <div className="flex items-center">
           <NotificationsMenu
             key={session.user.id}
             userId={session.user.id}
@@ -1467,8 +1467,8 @@ export default function App() {
         )}
       </main>
 
-      <nav className="fixed bottom-0 inset-x-0 z-20 bg-white shadow-[0_-1px_0_var(--color-line)] pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <div className="max-w-lg mx-auto grid grid-cols-5 items-start pt-2">
+      <nav className="fixed bottom-0 inset-x-0 z-20 bg-white shadow-[0_-1px_0_var(--color-line)] pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-lg mx-auto grid grid-cols-5 items-start pt-2.5">
           <NavButton
             icon={IceCreamCone}
             label="Feed"
