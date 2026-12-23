@@ -6,13 +6,13 @@ export default function GettingStartedCard({ items, onClose }) {
   const allDone = doneCount === items.length
 
   return (
-    <section className="bg-white rounded-2xl border border-pink-100 px-4 pt-4 pb-2 shadow-sm">
+    <section className="bg-white rounded-[20px] px-4 pt-4 pb-2 shadow-xs">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-base font-extrabold text-gray-900">
+          <h2 className="text-[17px] font-bold text-ink">
             {allDone ? "You're all set! 🥳" : 'Your first few licks 🍦'}
           </h2>
-          <p className="text-xs text-gray-500 mt-0.5">
+          <p className="text-[13px] text-muted mt-0.5">
             {allDone
               ? 'Tap the X to put this list away. Happy scooping!'
               : `${doneCount} of ${items.length} scooped. Do these any time, or not at all.`}
@@ -30,12 +30,12 @@ export default function GettingStartedCard({ items, onClose }) {
 
       <div className="mt-2.5 mb-1.5 h-1.5 rounded-full bg-pink-100 overflow-hidden">
         <div
-          className="h-full rounded-full bg-pink-500 transition-all"
+          className="h-full rounded-full bg-pink-600 transition-all"
           style={{ width: `${(doneCount / items.length) * 100}%` }}
         />
       </div>
 
-      <ul className="divide-y divide-pink-50">
+      <ul className="divide-y divide-line">
         {items.map((item) => (
           <li key={item.label}>
             <button
@@ -46,21 +46,21 @@ export default function GettingStartedCard({ items, onClose }) {
             >
               <span
                 className={`w-5.5 h-5.5 shrink-0 rounded-full border-2 flex items-center justify-center ${
-                  item.done ? 'bg-pink-500 border-pink-500 text-white' : 'border-pink-300'
+                  item.done ? 'bg-pink-600 border-pink-600 text-white' : 'border-pink-300'
                 }`}
               >
                 {item.done && <Check className="w-3 h-3" strokeWidth={3} />}
               </span>
               <span className="flex-1 min-w-0">
                 <span
-                  className={`block text-sm font-semibold ${
-                    item.done ? 'text-gray-400 line-through' : 'text-gray-800'
+                  className={`block text-[15px] font-semibold ${
+                    item.done ? 'text-gray-400 line-through' : 'text-ink'
                   }`}
                 >
                   {item.label}
                   {item.done && <span className="sr-only"> (done)</span>}
                 </span>
-                <span className="block text-xs text-gray-500">{item.hint}</span>
+                <span className="block text-[13px] text-muted">{item.hint}</span>
               </span>
               {!item.done && <ChevronRight className="w-4 h-4 shrink-0 text-pink-600" />}
             </button>

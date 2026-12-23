@@ -13,7 +13,7 @@ export const TOUR_STOPS = [
     target: 'find-near-me',
     screen: 'log',
     title: 'Log a Scoop',
-    body: 'Search around you to find the parlor, then log the flavor and your rating!',
+    body: 'Tap the + any time. Search around you to find the parlor, then log the flavor and your rating!',
   },
   {
     // Points at the tab without opening it, because opening Nearby asks for location
@@ -118,15 +118,15 @@ export function WalkthroughWelcome({ name, onStart, onSkip }) {
         <img
           src="/apple-touch-icon.png"
           alt=""
-          className="w-20 h-20 mx-auto mb-3 rounded-full object-cover border border-pink-100"
+          className="w-20 h-20 mx-auto mb-3 rounded-full object-cover"
         />
         <h2
           id="walkthrough-welcome-title"
-          className="text-xl font-extrabold text-gray-900 break-words"
+          className="text-xl font-bold text-ink break-words"
         >
           {name ? `Hi ${name}, welcome to Scoop'd! 🍦` : "Welcome to Scoop'd! 🍦"}
         </h2>
-        <p className="text-sm text-gray-600 mt-1.5">
+        <p className="text-[15px] text-muted mt-1.5">
           Want a quick taste of the app? It takes under a minute, and you don&apos;t have to
           fill anything in.
         </p>
@@ -134,14 +134,14 @@ export function WalkthroughWelcome({ name, onStart, onSkip }) {
           type="button"
           autoFocus
           onClick={onStart}
-          className="mt-5 w-full py-3 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-300"
+          className="mt-5 w-full py-3 rounded-full bg-pink-600 hover:bg-pink-700 text-white text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-300"
         >
           Give me a taste
         </button>
         <button
           type="button"
           onClick={onSkip}
-          className="mt-1 w-full py-3 text-sm font-semibold text-gray-500 hover:text-gray-700"
+          className="mt-1 w-full py-3 text-sm font-semibold text-muted hover:text-ink"
         >
           Skip for now
         </button>
@@ -211,21 +211,21 @@ export default function WalkthroughTour({ stopIndex, onNext, onSkip }) {
               top: box.y - HOLE_PADDING,
               width: box.width + HOLE_PADDING * 2,
               height: box.height + HOLE_PADDING * 2,
-              boxShadow: '0 0 0 3px #ec4899, 0 0 0 200vmax rgb(0 0 0 / 0.55)',
+              boxShadow: '0 0 0 3px #e60076, 0 0 0 200vmax rgb(0 0 0 / 0.55)',
             }}
           />
           <div className="fixed w-4 h-4 bg-white rotate-45 rounded-[3px]" style={arrowStyle} />
         </>
       )}
 
-      <div className="fixed bg-white rounded-2xl shadow-xl px-4 pt-3.5 pb-3" style={bubbleStyle}>
-        <p className="text-[11px] font-semibold text-gray-500">
+      <div className="fixed bg-white rounded-[20px] shadow-xl px-4 pt-3.5 pb-3" style={bubbleStyle}>
+        <p className="text-[13px] text-muted">
           {stopIndex + 1} of {TOUR_STOPS.length}
         </p>
-        <h2 id="walkthrough-stop-title" className="text-base font-extrabold text-gray-900">
+        <h2 id="walkthrough-stop-title" className="text-[17px] font-bold text-ink">
           {stop.title}
         </h2>
-        <p id="walkthrough-stop-body" className="text-sm text-gray-600 mt-0.5 leading-snug">
+        <p id="walkthrough-stop-body" className="text-[15px] text-ink mt-0.5 leading-snug">
           {stop.body}
         </p>
         <div className="mt-3 flex items-center justify-between">
@@ -235,7 +235,7 @@ export default function WalkthroughTour({ stopIndex, onNext, onSkip }) {
             <button
               type="button"
               onClick={onSkip}
-              className="py-2 pr-3 text-sm font-semibold text-gray-500 hover:text-gray-700"
+              className="py-2 pr-3 text-sm font-semibold text-muted hover:text-ink"
             >
               Skip tour
             </button>
@@ -244,7 +244,7 @@ export default function WalkthroughTour({ stopIndex, onNext, onSkip }) {
             ref={nextButtonRef}
             type="button"
             onClick={onNext}
-            className="px-5 py-2 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-300"
+            className="px-5 py-2 rounded-full bg-pink-600 hover:bg-pink-700 text-white text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-300"
           >
             {isLast ? 'Done' : 'Next'}
           </button>

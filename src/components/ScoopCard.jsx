@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
+import { getFlavorSummary } from '../lib/flavorBreakdown'
 import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from './LogScoopModal'
+import { FlavorCone, FlavorList, RatingPill } from './FlavorDisplay'
+import ScoopReactionButton from './ScoopReactionButton'
 import ScoopReactionsModal from './ScoopReactionsModal'
 import { getCheckInTags } from '../lib/checkinTags'
 import {
@@ -9,25 +11,11 @@ import {
   Send,
   Pencil,
   Trash2,
-  Home,
-  MoreVertical,
-  Award,
-  ChevronLeft,
-  ChevronRight,
+  MoreHorizontal,
   X,
   MapPin,
-  Maximize2,
   Sparkles,
-  UserPlus,
 } from 'lucide-react'
-
-function formatCheckInRating(value) {
-  const num = Number(value ?? 0)
-  if (!Number.isFinite(num)) return '0.0'
-  const roundedTwo = Math.round(num * 100) / 100
-  const hasHundredths = Math.round(roundedTwo * 100) % 10 !== 0
-  return hasHundredths ? roundedTwo.toFixed(2) : roundedTwo.toFixed(1)
-}
 
 function formatScoopDate(value) {
   if (!value) return ''
@@ -111,7 +99,6 @@ export default function ScoopCard({
   const [showReactionsModal, setShowReactionsModal] = useState(false)
   const [showPhotoLightbox, setShowPhotoLightbox] = useState(false)
   const [showExpandedCard, setShowExpandedCard] = useState(popoutOnly)
-  const [showBadgeDetail, setShowBadgeDetail] = useState(false)
   const [showAllExpandedBadges, setShowAllExpandedBadges] = useState(false)
   const [expandedBadgeKey, setExpandedBadgeKey] = useState(null) // Badge whose details are open in the pop-out
   const [commentText, setCommentText] = useState('')
@@ -120,7 +107,6 @@ export default function ScoopCard({
   const [menuLocation, setMenuLocation] = useState(null) // null | 'card' | 'modal'
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [activeBadgeIndex, setActiveBadgeIndex] = useState(0)
   const [taggedUsers, setTaggedUsers] = useState(() => normalizeInitialTags(item))
 
   const serverReactions = Array.isArray(item.reactions) ? item.reactions : []
@@ -168,9 +154,6 @@ export default function ScoopCard({
 
   const cardMenuRef = useRef(null)
   const modalMenuRef = useRef(null)
-  const scoopBtnPressTimerRef = useRef(null)
-  const scoopBtnPressTriggeredRef = useRef(false)
-  const badgeTouchStartXRef = useRef(null)
 
   useEffect(() => {
     if (!menuLocation) return
@@ -184,12 +167,6 @@ export default function ScoopCard({
     document.addEventListener('mousedown', handleOutsideClick)
     return () => document.removeEventListener('mousedown', handleOutsideClick)
   }, [menuLocation])
-
-  useEffect(() => {
-    return () => {
-      if (scoopBtnPressTimerRef.current) clearTimeout(scoopBtnPressTimerRef.current)
-    }
-  }, [])
 
   const hasAnyModalOpen = showExpandedCard || showPhotoLightbox || showReactionsModal
 
@@ -228,36 +205,30 @@ export default function ScoopCard({
     (b) => b && b.category !== 'Social & Community Badges'
   )
 
-  const safeBadgeIndex =
-    earnedBadges.length > 0 ? activeBadgeIndex % earnedBadges.length : 0
-  const activeBadge = earnedBadges[safeBadgeIndex] || null
-  const hasMultipleBadges = earnedBadges.length > 1
-
   const flavorAvg =
     flavorStats && flavorStats.count > 0 ? flavorStats.avg : null
 
-  const flavorEntries = getCheckInFlavorEntries(item)
-  const isIndividualBreakdown =
-    item?.flavor_breakdown?.mode === 'individual' && flavorEntries.length > 1
-  const isCombo =
-    item?.flavor_breakdown?.mode === 'combo' ||
-    (!item?.flavor_breakdown?.mode && Boolean(item.flavors?.name?.includes(' + ')))
+  const {
+    flavors,
+    ratedSeparately,
+    isCombo,
+    rating: overallRating,
+    title: scoopTitle,
+  } = getFlavorSummary(item)
   const atHome = isCheckInAtHome(item)
+  const homeLabel = atHome ? item.location_label || SCOOPD_AT_HOME_LABEL : ''
   const formattedAddress = atHome ? '' : formatStoreAddress(item)
   const makerName = item.flavors?.makers?.name || ''
+  const cityName = atHome ? '' : item.flavors?.makers?.city || ''
   const scoopDateLabel = formatScoopDate(item.created_at)
-  const scoopTitle =
-    item.flavors?.name ||
-    (flavorEntries.length > 1
-      ? flavorEntries.map((f) => f.name).join(' + ')
-      : flavorEntries[0]?.name || 'Scoop')
-
-  const displayedCheckInRating = isIndividualBreakdown
-    ? formatCheckInRating(
-        flavorEntries.reduce((sum, f) => sum + Number(f.rating || 0), 0) /
-          flavorEntries.length
-      )
-    : formatCheckInRating(item.rating)
+  const authorName =
+    item.profiles?.display_name || `@${item.profiles?.username || 'scooper'}`
+  const details = [
+    isCombo && 'Combo',
+    item.flavors?.base_style,
+    item.vessel,
+    ...(Array.isArray(item.tasting_notes) ? item.tasting_notes : []),
+  ].filter(Boolean)
 
   function openExpandedCard() {
     setMenuLocation(null)
@@ -271,55 +242,6 @@ export default function ScoopCard({
     setConfirmingDelete(false)
     setShowExpandedCard(false)
     onClosePopout?.()
-  }
-
-  function handlePrevBadge(e) {
-    e?.stopPropagation?.()
-    if (earnedBadges.length <= 1) return
-    setShowBadgeDetail(false)
-    setActiveBadgeIndex((prev) => (prev - 1 + earnedBadges.length) % earnedBadges.length)
-  }
-
-  function handleNextBadge(e) {
-    e?.stopPropagation?.()
-    if (earnedBadges.length <= 1) return
-    setShowBadgeDetail(false)
-    setActiveBadgeIndex((prev) => (prev + 1) % earnedBadges.length)
-  }
-
-  function handleBadgeTouchStart(e) {
-    const touch = e.touches?.[0]
-    if (!touch) return
-    badgeTouchStartXRef.current = touch.clientX
-  }
-
-  function handleBadgeTouchEnd(e) {
-    const startX = badgeTouchStartXRef.current
-    badgeTouchStartXRef.current = null
-    const touch = e.changedTouches?.[0]
-    if (startX == null || !touch || earnedBadges.length <= 1) return
-    const deltaX = touch.clientX - startX
-    if (Math.abs(deltaX) < 36) return
-    e.stopPropagation()
-    if (deltaX < 0) handleNextBadge()
-    else handlePrevBadge()
-  }
-
-  function clearScoopBtnPressTimer() {
-    if (scoopBtnPressTimerRef.current) {
-      clearTimeout(scoopBtnPressTimerRef.current)
-      scoopBtnPressTimerRef.current = null
-    }
-  }
-
-  function handleScoopBtnPointerDown(e) {
-    e.stopPropagation()
-    scoopBtnPressTriggeredRef.current = false
-    clearScoopBtnPressTimer()
-    scoopBtnPressTimerRef.current = setTimeout(() => {
-      scoopBtnPressTriggeredRef.current = true
-      setShowReactionsModal(true)
-    }, 450)
   }
 
   function handleOpenParlor(e) {
@@ -418,64 +340,225 @@ export default function ScoopCard({
     }
   }
 
-  function renderTaggedUsersRow({ closeModalOnClick = false } = {}) {
-    if (!Array.isArray(taggedUsers) || taggedUsers.length === 0) return null
+  function renderPersonButton(id, name, inPopout) {
     return (
-      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-500">
-          <UserPlus className="w-3 h-3 text-pink-500" />
-          <span>With</span>
-        </span>
-        {taggedUsers.map((user) => (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          if (inPopout) closeExpandedCard()
+          onSelectUser?.(id)
+        }}
+        className="font-semibold text-ink hover:underline"
+      >
+        {name}
+      </button>
+    )
+  }
+
+  function renderHeader({ inPopout = false } = {}) {
+    const place = inPopout ? [makerName] : [makerName, cityName]
+    const placeLabel = place.filter(Boolean).join(', ')
+
+    return (
+      <div className="flex items-start gap-3">
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          onClick={(e) => {
+            e.stopPropagation()
+            if (inPopout) closeExpandedCard()
+            onSelectUser?.(item.user_id)
+          }}
+          className="shrink-0"
+        >
+          {item.profiles?.avatar_url ? (
+            <img
+              src={item.profiles.avatar_url}
+              alt=""
+              className="h-10 w-10 rounded-full object-cover"
+            />
+          ) : (
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-pink-100 text-base font-bold text-pink-800">
+              {authorName.replace('@', '').charAt(0).toUpperCase()}
+            </span>
+          )}
+        </button>
+
+        <div className="min-w-0 flex-1 text-sm leading-snug text-muted">
+          <p className="text-[15px] break-words">
+            {renderPersonButton(item.user_id, authorName, inPopout)}
+            {taggedUsers.map((user, idx) => (
+              <span key={user.id}>
+                {idx === 0 ? ' with ' : idx === taggedUsers.length - 1 ? ' and ' : ', '}
+                {renderPersonButton(user.id, user.display_name || `@${user.username}`, inPopout)}
+              </span>
+            ))}
+          </p>
+          {placeLabel &&
+            (onSelectParlorDetail ? (
+              <button
+                type="button"
+                onClick={handleOpenParlor}
+                title="View parlor map, stats, and flavors"
+                className="text-left break-words hover:underline"
+              >
+                {placeLabel}
+              </button>
+            ) : (
+              <p className="break-words">{placeLabel}</p>
+            ))}
+          {homeLabel && <p>{homeLabel}</p>}
+          {inPopout && formattedAddress && <p className="break-words">{formattedAddress}</p>}
+        </div>
+
+        {renderOverflowMenu(inPopout ? 'modal' : 'card')}
+        {inPopout && (
           <button
-            key={user.id}
             type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              if (closeModalOnClick) closeExpandedCard()
-              onSelectUser && onSelectUser(user.id)
-            }}
-            className="px-2 py-0.5 rounded-full bg-pink-50/80 hover:bg-pink-100 border border-pink-200/80 text-[11px] font-bold text-pink-700 transition"
+            onClick={closeExpandedCard}
+            aria-label="Close expanded card"
+            className="-mr-2 -mt-1.5 rounded-full p-2 text-muted transition hover:bg-cream hover:text-ink"
           >
-            {user.display_name || `@${user.username}`}
+            <X className="h-5 w-5" />
           </button>
-        ))}
+        )}
       </div>
     )
   }
 
-  function renderAuthorSummary({ onUserClick } = {}) {
-    const authorLabel = item.profiles?.display_name || `@${item.profiles?.username || 'scooper'}`
+  // The flavors, then the photo with the score on it, or a drawn cone when there's no photo
+  function renderScoop({ inPopout = false } = {}) {
+    const flavorList = (
+      <FlavorList flavors={flavors} ratedSeparately={ratedSeparately} showAll={inPopout} />
+    )
+
+    if (!item.photo_url) {
+      return (
+        <div className="flex items-start gap-4">
+          <div className="min-w-0 flex-1 space-y-2.5">
+            {flavorList}
+            <RatingPill rating={overallRating} isAverage={ratedSeparately} />
+          </div>
+          <FlavorCone flavors={flavors} className="w-[53px]" />
+        </div>
+      )
+    }
+
     return (
-      <div className="min-w-0">
-        <p className="text-xs text-gray-500">
+      <>
+        {flavorList}
+        <div className="relative">
+          <img
+            src={item.photo_url}
+            alt={scoopTitle}
+            onClick={handleOpenPhoto}
+            title="Click to view full photo"
+            className={`w-full cursor-zoom-in rounded-2xl object-cover ${
+              inPopout ? 'max-h-80' : 'h-56'
+            }`}
+          />
+          <RatingPill
+            rating={overallRating}
+            isAverage={ratedSeparately}
+            className="pointer-events-none absolute bottom-3 left-3 bg-white"
+          />
+        </div>
+      </>
+    )
+  }
+
+  function renderNotes() {
+    return (
+      <>
+        {item.comment && (
+          <p className="text-[15px] leading-snug text-ink break-words">{item.comment}</p>
+        )}
+        {details.length > 0 && (
+          <p className="text-[13px] leading-snug text-muted">{details.join(' · ')}</p>
+        )}
+        {flavorAvg && (
+          <p className="text-[13px] text-muted">
+            Flavor average {flavorAvg} ({flavorStats.count}{' '}
+            {flavorStats.count === 1 ? 'scoop' : 'scoops'})
+          </p>
+        )}
+      </>
+    )
+  }
+
+  function renderActionBar({ inPopout = false } = {}) {
+    return (
+      <div className="flex items-center gap-1.5">
+        <ScoopReactionButton
+          count={reactions.length}
+          hasScooped={hasScooped}
+          disabled={reacting}
+          onToggle={handleToggleScoop}
+          onShowPeople={() => setShowReactionsModal(true)}
+        />
+        {inPopout ? (
+          <span className="flex h-10 items-center gap-1.5 px-3 text-[15px] font-semibold text-muted">
+            <MessageCircle className="h-5 w-5" />
+            {comments.length > 0 && comments.length}
+          </span>
+        ) : (
           <button
             type="button"
+            aria-label={`Comments (${comments.length})`}
+            aria-expanded={showComments}
             onClick={(e) => {
               e.stopPropagation()
-              onUserClick?.()
-              onSelectUser && onSelectUser(item.user_id)
+              setShowComments(!showComments)
             }}
-            className="font-bold text-gray-800 hover:text-pink-600 hover:underline focus:outline-none"
+            className="flex h-10 items-center gap-1.5 rounded-full px-3 text-[15px] font-semibold text-muted transition hover:bg-cream hover:text-ink"
           >
-            {authorLabel}
-          </button>{' '}
-          {isIndividualBreakdown ? (
-            <>
-              logged <strong className="text-gray-900">{flavorEntries.length} flavors</strong>
-            </>
-          ) : (
-            <>
-              logged{' '}
-              <strong className="text-gray-900">
-                {item.flavors?.name || flavorEntries[0]?.name || scoopTitle}
-              </strong>
-            </>
-          )}
-        </p>
-        {scoopDateLabel && (
-          <p className="text-[11px] text-gray-400 mt-0.5">{scoopDateLabel}</p>
+            <MessageCircle className="h-5 w-5" />
+            {comments.length > 0 && comments.length}
+          </button>
         )}
+        {scoopDateLabel && (
+          <span className="ml-auto whitespace-nowrap text-[13px] text-muted">{scoopDateLabel}</span>
+        )}
+      </div>
+    )
+  }
+
+  function renderComments({ inPopout = false } = {}) {
+    return (
+      <div onClick={(e) => e.stopPropagation()} className="space-y-2.5 border-t border-line pt-3">
+        {comments.length === 0 ? (
+          <p className="text-sm text-muted">No comments yet. Add the first note below.</p>
+        ) : (
+          <ul className="space-y-2">
+            {comments.map((c) => (
+              <li key={c.id} className="text-sm leading-snug text-ink break-words">
+                {renderPersonButton(c.user_id, `@${c.profiles?.username || 'scooper'}`, inPopout)}{' '}
+                {c.body}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <form onSubmit={handleAddComment} className="flex gap-2">
+          <input
+            type="text"
+            aria-label="Write a comment"
+            placeholder="Write a comment..."
+            value={commentText}
+            onChange={(e) => setCommentText(e.target.value)}
+            className="h-10 min-w-0 flex-1 rounded-full bg-cream px-4 text-base text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-pink-400"
+          />
+          <button
+            type="submit"
+            aria-label="Send comment"
+            disabled={postingComment || !commentText.trim()}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-pink-600 text-white transition hover:bg-pink-700 disabled:opacity-40"
+          >
+            <Send className="h-4 w-4" />
+          </button>
+        </form>
       </div>
     )
   }
@@ -495,13 +578,13 @@ export default function ScoopCard({
             setConfirmingDelete(false)
             setMenuLocation((prev) => (prev === location ? null : location))
           }}
-          className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-800 transition"
+          className="-mr-2 -mt-1.5 rounded-full p-2 text-muted transition hover:bg-cream hover:text-ink"
         >
-          <MoreVertical className="w-4 h-4" />
+          <MoreHorizontal className="h-5 w-5" />
         </button>
 
         {isOpen && (
-          <div className="absolute right-0 mt-1 w-40 rounded-xl bg-white border border-pink-100 shadow-lg py-1 z-30 text-xs">
+          <div className="absolute right-0 mt-1 w-40 rounded-2xl bg-white shadow-lg ring-1 ring-black/5 py-1 z-30 text-sm">
             {!confirmingDelete ? (
               <>
                 <button
@@ -556,131 +639,6 @@ export default function ScoopCard({
     )
   }
 
-  function renderParlorLine() {
-    const hasParlorAction = Boolean(onSelectParlorDetail) && (makerName || formattedAddress)
-    return (
-      <div className="text-xs font-medium leading-relaxed flex items-center gap-1.5 flex-wrap">
-        {makerName && (
-          <button
-            type="button"
-            onClick={handleOpenParlor}
-            className="text-pink-600 hover:underline text-left font-semibold"
-            title="View parlor map, stats, and flavors"
-          >
-            {makerName}
-          </button>
-        )}
-        {atHome ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[11px]">
-            <Home className="w-3 h-3 text-amber-700" />
-            <span>{item.location_label || SCOOPD_AT_HOME_LABEL}</span>
-          </span>
-        ) : formattedAddress ? (
-          hasParlorAction ? (
-            <button
-              type="button"
-              onClick={handleOpenParlor}
-              className="text-pink-600 hover:underline text-left inline-flex items-center gap-0.5"
-              title="Open parlor map and stats"
-            >
-              <span>• {formattedAddress}</span>
-            </button>
-          ) : (
-            <span className="text-pink-600">• {formattedAddress}</span>
-          )
-        ) : null}
-      </div>
-    )
-  }
-
-  function renderActionBar() {
-    return (
-      <div className="flex items-center gap-2 pt-2 border-t border-gray-100">
-        <div
-          onPointerDown={handleScoopBtnPointerDown}
-          onPointerUp={clearScoopBtnPressTimer}
-          onPointerLeave={clearScoopBtnPressTimer}
-          onPointerCancel={clearScoopBtnPressTimer}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            setShowReactionsModal(true)
-          }}
-          className={`inline-flex items-center rounded-full text-xs font-bold border transition overflow-hidden select-none ${
-            hasScooped
-              ? 'bg-pink-500 text-white border-pink-500'
-              : 'bg-pink-50/70 text-pink-700 border-pink-200'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              if (scoopBtnPressTriggeredRef.current) {
-                scoopBtnPressTriggeredRef.current = false
-                return
-              }
-              handleToggleScoop()
-            }}
-            disabled={reacting}
-            className={`px-3 py-1.5 transition ${
-              hasScooped ? 'hover:bg-pink-600' : 'hover:bg-pink-100'
-            }`}
-          >
-            Scoop! 🍦
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              if (scoopBtnPressTriggeredRef.current) {
-                scoopBtnPressTriggeredRef.current = false
-                return
-              }
-              setShowReactionsModal(true)
-            }}
-            title="See who clicked Scoop!"
-            className={`pr-3 pl-2 py-1.5 border-l transition ${
-              hasScooped
-                ? 'border-pink-400/70 hover:bg-pink-600'
-                : 'border-pink-200 hover:bg-pink-100'
-            }`}
-          >
-            {reactions.length}
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            setShowComments(!showComments)
-          }}
-          className="px-3 py-1.5 rounded-full text-xs font-semibold border border-gray-200 text-gray-600 hover:bg-gray-50 flex items-center gap-1.5"
-        >
-          <MessageCircle className="w-3.5 h-3.5" />
-          <span>{comments.length}</span>
-        </button>
-
-        {taggedUsers.length > 0 && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              openExpandedCard()
-            }}
-            title="View tagged scoopers"
-            className="ml-auto px-2.5 py-1.5 rounded-full text-[11px] font-bold border border-pink-100 bg-pink-50/50 text-pink-700 hover:bg-pink-50 flex items-center gap-1"
-          >
-            <UserPlus className="w-3 h-3" />
-            <span>{taggedUsers.length}</span>
-          </button>
-        )}
-      </div>
-    )
-  }
-
   const expandedBadgesToShow = showAllExpandedBadges
     ? earnedBadges
     : earnedBadges.slice(0, 6)
@@ -692,210 +650,44 @@ export default function ScoopCard({
       {!popoutOnly && (
         <article
           onClick={handleCardClick}
-          className="bg-white rounded-2xl border border-pink-100 p-4 shadow-xs space-y-2.5 cursor-pointer hover:border-pink-200 transition"
+          className="cursor-pointer space-y-3 rounded-[20px] bg-white p-4 shadow-xs"
         >
-          <div className="space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              {renderAuthorSummary()}
+          {renderHeader()}
+          {renderScoop()}
+          {renderNotes()}
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="px-2.5 py-1 rounded-xl bg-pink-50 text-pink-600 font-extrabold text-xs">
-                  {isIndividualBreakdown ? `Avg ${displayedCheckInRating}` : displayedCheckInRating} / 5.0 🍦
-                </span>
-                {renderOverflowMenu('card')}
-              </div>
-            </div>
-
-            {isIndividualBreakdown ? (
-              <div className="flex flex-wrap gap-1.5">
-                {flavorEntries.map((entry) => (
+          {earnedBadges.length > 0 && (
+            <button
+              type="button"
+              onClick={openExpandedCard}
+              title="View badge details"
+              className="flex max-w-full items-center gap-2 text-left text-sm text-muted"
+            >
+              <span aria-hidden="true" className="flex shrink-0">
+                {earnedBadges.slice(0, 4).map((badge, idx) => (
                   <span
-                    key={entry.id}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-xs font-semibold text-gray-800"
+                    key={badge.key || badge.id}
+                    className={`flex h-7 w-7 items-center justify-center rounded-full bg-amber-100 text-sm ring-2 ring-white ${
+                      idx > 0 ? '-ml-2' : ''
+                    }`}
                   >
-                    <span>{entry.name}</span>
-                    <span className="text-pink-600 font-extrabold shrink-0">
-                      {Number(entry.rating).toFixed(1)}★
-                    </span>
+                    {badge.emoji || '🏅'}
                   </span>
                 ))}
-              </div>
-            ) : (
-              isCombo && (
-                <span className="inline-block px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700">
-                  Combo Scoop
-                </span>
-              )
-            )}
-
-            {renderParlorLine()}
-            {renderTaggedUsersRow()}
-
-            {flavorAvg && (
-              <button
-                type="button"
-                onClick={handleOpenParlor}
-                className="text-[11px] text-amber-800 hover:underline font-semibold text-left"
-                title="Open parlor map and stats"
-              >
-                Flavor avg: {flavorAvg} ★ ({flavorStats.count}{' '}
-                {flavorStats.count === 1 ? 'scoop' : 'scoops'})
-              </button>
-            )}
-          </div>
-
-          {activeBadge && (
-            <div
-              onTouchStart={handleBadgeTouchStart}
-              onTouchEnd={handleBadgeTouchEnd}
-              className="rounded-xl bg-gradient-to-r from-pink-100/90 via-rose-50 to-pink-100/75 border border-pink-300/90 border-l-4 border-l-[#3b2016] px-3 py-2 shadow-2xs space-y-1.5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setShowBadgeDetail((prev) => !prev)
-                  }}
-                  aria-expanded={showBadgeDetail}
-                  title="View badge details"
-                  className="flex items-center gap-2 min-w-0 text-left group"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="w-7 h-7 rounded-lg bg-white border border-pink-200 flex items-center justify-center text-base shrink-0 shadow-2xs"
-                  >
-                    {activeBadge.emoji || '🏅'}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[9.5px] font-extrabold uppercase tracking-wider text-[#5c3626] flex items-center gap-1 leading-none">
-                      <Award className="w-3 h-3 shrink-0 text-[#3b2016]" />
-                      <span>
-                        {hasMultipleBadges ? 'Badges Unlocked' : 'Badge Unlocked'}
-                      </span>
-                    </p>
-                    <p className="text-xs font-extrabold text-[#2c1810] truncate mt-0.5 group-hover:underline">
-                      {activeBadge.name}
-                    </p>
-                  </div>
-                </button>
-
-                {hasMultipleBadges && (
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span className="text-[10px] font-extrabold text-[#5c3626] tabular-nums mr-0.5">
-                      {safeBadgeIndex + 1}/{earnedBadges.length}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handlePrevBadge}
-                      aria-label="Previous unlocked badge"
-                      title="Previous badge"
-                      className="w-6 h-6 rounded-full bg-white/90 hover:bg-white border border-pink-200 text-[#2c1810] flex items-center justify-center transition"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleNextBadge}
-                      aria-label="Next unlocked badge"
-                      title="Next badge"
-                      className="w-6 h-6 rounded-full bg-[#2c1810] hover:bg-[#3b2016] text-pink-50 flex items-center justify-center transition"
-                    >
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {showBadgeDetail && (
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="rounded-lg bg-white/85 border border-pink-200/80 px-2.5 py-1.5 text-[11px] text-[#3b2016] flex items-start gap-1.5"
-                >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#5c3626]" />
-                  <span>{getBadgeDetailCopy(activeBadge)}</span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {item.photo_url && (
-            <div className="relative group" onClick={handleOpenPhoto}>
-              <img
-                src={item.photo_url}
-                alt={scoopTitle}
-                title="Click to view full photo"
-                className="w-full h-52 object-cover rounded-xl cursor-zoom-in"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute bottom-2 right-2 p-1.5 rounded-lg bg-black/55 text-white opacity-90 group-hover:opacity-100 transition"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
               </span>
-            </div>
-          )}
-
-          {item.comment && <p className="text-sm text-gray-700">{item.comment}</p>}
-
-          {Array.isArray(item.tasting_notes) && item.tasting_notes.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              {item.tasting_notes.map((tag) => (
-                <span
-                  key={tag}
-                  className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-900"
-                >
-                  {tag}
+              <span className="min-w-0 truncate">
+                Earned{' '}
+                <span className="font-semibold text-ink">
+                  {earnedBadges.length === 1
+                    ? earnedBadges[0].name
+                    : `${earnedBadges.length} badges`}
                 </span>
-              ))}
-            </div>
+              </span>
+            </button>
           )}
 
           {renderActionBar()}
-
-          {showComments && (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="pt-2 space-y-2 border-t border-gray-100"
-            >
-              {comments.length === 0 ? (
-                <p className="text-xs text-gray-400">No comments yet. Add the first note below.</p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {comments.map((c) => (
-                    <li key={c.id} className="text-xs bg-gray-50 rounded-xl px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => onSelectUser && onSelectUser(c.user_id)}
-                        className="font-bold text-gray-800 hover:text-pink-600 hover:underline focus:outline-none"
-                      >
-                        @{c.profiles?.username || 'scooper'}
-                      </button>
-                      <span className="font-bold text-gray-800">: </span>
-                      <span className="text-gray-700">{c.body}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <form onSubmit={handleAddComment} className="flex gap-1.5">
-                <input
-                  type="text"
-                  placeholder="Write a comment..."
-                  value={commentText}
-                  onChange={(e) => setCommentText(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-pink-400"
-                />
-                <button
-                  type="submit"
-                  disabled={postingComment || !commentText.trim()}
-                  className="px-3 py-1.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white text-xs font-semibold disabled:opacity-40 flex items-center gap-1"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                </button>
-              </form>
-            </div>
-          )}
+          {showComments && renderComments()}
         </article>
       )}
 
@@ -907,113 +699,37 @@ export default function ScoopCard({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg bg-white rounded-3xl border border-pink-100 shadow-2xl p-5 space-y-3.5 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-lg bg-white rounded-3xl shadow-2xl p-5 space-y-3.5 max-h-[90vh] overflow-y-auto"
           >
-            <div className="flex items-start justify-between gap-2">
-              {renderAuthorSummary({ onUserClick: closeExpandedCard })}
+            {renderHeader({ inPopout: true })}
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="px-2.5 py-1 rounded-xl bg-pink-50 text-pink-600 font-extrabold text-xs">
-                  {isIndividualBreakdown ? `Avg ${displayedCheckInRating}` : displayedCheckInRating} / 5.0 🍦
-                </span>
-                {renderOverflowMenu('modal')}
-                <button
-                  type="button"
-                  onClick={closeExpandedCard}
-                  aria-label="Close expanded card"
-                  className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-800 transition"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {isIndividualBreakdown ? (
-              <div className="flex flex-wrap gap-1.5">
-                {flavorEntries.map((entry) => (
-                  <span
-                    key={entry.id}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-xs font-semibold text-gray-800"
-                  >
-                    <span>{entry.name}</span>
-                    <span className="text-pink-600 font-extrabold shrink-0">
-                      {Number(entry.rating).toFixed(1)}★
-                    </span>
-                  </span>
-                ))}
-              </div>
-            ) : (
-              isCombo && (
-                <span className="inline-block px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-pink-700">
-                  Combo Scoop
-                </span>
-              )
+            {onSelectParlorDetail && (makerName || formattedAddress) && (
+              <button
+                type="button"
+                onClick={handleOpenParlor}
+                className="inline-flex items-center gap-1.5 rounded-full bg-blush px-3 py-1.5 text-sm font-semibold text-berry transition hover:bg-pink-100"
+              >
+                <MapPin className="h-4 w-4" />
+                Map & Stats
+              </button>
             )}
 
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              {renderParlorLine()}
-              {onSelectParlorDetail && (makerName || formattedAddress) && (
-                <button
-                  type="button"
-                  onClick={handleOpenParlor}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pink-50 hover:bg-pink-100 text-pink-700 text-[11px] font-bold transition"
-                >
-                  <MapPin className="w-3 h-3" />
-                  <span>Map & Stats</span>
-                </button>
-              )}
-            </div>
-
-            {renderTaggedUsersRow({ closeModalOnClick: true })}
-
-            {flavorAvg && (
-              <p className="text-[11px] text-amber-800 font-semibold">
-                Flavor avg: {flavorAvg} ★ ({flavorStats.count}{' '}
-                {flavorStats.count === 1 ? 'scoop' : 'scoops'})
-              </p>
-            )}
-
-            {item.photo_url && (
-              <img
-                src={item.photo_url}
-                alt={scoopTitle}
-                onClick={handleOpenPhoto}
-                title="Click to view full photo"
-                className="w-full max-h-80 object-cover rounded-2xl cursor-zoom-in"
-              />
-            )}
-
-            {item.comment && <p className="text-sm text-gray-700">{item.comment}</p>}
-
-            {Array.isArray(item.tasting_notes) && item.tasting_notes.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {item.tasting_notes.map((tag) => (
-                  <span
-                    key={tag}
-                    className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-900"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            )}
+            {renderScoop({ inPopout: true })}
+            {renderNotes()}
 
             {earnedBadges.length > 0 && (
-              <div className="rounded-2xl bg-gradient-to-r from-pink-100/90 via-rose-50 to-pink-100/75 border border-pink-300/90 border-l-4 border-l-[#3b2016] p-3 space-y-2">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5c3626] flex items-center gap-1">
-                    <Award className="w-3.5 h-3.5 text-[#3b2016]" />
-                    <span>
-                      {earnedBadges.length > 1 ? 'Badges Unlocked' : 'Badge Unlocked'}
-                    </span>
+                  <p className="text-sm font-semibold text-ink">
+                    {earnedBadges.length > 1 ? 'Badges earned' : 'Badge earned'}
                   </p>
                   {earnedBadges.length > 6 && (
                     <button
                       type="button"
                       onClick={() => setShowAllExpandedBadges((prev) => !prev)}
-                      className="text-[10px] font-extrabold text-[#3b2016] hover:underline"
+                      className="text-sm font-semibold text-berry hover:underline"
                     >
-                      {showAllExpandedBadges ? 'Compact' : `Show all (${earnedBadges.length})`}
+                      {showAllExpandedBadges ? 'Show fewer' : `Show all (${earnedBadges.length})`}
                     </button>
                   )}
                 </div>
@@ -1029,27 +745,23 @@ export default function ScoopCard({
                         onClick={() => setExpandedBadgeKey(isOpen ? null : badgeKey)}
                         aria-expanded={isOpen}
                         title="View badge details"
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white hover:bg-pink-50 border text-xs font-bold text-[#2c1810] transition ${
-                          isOpen ? 'border-[#3b2016]' : 'border-pink-200'
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-ink transition ${
+                          isOpen ? 'bg-amber-200' : 'bg-amber-100 hover:bg-amber-200'
                         }`}
                       >
                         <span aria-hidden="true">{badge.emoji || '🏅'}</span>
                         <span>{badge.name}</span>
-                        {tierLabel && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-extrabold text-[#5c3626]">
-                            {tierLabel}
-                          </span>
-                        )}
+                        {tierLabel && <span className="font-normal text-muted">{tierLabel}</span>}
                       </button>
                     )
                   })}
                 </div>
                 {openExpandedBadge && (
-                  <div className="rounded-lg bg-white/85 border border-pink-200/80 px-2.5 py-1.5 text-[11px] text-[#3b2016] flex items-start gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#5c3626]" />
+                  <div className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-ink">
+                    <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                     <span>
                       {earnedBadges.length > 1 && (
-                        <span className="font-bold">{openExpandedBadge.name}: </span>
+                        <span className="font-semibold">{openExpandedBadge.name}: </span>
                       )}
                       {getBadgeDetailCopy(openExpandedBadge)}
                     </span>
@@ -1058,49 +770,8 @@ export default function ScoopCard({
               </div>
             )}
 
-            {renderActionBar()}
-
-            <div className="pt-2 space-y-2 border-t border-gray-100">
-              {comments.length === 0 ? (
-                <p className="text-xs text-gray-400">No comments yet. Add the first note below.</p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {comments.map((c) => (
-                    <li key={c.id} className="text-xs bg-gray-50 rounded-xl px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          closeExpandedCard()
-                          onSelectUser && onSelectUser(c.user_id)
-                        }}
-                        className="font-bold text-gray-800 hover:text-pink-600 hover:underline"
-                      >
-                        @{c.profiles?.username || 'scooper'}
-                      </button>
-                      <span className="font-bold text-gray-800">: </span>
-                      <span className="text-gray-700">{c.body}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <form onSubmit={handleAddComment} className="flex gap-1.5">
-                <input
-                  type="text"
-                  placeholder="Write a comment..."
-                  value={commentText}
-                  onChange={(e) => setCommentText(e.target.value)}
-                  className="flex-1 px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-pink-400"
-                />
-                <button
-                  type="submit"
-                  disabled={postingComment || !commentText.trim()}
-                  className="px-3 py-1.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white text-xs font-semibold disabled:opacity-40 flex items-center gap-1"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                </button>
-              </form>
-            </div>
+            {renderActionBar({ inPopout: true })}
+            {renderComments({ inPopout: true })}
           </div>
         </div>
       )}
@@ -1132,7 +803,7 @@ export default function ScoopCard({
             className="mt-3 text-center text-white/90 text-xs space-y-0.5"
           >
             <p className="font-bold">
-              {scoopTitle} • {item.profiles?.display_name || `@${item.profiles?.username || 'scooper'}`}
+              {scoopTitle} • {authorName}
             </p>
             {(makerName || scoopDateLabel) && (
               <p className="text-white/65 text-[11px]">

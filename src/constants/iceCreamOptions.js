@@ -15,6 +15,7 @@ export const VESSELS = [
   'Cup',
   'Pint',
   'Sundae',
+  'Tasting Flight',
   'Ice Cream Sandwich',
 ]
 

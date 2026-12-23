@@ -45,6 +45,65 @@ export function getCheckInFlavorEntries(checkIn) {
     : []
 }
 
+/** Best rated first. Flavors with the same rating stay in the order they were entered. */
+export function sortFlavorsByRating(flavors) {
+  return [...flavors].sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0))
+}
+
+export function isComboCheckIn(checkIn) {
+  if (checkIn?.flavor_breakdown?.mode === 'combo') return true
+  if (checkIn?.flavor_breakdown?.mode === 'individual') return false
+  return Boolean(checkIn?.flavors?.name?.includes(' + '))
+}
+
+/** A combo is saved as one name, "Mint + Fudge". */
+export function splitComboName(name) {
+  return String(name || '')
+    .split(' + ')
+    .map((part) => part.trim())
+    .filter(Boolean)
+}
+
+/**
+ * Everything a card needs to show a check-in's flavors: `flavors` ([{ name, rating }], best
+ * rated first), whether they were `ratedSeparately`, `isCombo`, and the overall `rating`,
+ * which is the average when they were rated separately.
+ */
+export function getFlavorSummary(checkIn) {
+  const entries = getCheckInFlavorEntries(checkIn)
+  const rating = Number(checkIn?.rating ?? 0)
+
+  if (checkIn?.flavor_breakdown?.mode === 'individual' && entries.length > 1) {
+    const flavors = sortFlavorsByRating(entries)
+    return {
+      flavors,
+      ratedSeparately: true,
+      isCombo: false,
+      rating: flavors.reduce((sum, f) => sum + Number(f.rating || 0), 0) / flavors.length,
+      title: flavors.map((f) => f.name).join(' + '),
+    }
+  }
+
+  const isCombo = isComboCheckIn(checkIn)
+  const title = checkIn?.flavors?.name || entries[0]?.name || 'Scoop'
+  const names = isCombo ? splitComboName(title) : [title]
+  return {
+    flavors: names.map((name) => ({ name, rating })),
+    ratedSeparately: false,
+    isCombo,
+    rating,
+    title,
+  }
+}
+
+/** One decimal, or two when they matter: "4.5", "4.33". */
+export function formatRating(value) {
+  const num = Number(value ?? 0)
+  if (!Number.isFinite(num)) return '0.0'
+  const hundredths = Math.round(num * 100)
+  return (hundredths / 100).toFixed(hundredths % 10 === 0 ? 1 : 2)
+}
+
 export function extractUniqueFlavorNames(checkIns = []) {
   const names = []
   for (const ci of checkIns) {

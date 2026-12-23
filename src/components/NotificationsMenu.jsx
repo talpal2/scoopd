@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, UserPlus, Heart, MessageCircle, Tag, CheckCheck, Trash2 } from 'lucide-react'
+import { Bell, UserPlus, MessageCircle, Tag, CheckCheck, Trash2 } from 'lucide-react'
+import ScooperIcon from './ScooperIcon'
 import { supabase } from '../lib/supabase'
 import { fetchAllByIds } from '../lib/fetchAll'
 import {
@@ -330,7 +331,7 @@ export default function NotificationsMenu({
           type: 'reaction',
           actorId: r.user_id,
           checkInId: r.checkin_id,
-          text: `@${handle} reacted 🍦 to ${scoopLabel}`,
+          text: `@${handle} gave a Scoop! to ${scoopLabel}`,
           createdAt: r.created_at,
         })
       }
@@ -547,11 +548,11 @@ export default function NotificationsMenu({
         type="button"
         aria-label="Notifications"
         onClick={toggleOpen}
-        className="relative p-2 rounded-full border border-pink-100 bg-white hover:bg-pink-50 text-gray-700 transition"
+        className="relative p-2 rounded-full text-ink hover:bg-white transition"
       >
-        <Bell className="w-4 h-4 text-pink-600" />
+        <Bell className="w-6 h-6" strokeWidth={1.8} />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-pink-600 text-white text-[10px] font-extrabold flex items-center justify-center shadow-2xs">
+          <span className="absolute top-0 right-0 min-w-[18px] h-[18px] px-1 rounded-full bg-pink-600 text-white text-[10px] font-extrabold flex items-center justify-center shadow-2xs">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
@@ -615,7 +616,7 @@ export default function NotificationsMenu({
                         <span aria-hidden="true">{notif.emoji || '🏅'}</span>
                       )}
                       {notif.type === 'follow' && <UserPlus className="w-3.5 h-3.5" />}
-                      {notif.type === 'reaction' && <Heart className="w-3.5 h-3.5" />}
+                      {notif.type === 'reaction' && <ScooperIcon className="w-4.5 h-4.5" />}
                       {notif.type === 'comment' && <MessageCircle className="w-3.5 h-3.5" />}
                       {notif.type === 'tag' && <Tag className="w-3.5 h-3.5" />}
                     </span>

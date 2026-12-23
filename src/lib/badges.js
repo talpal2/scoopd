@@ -491,7 +491,7 @@ export const BADGE_DEFINITIONS = [
   makeStandaloneBadge({
     id: 'hype_scooper',
     name: 'Hype Scooper',
-    description: 'Give 25 "Scoop! 🍦" reactions to other people\'s check-ins',
+    description: 'Give 25 "Scoop!" reactions to other people\'s check-ins',
     category: 'Social & Community Badges',
     emoji: '📣',
     target: 25,

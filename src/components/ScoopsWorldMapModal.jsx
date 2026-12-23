@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { getCheckInFlavorEntries } from '../lib/flavorBreakdown'
+import { getCheckInFlavorEntries, sortFlavorsByRating } from '../lib/flavorBreakdown'
 import { geocodeLocationQuery } from '../lib/parlorSearch'
 import { formatStoreAddress, isCheckInAtHome } from './LogScoopModal'
 import { Globe, Loader2, Navigation, RotateCcw, X } from 'lucide-react'
@@ -316,7 +316,7 @@ export default function ScoopsWorldMapModal({ title, scoops, countriesList, onCl
         : formatCheckInRating(item.rating)
 
       const flavorHtml = isIndividual
-        ? entries
+        ? sortFlavorsByRating(entries)
             .map(
               (e) =>
                 `<div><strong>${escapeHtml(e.name)}</strong> <span style="color:#db2777;font-weight:700">${Number(e.rating).toFixed(1)}★</span></div>`
