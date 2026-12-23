@@ -438,7 +438,7 @@ function normalizeOverpassElement(el, originLat, originLng) {
 async function queryOverpassFallback({ lat, lng, radiusMeters, signal }) {
   const r = Math.min(Math.max(Number(radiusMeters) || 3200, 200), 25000);
   const nameRegex =
-    "ice ?cream|gelat|fro-?yo|frozen yog|soft serve|sorbet|custard|creamery|palet(a|eria)|helad|never[ií]a|kulfi|shaved? ice|sno-?w? ?cone|baskin|ben (&|and) jerry|cold stone|dairy queen|sweet cow|salt (&|and) straw";
+    "ice ?cream|gelat|fro-?yo|frozen yog|soft serve|sorbet|custard|creamery|palet(a|eria)|helad|never.{1,2}a|kulfi|shaved? ice|sno-?w? ?cone|baskin|ben (&|and) jerry|cold stone|dairy queen|sweet cow|salt (&|and) straw";
   const overpassQuery = `
     [out:json][timeout:10];
     (
