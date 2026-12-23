@@ -8,6 +8,7 @@ import {
   reverseGeocodeAddress,
 } from '../lib/parlorSearch'
 import { normalizeIceCreamStyle } from '../lib/flavorBreakdown'
+import { getFlavorNameCorrection, getTidyFlavorName } from '../lib/flavorName'
 import { useNearbyParlors } from '../lib/useNearbyParlors'
 import { useParlorFinder } from '../lib/useParlorFinder'
 import { ICE_CREAM_STYLES, VESSELS } from '../constants/iceCreamOptions'
@@ -59,6 +60,7 @@ function createFlavorRow(overrides = {}) {
     baseStyle: ICE_CREAM_STYLES[0] || '',
     rating: 4.0,
     ...overrides,
+    keepName: overrides.name ?? null,
   }
 }
 
@@ -903,6 +905,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     )
   }
 
+  function handleFlavorNameBlur(row) {
+    const correction = getFlavorNameCorrection(row)
+    if (correction) updateFlavorRow(row.id, correction)
+  }
+
   function handleAddFlavorRow() {
     setFlavorRows((prev) => [
       ...prev,
@@ -1104,7 +1111,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       if (isMultiFlavor && ratingMode === 'individual') {
         const resolvedItems = []
         for (const row of flavorRows) {
-          const cleanName = row.name.trim()
+          const cleanName = getTidyFlavorName(row)
           const cleanStyle =
             normalizeIceCreamStyle(row.baseStyle) || ICE_CREAM_STYLES[0]
           const resolvedId = await resolveFlavorForMaker(
@@ -1136,7 +1143,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           flavor_breakdown: { mode: 'individual', items: resolvedItems },
         }
       } else if (isMultiFlavor && ratingMode === 'combo') {
-        const comboName = flavorRows.map((row) => row.name.trim()).join(' + ')
+        const comboName = flavorRows.map(getTidyFlavorName).join(' + ')
         const comboStyle =
           normalizeIceCreamStyle(flavorRows[0].baseStyle) || ICE_CREAM_STYLES[0]
         const resolvedId = await resolveFlavorForMaker(
@@ -1164,7 +1171,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           },
         }
       } else {
-        const singleName = flavorRows[0].name.trim()
+        const singleName = getTidyFlavorName(flavorRows[0])
         const singleStyle =
           normalizeIceCreamStyle(flavorRows[0].baseStyle) || ICE_CREAM_STYLES[0]
         const resolvedId = await resolveFlavorForMaker(
@@ -1455,6 +1462,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                 onChange={(e) =>
                   updateFlavorRow(row.id, { name: e.target.value })
                 }
+                onBlur={() => handleFlavorNameBlur(row)}
                 className="sm:col-span-2 w-full px-3.5 py-2 rounded-xl border border-gray-200 text-sm bg-white"
               />
 
