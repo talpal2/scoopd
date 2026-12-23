@@ -7,6 +7,14 @@ const METERS_PER_DEGREE = 111000
 // The map's shops shouldn't wait on a slow connection to the database
 const LOGGED_PARLORS_TIMEOUT_MS = 4000
 
+/** Everyone who has logged a scoop at a parlor, each counted once. */
+function getScooperIds(maker) {
+  const ids = maker.flavors.flatMap((flavor) =>
+    flavor.check_ins.map((checkIn) => checkIn.user_id)
+  )
+  return [...new Set(ids)]
+}
+
 function toSpot(maker, origin) {
   const meters = distanceMeters(origin.lat, origin.lng, maker.lat, maker.lng)
   return {
@@ -23,6 +31,7 @@ function toSpot(maker, origin) {
     country: maker.country || '',
     address: [maker.address, maker.city].filter(Boolean).join(', '),
     openingHours: '',
+    scooperIds: getScooperIds(maker),
     distanceMeters: meters,
     distanceLabel: formatDistance(meters),
   }
@@ -35,7 +44,7 @@ async function loadLoggedParlors({ lat, lng, radiusMeters, signal }) {
   let query = supabase
     .from('makers')
     .select(
-      'id, name, address, city, country, lat, lng, flavors!inner(id, check_ins!inner(id))'
+      'id, name, address, city, country, lat, lng, flavors!inner(id, check_ins!inner(user_id))'
     )
     .neq('type', 'packaged_brand')
     .not('address', 'is', null)
@@ -43,9 +52,6 @@ async function loadLoggedParlors({ lat, lng, radiusMeters, signal }) {
     .lte('lat', lat + latRange)
     .gte('lng', lng - lngRange)
     .lte('lng', lng + lngRange)
-    // One scoop is enough to know it was logged
-    .limit(1, { referencedTable: 'flavors' })
-    .limit(1, { referencedTable: 'flavors.check_ins' })
   if (signal) query = query.abortSignal(signal)
 
   const { data } = await query
@@ -62,7 +68,8 @@ function isSameShop(a, b) {
 /**
  * Ice cream shops around a point, nearest first: the ones on the map, plus any
  * a member has logged. The map can miss a place, or know it as something else,
- * like Lana's in Oakland, which it files under burgers.
+ * like Lana's in Oakland, which it files under burgers. `scooperCount` is how
+ * many members have logged a scoop there.
  */
 export async function findNearbyShops(search) {
   const [{ results: mapShops }, loggedShops] = await Promise.all([
@@ -78,7 +85,11 @@ export async function findNearbyShops(search) {
 
   const shops = []
   for (const logged of loggedShops) {
-    if (shops.some((shop) => isSameShop(shop, logged))) continue
+    const repeat = shops.find((shop) => isSameShop(shop, logged))
+    if (repeat) {
+      repeat.scooperIds = [...new Set([...repeat.scooperIds, ...logged.scooperIds])]
+      continue
+    }
     const onMap = mapShops.find((shop) => isSameShop(shop, logged))
     shops.push(
       onMap
@@ -89,7 +100,10 @@ export async function findNearbyShops(search) {
   const notLogged = mapShops.filter(
     (shop) => !shops.some((logged) => isSameShop(logged, shop))
   )
-  return [...shops, ...notLogged].sort(
-    (a, b) => a.distanceMeters - b.distanceMeters
-  )
+  return [...shops, ...notLogged]
+    .map(({ scooperIds = [], ...shop }) => ({
+      ...shop,
+      scooperCount: scooperIds.length,
+    }))
+    .sort((a, b) => a.distanceMeters - b.distanceMeters)
 }
