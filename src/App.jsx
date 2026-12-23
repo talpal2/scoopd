@@ -1459,7 +1459,6 @@ export default function App() {
               }}
               startEditing={startEditingProfile}
               onEditingClosed={() => setStartEditingProfile(false)}
-              onReplayTour={() => goToTourStop(0)}
               onOpenFriends={() => setShowFriendsModal(true)}
               onRefreshFeed={refreshFeedFromTop}
               onOpenCheckIn={handleOpenCheckIn}
