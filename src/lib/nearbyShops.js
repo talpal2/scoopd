@@ -1,0 +1,95 @@
+import { distanceMeters, formatDistance, searchNearbyParlors } from './parlorSearch'
+import { getIceCreamLabel } from './iceCreamFilter'
+import { isSameMakerLocation } from './makerMatching'
+import { supabase } from './supabase'
+
+const METERS_PER_DEGREE = 111000
+// The map's shops shouldn't wait on a slow connection to the database
+const LOGGED_PARLORS_TIMEOUT_MS = 4000
+
+function toSpot(maker, origin) {
+  const meters = distanceMeters(origin.lat, origin.lng, maker.lat, maker.lng)
+  return {
+    // The saved parlor's own id, so logging from here uses that same parlor
+    id: maker.id,
+    name: maker.name,
+    category: getIceCreamLabel({ name: maker.name }),
+    sourceLabel: 'Parlor',
+    lat: maker.lat,
+    lng: maker.lng,
+    street: maker.address || '',
+    city: maker.city || '',
+    region: '',
+    country: maker.country || '',
+    address: [maker.address, maker.city].filter(Boolean).join(', '),
+    openingHours: '',
+    distanceMeters: meters,
+    distanceLabel: formatDistance(meters),
+  }
+}
+
+/** Parlors within `radiusMeters` that at least one member has logged a scoop at. */
+async function loadLoggedParlors({ lat, lng, radiusMeters, signal }) {
+  const latRange = radiusMeters / METERS_PER_DEGREE
+  const lngRange = latRange / Math.max(Math.cos((lat * Math.PI) / 180), 0.01)
+  let query = supabase
+    .from('makers')
+    .select(
+      'id, name, address, city, country, lat, lng, flavors!inner(id, check_ins!inner(id))'
+    )
+    .neq('type', 'packaged_brand')
+    .not('address', 'is', null)
+    .gte('lat', lat - latRange)
+    .lte('lat', lat + latRange)
+    .gte('lng', lng - lngRange)
+    .lte('lng', lng + lngRange)
+    // One scoop is enough to know it was logged
+    .limit(1, { referencedTable: 'flavors' })
+    .limit(1, { referencedTable: 'flavors.check_ins' })
+  if (signal) query = query.abortSignal(signal)
+
+  const { data } = await query
+  return (data || [])
+    .map((maker) => toSpot(maker, { lat, lng }))
+    .filter((spot) => spot.distanceMeters <= radiusMeters)
+}
+
+function isSameShop(a, b) {
+  const [first, second] = [a, b].map((spot) => ({ ...spot, address: spot.street }))
+  return isSameMakerLocation(first, second)
+}
+
+/**
+ * Ice cream shops around a point, nearest first: the ones on the map, plus any
+ * a member has logged. The map can miss a place, or know it as something else,
+ * like Lana's in Oakland, which it files under burgers.
+ */
+export async function findNearbyShops(search) {
+  const [{ results: mapShops }, loggedShops] = await Promise.all([
+    searchNearbyParlors(search),
+    // Without these the map's shops are still worth showing
+    Promise.race([
+      loadLoggedParlors(search).catch(() => []),
+      new Promise((resolve) => {
+        setTimeout(() => resolve([]), LOGGED_PARLORS_TIMEOUT_MS)
+      }),
+    ]),
+  ])
+
+  const shops = []
+  for (const logged of loggedShops) {
+    if (shops.some((shop) => isSameShop(shop, logged))) continue
+    const onMap = mapShops.find((shop) => isSameShop(shop, logged))
+    shops.push(
+      onMap
+        ? { ...logged, category: onMap.category, openingHours: onMap.openingHours }
+        : logged
+    )
+  }
+  const notLogged = mapShops.filter(
+    (shop) => !shops.some((logged) => isSameShop(logged, shop))
+  )
+  return [...shops, ...notLogged].sort(
+    (a, b) => a.distanceMeters - b.distanceMeters
+  )
+}

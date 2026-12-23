@@ -6,10 +6,8 @@ import { supabase } from "../lib/supabase";
 import { fetchAllByIds } from "../lib/fetchAll";
 import { isSameMakerLocation } from "../lib/makerMatching";
 import { RatingScoop } from "./FlavorDisplay";
-import {
-  geocodeLocationQuery,
-  searchNearbyParlors,
-} from "../lib/parlorSearch";
+import { findNearbyShops } from "../lib/nearbyShops";
+import { geocodeLocationQuery } from "../lib/parlorSearch";
 
 const DEFAULT_CENTER = { lat: 40.1106, lng: -88.2073, label: "Champaign–Urbana, IL" };
 const RADIUS_OPTIONS = [
@@ -320,7 +318,7 @@ export default function NearbyParlorsView({
       setStatusMessage("Searching nearby parlors...");
 
       try {
-        const payload = await searchNearbyParlors({
+        const nextResults = await findNearbyShops({
           lat: targetCenter.lat,
           lng: targetCenter.lng,
           radiusMeters: targetRadius,
@@ -328,8 +326,6 @@ export default function NearbyParlorsView({
           signal: controller.signal,
         });
         if (searchControllerRef.current !== controller) return;
-
-        const nextResults = payload.results;
 
         setSpots(nextResults);
         setSelectedSpotId((prev) =>
