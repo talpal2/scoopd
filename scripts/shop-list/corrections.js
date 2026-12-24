@@ -26,6 +26,18 @@ export const WRONG_LISTINGS = [
   { name: 'Milkbomb', street: '2079 University Ave', city: 'Berkeley', state: 'CA' },
   // Closed in July 2019 (KCBS), now Boba Guys
   { name: "Dreyer's Grand Ice Cream Parlor", street: '5925 College Ave', city: 'Oakland', state: 'CA' },
+  // Now Sweet Action (Westword)
+  { name: 'Frozen Matter', street: '530 E 19th Ave', city: 'Denver', state: 'CO' },
+  // Closed, now Playa Bowls (Store Reporter)
+  { name: 'Sprinkles', street: '10148 River Rd', city: 'Potomac', state: 'MD' },
+  // Now a poke restaurant (Santa Fe Reporter)
+  { name: 'La Lecheria Downtown', street: '101 W Marcy St', city: 'Santa Fe', state: 'NM' },
+  // Sold in 2023, now Island Cool (Bainbridge Review)
+  { name: 'Mora Iced Creamery', street: '18801 Front St NE', city: 'Poulsbo', state: 'WA' },
+  // Closed, now sweetFrog (MapQuest, QSR)
+  { name: 'U-Swirl Frozen Yogurt', street: '2870 Northtowne Ln', city: 'Reno', state: 'NV' },
+  // Now RC Tacos (Travel Wisconsin)
+  { name: 'Dairy Queen Grill & Chill', street: '2320 US Hwy 14 E', city: 'Richland Center', state: 'WI' },
 ]
 
 /** Chains with no shops left. Every shop whose name starts with one is left out. */
@@ -68,5 +80,15 @@ export const ADDED_SHOPS = [
     state: 'CA',
     lat: 37.87226,
     lng: -122.26889,
+  },
+  {
+    id: 'scoopd-sweetfrog-reno',
+    name: 'sweetFrog',
+    category: 'frozen_yogurt_shop',
+    street: '2870 Northtowne Ln',
+    city: 'Reno',
+    state: 'NV',
+    lat: 39.55575,
+    lng: -119.78183,
   },
 ]

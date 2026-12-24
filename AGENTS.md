@@ -225,7 +225,7 @@ git status -s
 * `makers` — Parlors and brands (`id`, `name`, `type` such as `'parlor'` or `'packaged_brand'`, `address`, `city`, `country`, `lat`, `lng`)
 * `flavors` — Flavors tied to a maker (`id`, `name`, `base_style`, `maker_id`)
 * `check_ins` — User scoop logs/ratings linked to `profiles` and `flavors`, including `rating`, `vessel`, `comment`, `photo_url`, `tasting_notes`, `flavor_breakdown` (`JSONB` with `mode` and `items`), `location_label`, `checkin_lat`, `checkin_lng`, and `created_at`. Queries filtering by parlor use `flavors!inner` with `.eq('flavors.maker_id', resolvedMakerId)`
-* `reports` — What members report (`kind`, `note`, `shop_name`, `shop_address`, `user_id`, `is_done`). Members can send reports, never read them; the owner reads them in the Supabase dashboard
+* `reports` — What members report (`kind`, `note`, `shop_name`, `shop_address`, `user_id`, `is_done`). Members can send reports, never read them; the private `scoopd-backups` repository looks for new ones every hour and opens an issue for each, which emails the owner
 * `reactions` & `comments` — Social interactions on `check_ins` (`checkin_id`, `user_id`, etc.)
 
 ## Rating, Date & Formatting Conventions
