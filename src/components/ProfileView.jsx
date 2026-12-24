@@ -55,7 +55,7 @@ function buildScoopStackEntries(checkIns) {
         stackId: `${item.id}-single`,
         checkIn: item,
         flavorName: item.flavors?.name || flavorEntries[0]?.name || 'Scoop',
-        baseStyle: item.flavors?.base_style || flavorEntries[0]?.baseStyle || '',
+        baseStyle: getStyleLabel(item),
         rating: Number(item.rating ?? 0),
         isCombo: isComboCheckIn(item),
       })

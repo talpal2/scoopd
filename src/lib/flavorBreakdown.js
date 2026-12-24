@@ -45,13 +45,16 @@ export function getCheckInFlavorEntries(checkIn) {
     : []
 }
 
-/** Each style in a check-in once. Only flavors rated separately can have more than one. */
+/**
+ * Each style in a check-in once, as picked for that scoop. The flavor's shared record is only a
+ * fallback: another member may have logged the same flavor at that shop in another style.
+ */
 export function getCheckInStyles(checkIn) {
   const entries = getCheckInFlavorEntries(checkIn)
-  const isIndividual = checkIn?.flavor_breakdown?.mode === 'individual' && entries.length > 1
-  const styles = isIndividual
-    ? entries.map((entry) => entry.baseStyle)
-    : [normalizeIceCreamStyle(checkIn?.flavors?.base_style) || entries[0]?.baseStyle]
+  const styles =
+    entries.length > 0
+      ? entries.map((entry) => entry.baseStyle)
+      : [normalizeIceCreamStyle(checkIn?.flavors?.base_style)]
   return [...new Set(styles.filter(Boolean))]
 }
 
