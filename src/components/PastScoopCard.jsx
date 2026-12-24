@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { getSmallPhotoUrl } from '../lib/imageUtils'
 import { formatRating } from '../lib/flavorBreakdown'
 import { FlavorList, RatingScoop } from './FlavorDisplay'
 import { formatStoreAddress } from '../lib/checkInPlace'
@@ -141,7 +142,7 @@ export default function PastScoopCard({
       <div className="flex items-start gap-3">
         {item.photo_url ? (
           <img
-            src={item.photo_url}
+            src={getSmallPhotoUrl(item.photo_url)}
             alt={flavors.map((f) => f.name).join(' + ')}
             loading="lazy"
             decoding="async"
