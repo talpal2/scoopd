@@ -1,6 +1,7 @@
 import { getRatingColor } from '../constants/ratingColors'
 
 const SCOOPS_SHOWN = 3
+const FLIGHT_CUPS_SHOWN = 6
 const SCOOP_STEP = 24 // how far each scoop sits above the one under it
 
 const WAFFLE = { fill: '#EDB36A', edge: '#C9822F' }
@@ -222,30 +223,39 @@ function Sundae({ flavors, className }) {
   )
 }
 
-// Small cups side by side on a wooden board, one per flavor, best on the left
+// Small cups on a wooden board, one per flavor, best first. More than three get a second board.
 function TastingFlight({ flavors, className }) {
-  const width = 22
-  const start = 35 - (flavors.length * width) / 2
+  const cupWidth = 22
+  const boardHeight = 42
+  const perBoard = flavors.length > 3 ? Math.ceil(flavors.length / 2) : flavors.length
+  const boards = [flavors.slice(0, perBoard), flavors.slice(perBoard)].filter((b) => b.length > 0)
   return (
-    <Picture height={43} className={className}>
-      {flavors.map((flavor, idx) => {
-        const x = start + idx * width
-        return (
-          <g key={idx}>
-            <Scoop rating={flavor.rating} x={x - 2.3} y={19} scale={0.38} />
-            <path
-              d={`M${x + 1.5} 17H${x + 20.5}L${x + 18} 33H${x + 4}Z`}
-              fill={PAPER.fill}
-              stroke={PAPER.edge}
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-            />
-            <path d={`M${x + 2.8} 22.5H${x + 19.2}L${x + 18.5} 27.5H${x + 3.5}Z`} fill={PAPER.stripe} />
-          </g>
-        )
-      })}
-      <rect x="1" y="33" width="68" height="8" rx="3" fill={WOOD.fill} stroke={WOOD.edge} strokeWidth="1.5" />
-      <path d="M8 37H30M38 37H61" stroke={WOOD.edge} strokeWidth="1" strokeLinecap="round" />
+    <Picture height={boards.length * boardHeight + 1} className={className}>
+      {boards.map((cups, row) => (
+        <g key={row} transform={`translate(0 ${row * boardHeight})`}>
+          {cups.map((flavor, idx) => {
+            const x = 35 - (cups.length * cupWidth) / 2 + idx * cupWidth
+            return (
+              <g key={idx}>
+                <Scoop rating={flavor.rating} x={x - 1.6} y={18} scale={0.36} />
+                <path
+                  d={`M${x + 1.5} 17H${x + 20.5}L${x + 18} 33H${x + 4}Z`}
+                  fill={PAPER.fill}
+                  stroke={PAPER.edge}
+                  strokeWidth="1.4"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d={`M${x + 2.8} 22.5H${x + 19.2}L${x + 18.5} 27.5H${x + 3.5}Z`}
+                  fill={PAPER.stripe}
+                />
+              </g>
+            )
+          })}
+          <rect x="1" y="33" width="68" height="8" rx="3" fill={WOOD.fill} stroke={WOOD.edge} strokeWidth="1.5" />
+          <path d="M8 37H30M38 37H61" stroke={WOOD.edge} strokeWidth="1" strokeLinecap="round" />
+        </g>
+      ))}
     </Picture>
   )
 }
@@ -297,10 +307,20 @@ const PICTURES = {
 }
 
 /**
- * Stands in for a photo: the vessel the scoop was logged in, holding up to three flavors in
- * their rating colors. A vessel with no picture of its own gets the waffle cone.
+ * Stands in for a photo: the vessel the scoop was logged in, holding its best three flavors in
+ * their rating colors (six for a tasting flight). A vessel with no picture of its own gets the waffle cone.
  */
 export default function VesselPicture({ vessel, flavors, className = '' }) {
   const Drawing = PICTURES[vessel] || WaffleCone
-  return <Drawing flavors={flavors.slice(0, SCOOPS_SHOWN)} className={className} />
+  const shown = Drawing === TastingFlight ? FLIGHT_CUPS_SHOWN : SCOOPS_SHOWN
+  return <Drawing flavors={flavors.slice(0, shown)} className={className} />
+}
+
+/** The drawing on a soft tile the size of a small photo. */
+export function VesselTile({ vessel, flavors }) {
+  return (
+    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-orange-100">
+      <VesselPicture vessel={vessel} flavors={flavors} className="h-12 w-12" />
+    </div>
+  )
 }

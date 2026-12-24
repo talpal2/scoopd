@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { getFlavorSummary } from '../lib/flavorBreakdown'
 import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from './LogScoopModal'
 import { FlavorList, RatingPill } from './FlavorDisplay'
-import VesselPicture from './VesselPicture'
+import VesselPicture, { VesselTile } from './VesselPicture'
 import ScoopReactionButton from './ScoopReactionButton'
 import ScoopReactionsModal from './ScoopReactionsModal'
 import { getCheckInTags } from '../lib/checkinTags'
@@ -434,6 +434,19 @@ export default function ScoopCard({
     const flavorList = (
       <FlavorList flavors={flavors} ratedSeparately={ratedSeparately} showAll={inPopout} />
     )
+
+    // A list of rated flavors needs the full width, so the drawing goes below it
+    if (!item.photo_url && ratedSeparately) {
+      return (
+        <>
+          {flavorList}
+          <div className="flex items-center gap-3">
+            <VesselTile vessel={item.vessel} flavors={flavors} />
+            <RatingPill rating={overallRating} isAverage />
+          </div>
+        </>
+      )
+    }
 
     if (!item.photo_url) {
       return (
