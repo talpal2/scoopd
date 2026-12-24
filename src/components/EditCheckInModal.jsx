@@ -347,6 +347,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   }, [makers, makerSearchQuery, selectedMakerId, searchTyped])
 
   const shopSearch = useShopSearch({
+    userId,
     query: makerSearchQuery,
     savedShops: filteredMakers,
     makers,
@@ -1345,7 +1346,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
               finder.searchByName({
                 name: newMakerName,
                 makers,
-                near: nearbyCoords,
+                near: nearbyCoords || shopSearch.here,
               })
             }
             onPickMatch={handlePickMatch}

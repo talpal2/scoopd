@@ -12,6 +12,8 @@ removing shops here never touches anyone's scoops, even when a shop closes.
 - `download.py` gets every US place that could sell ice cream from Overture's newest monthly release. It needs no key.
 - `clean.js` keeps real, open shops with a full address, each one once. It uses the app's own
   `src/lib/iceCreamFilter.js`, so the list and the live map follow the same rules. `make-csv.js` runs it.
+- `corrections.js` is where we fix Overture's mistakes by hand, such as a shop that has a new name. `clean.js`
+  applies it on every update.
 - `update.sql` replaces the table's contents, all or nothing. It stops and changes nothing when the new list looks
   wrong: under 30,000 shops, 15% smaller, 25% bigger, or more than a quarter of the shops gone.
 - `setup.sql` makes the table and its search function. Run it once per database.

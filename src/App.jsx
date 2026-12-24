@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { readStoredSession, supabase } from './lib/supabase'
 import { getSignUpErrorMessage } from './lib/signUpError'
 import { fetchAllByIds, fetchAllRows, MAX_ROWS_PER_REQUEST } from './lib/fetchAll'
+import { forgetMyLocation } from './lib/myLocation'
 import { clearSavedCopies, readSavedCopy, writeSavedCopy } from './lib/savedCopy'
 import { preloadable } from './lib/preloadable'
 import AuthScreen, { AuthField } from './components/AuthScreen'
@@ -659,7 +660,10 @@ export default function App() {
         setPasswordUpdateStatus('')
       }
 
-      if (event === 'SIGNED_OUT') clearSavedCopies()
+      if (event === 'SIGNED_OUT') {
+        clearSavedCopies()
+        forgetMyLocation()
+      }
 
       setSession(nextSession)
       hydrateUserSession(nextSession)

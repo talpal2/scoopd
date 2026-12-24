@@ -27,8 +27,7 @@ const KILOMETERS = {
   widestRadius: '3 kilometers',
 }
 
-const MILE_TIME_ZONES = new Set([
-  // United States
+const US_TIME_ZONES = new Set([
   'America/New_York',
   'America/Detroit',
   'America/Indianapolis',
@@ -48,7 +47,9 @@ const MILE_TIME_ZONES = new Set([
   'America/Nome',
   'America/Adak',
   'Pacific/Honolulu',
-  // United Kingdom
+])
+const US_TIME_ZONE_GROUPS = /^(US|America\/(Indiana|Kentucky|North_Dakota))\//
+const UK_TIME_ZONES = new Set([
   'Europe/London',
   'Europe/Belfast',
   'Europe/Jersey',
@@ -56,12 +57,19 @@ const MILE_TIME_ZONES = new Set([
   'Europe/Isle_of_Man',
   'GB',
 ])
-const MILE_TIME_ZONE_GROUPS = /^(US|America\/(Indiana|Kentucky|North_Dakota))\//
+
+function getTimeZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone
+}
+
+export function isInUS() {
+  const timeZone = getTimeZone()
+  if (!timeZone || timeZone === 'UTC') return navigator.language === 'en-US'
+  return US_TIME_ZONES.has(timeZone) || US_TIME_ZONE_GROUPS.test(timeZone)
+}
 
 function usesMiles() {
-  const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
-  if (!timeZone || timeZone === 'UTC') return navigator.language === 'en-US'
-  return MILE_TIME_ZONES.has(timeZone) || MILE_TIME_ZONE_GROUPS.test(timeZone)
+  return isInUS() || UK_TIME_ZONES.has(getTimeZone())
 }
 
 export function getDistanceUnits() {

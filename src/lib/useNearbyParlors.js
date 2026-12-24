@@ -51,6 +51,7 @@ export function useNearbyParlors() {
         ...coords,
         radiusMeters: getDistanceUnits().radiusOptions[1].meters,
         skipOverture: quiet,
+        onFirstShops: (first) => setNearbyParlors(first.slice(0, MAX_NEARBY_SPOTS)),
         signal: controller.signal,
       })
       if (controller.signal.aborted) return

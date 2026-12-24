@@ -239,6 +239,7 @@ export default function LogScoopModal({
   }, [makers, makerSearchQuery, selectedMakerId, searchTyped])
 
   const shopSearch = useShopSearch({
+    userId,
     query: makerSearchQuery,
     savedShops: filteredMakers,
     makers,
@@ -1612,7 +1613,7 @@ export default function LogScoopModal({
               finder.searchByName({
                 name: newMakerName,
                 makers,
-                near: nearbyCoords,
+                near: nearbyCoords || shopSearch.here,
               })
             }
             onPickMatch={handlePickMatch}

@@ -191,6 +191,9 @@ export default function NearbyParlorsView({
           lng: targetCenter.lng,
           radiusMeters: targetRadius,
           forceRefresh,
+          onFirstShops: (firstSpots) => {
+            if (searchControllerRef.current === controller) setSpots(firstSpots);
+          },
           signal: controller.signal,
         });
         if (searchControllerRef.current !== controller) return;
