@@ -1,5 +1,5 @@
 import { isIceCreamShop } from '../../src/lib/iceCreamFilter.js'
-import { ADDED_SHOPS, WRONG_LISTINGS } from './corrections.js'
+import { ADDED_SHOPS, CLOSED_CHAINS, WRONG_LISTINGS } from './corrections.js'
 
 // Turns Overture's raw US places into the list the app searches: real, open ice
 // cream shops with a full address, each one once.
@@ -139,9 +139,13 @@ function toSearchText({ name, city, state }) {
  */
 export function cleanShops(rawPlaces) {
   const wrong = new Set(WRONG_LISTINGS.map(toListingKey))
+  const closedChains = CLOSED_CHAINS.map(toPlainText)
+  const isWrong = (shop) =>
+    wrong.has(toListingKey(shop)) ||
+    closedChains.some((chain) => `${toPlainText(shop.name)} `.startsWith(`${chain} `))
   const downloaded = rawPlaces
     .map(toShop)
-    .filter((shop) => shop && !wrong.has(toListingKey(shop)))
+    .filter((shop) => shop && !isWrong(shop))
     .sort((a, b) => b.confidence - a.confidence || (a.id < b.id ? -1 : 1))
   const shops = [...ADDED_SHOPS, ...downloaded]
 
