@@ -1389,6 +1389,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                 : ''
             }
             footerAddress={formatStoreAddress(activeMaker)}
+            pickedShop={activeMaker}
           />
         )}
 

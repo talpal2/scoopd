@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { LogOut, Pencil, Settings } from 'lucide-react'
+import { LogOut, MessageSquare, Pencil, Settings } from 'lucide-react'
+import ReportModal from './ReportModal'
 
-/** The gear on your own profile: edit your profile or log out. */
+/** The gear on your own profile: edit your profile, send a report or log out. */
 export default function ProfileSettingsMenu({ onEditProfile, onLogOut }) {
   const [open, setOpen] = useState(false)
+  const [reporting, setReporting] = useState(false)
   const menuRef = useRef(null)
 
   useEffect(() => {
@@ -28,7 +30,7 @@ export default function ProfileSettingsMenu({ onEditProfile, onLogOut }) {
       </button>
 
       {open && (
-        <div className="absolute right-0 z-30 mt-1 w-44 rounded-2xl bg-white py-1 text-[15px] font-medium text-ink shadow-lg ring-1 ring-black/5">
+        <div className="absolute right-0 z-30 mt-1 w-56 rounded-2xl bg-white py-1 text-[15px] font-medium text-ink shadow-lg ring-1 ring-black/5">
           <button
             type="button"
             onClick={() => {
@@ -42,6 +44,17 @@ export default function ProfileSettingsMenu({ onEditProfile, onLogOut }) {
           </button>
           <button
             type="button"
+            onClick={() => {
+              setOpen(false)
+              setReporting(true)
+            }}
+            className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left hover:bg-cream"
+          >
+            <MessageSquare className="h-4 w-4 text-muted" />
+            Report a bug or idea
+          </button>
+          <button
+            type="button"
             onClick={onLogOut}
             className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left hover:bg-cream"
           >
@@ -50,6 +63,7 @@ export default function ProfileSettingsMenu({ onEditProfile, onLogOut }) {
           </button>
         </div>
       )}
+      {reporting && <ReportModal onClose={() => setReporting(false)} />}
     </div>
   )
 }
