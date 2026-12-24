@@ -3,7 +3,7 @@ import { PACKAGED_BRAND_CATALOG } from '../constants/iceCreamBrands'
 import { distanceMeters } from './geoDistance'
 import { couldSellIceCream, isIceCreamShop } from './iceCreamFilter'
 import { getSpotStreet, isLikelySameShop } from './makerMatching'
-import { getCoordsWithoutAsking } from './myLocation'
+import { getCoordsWithoutAsking, getLastArea, getLastScoopArea } from './myLocation'
 import { searchPlacesByName } from './parlorSearch'
 
 // Enough letters to be worth looking up. The map itself waits for a longer pause,
@@ -42,16 +42,22 @@ function getMeters(here, place) {
   return distanceMeters(here.lat, here.lng, Number(place.lat), Number(place.lng))
 }
 
-/** Adds `distanceMeters` and puts the closest first; without a location, keeps the order. */
+/**
+ * Puts the closest first and adds `distanceMeters`, unless `here` is only a rough
+ * area. Without a location, keeps the order.
+ */
 function sortByDistance(places, here) {
   const measured = places.map((place) => ({
     ...place,
     distanceMeters: getMeters(here, place),
   }))
   if (!here) return measured
-  return measured.sort(
+  measured.sort(
     (a, b) => (a.distanceMeters ?? Infinity) - (b.distanceMeters ?? Infinity)
   )
+  return here.isRough
+    ? measured.map((place) => ({ ...place, distanceMeters: null }))
+    : measured
 }
 
 /** A map result as a shop that can be saved, or null for towns, streets and the like. */
@@ -132,13 +138,15 @@ async function findShops({ query, makers, here, signal, onFirst }) {
 
 /**
  * The shop search in Log and Edit: one list of `savedShops` and, marked with
- * `isMapSpot`, shops from the map that aren't in `makers` yet. Closest first when
- * the phone already shares its location. Otherwise shops from the list or the map
+ * `isMapSpot`, shops from the map that aren't in `makers` yet. Closest first,
+ * going by the area the device was last in, or the person's newest scoop, until the
+ * phone gives its exact location. With none of those, shops from the list or the map
  * come first, with their saved entry if they have one, then shops only typed in.
  * `searchingMap` is false at home and for the shop already picked. At home,
  * `brandsFirst` puts store-bought brands above the shops.
  */
 export function useShopSearch({
+  userId,
   query,
   savedShops,
   makers,
@@ -146,22 +154,34 @@ export function useShopSearch({
   searchingMap,
   brandsFirst = false,
 }) {
-  const [here, setHere] = useState(null)
+  const [here, setHere] = useState(getLastArea)
   const [found, setFound] = useState({ query: '', isDone: true, ...NOTHING_FOUND })
   const text = query.trim()
   const canSearchMap =
     isOpen && searchingMap && toSearchWords(text).join('').length >= MIN_MAP_LETTERS
 
+  // As soon as the form opens, so the area is known before the first letter, and
+  // again with each search in case they shared their location in between
   useEffect(() => {
-    if (!isOpen) return
     let active = true
     getCoordsWithoutAsking().then((coords) => {
-      if (active) setHere(coords)
+      if (active && coords) setHere(coords)
     })
     return () => {
       active = false
     }
   }, [isOpen])
+
+  useEffect(() => {
+    if (getLastArea()) return
+    let active = true
+    getLastScoopArea(userId).then((area) => {
+      if (active) setHere((current) => current || area)
+    })
+    return () => {
+      active = false
+    }
+  }, [userId])
 
   useEffect(() => {
     if (!canSearchMap) return
@@ -204,6 +224,7 @@ export function useShopSearch({
 
   return {
     shops,
+    here,
     loadingMap: canSearchMap && !(found.query === text && found.isDone),
   }
 }
