@@ -444,7 +444,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         isHomemade,
         hasSourceParlor:
           isShop(maker) ||
-          (acquisitionChannel === 'parlor_takehome' && Boolean(sourceMakerId)),
+          // Keep "From a shop" if they tapped it, not if the last shop set it
+          (acquisitionChannel === 'parlor_takehome' &&
+            !isShop(makers.find((m) => m.id === previousNonHomemadeMakerId))),
       })
     )
     setMakerSearchQuery(maker.name)

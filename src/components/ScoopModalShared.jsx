@@ -24,6 +24,7 @@ import {
   makerTypeNeedsAddress,
   normalizeLocationKey,
 } from '../lib/makerMatching'
+import { searchMakers } from '../lib/shopSearch'
 import { HOMEMADE_MAKER_NAME, SCOOPD_AT_HOME_LABEL, formatStoreAddress, isCheckInAtHome } from '../lib/checkInPlace'
 import { RatingScoop } from './FlavorDisplay'
 
@@ -277,6 +278,80 @@ export function AtHomeMakerControls({
   )
 }
 
+const MAX_SOURCE_SHOPS = 5
+
+/** Which shop a brand's pint was bought at. Lists shops only once a name is typed. */
+function SourceShopSearch({ shops, sourceMakerId, onChange }) {
+  const [query, setQuery] = useState('')
+  const picked = shops.find((shop) => shop.id === sourceMakerId)
+
+  if (picked) {
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-2xl bg-cream px-4 py-2.5">
+        <div className="min-w-0">
+          <p className="text-[15px] font-semibold text-ink truncate">
+            Bought at {picked.name}
+          </p>
+          <p className="text-[13px] text-muted truncate">
+            {formatStoreAddress(picked)}
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-label="Remove this shop"
+          onClick={() => onChange('')}
+          className="p-1 text-muted hover:text-ink"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+    )
+  }
+
+  const matches = query.trim()
+    ? searchMakers(shops, query, formatMakerTypeLabel).slice(0, MAX_SOURCE_SHOPS)
+    : []
+  return (
+    <div className="space-y-1.5">
+      <input
+        type="text"
+        value={query}
+        placeholder="Which shop? (optional)"
+        aria-label="Which shop did you buy it at? Optional"
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          // Enter would otherwise post the whole scoop
+          if (e.key === 'Enter') e.preventDefault()
+        }}
+        className="field"
+      />
+      {query.trim() && (
+        <div className="rounded-2xl bg-white ring-1 ring-black/5 divide-y divide-line overflow-hidden">
+          {matches.map((shop) => (
+            <button
+              key={shop.id}
+              type="button"
+              onClick={() => {
+                onChange(shop.id)
+                setQuery('')
+              }}
+              className="w-full text-left px-4 py-2.5 hover:bg-cream transition"
+            >
+              <p className="text-[15px] font-semibold text-ink truncate">{shop.name}</p>
+              <p className="text-[13px] text-muted truncate">{formatStoreAddress(shop)}</p>
+            </button>
+          ))}
+          {matches.length === 0 && (
+            <p className="px-4 py-2.5 text-sm text-muted">
+              No shops found. You can leave this blank.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function AcquisitionChannelControls({
   isAtHome,
   isHomemadeSelected,
@@ -304,10 +379,14 @@ export function AcquisitionChannelControls({
 
   if (!isAtHome || isHomemadeSelected) return null
 
-  const pickedShop = parlorMakers.some((m) => m.id === selectedMakerId)
-
   const activeChannel =
     acquisitionChannel === 'parlor_takehome' ? 'parlor_takehome' : 'retail'
+  // A shop's own pint came from that shop. Only a brand's pint can come from
+  // another one, or a scoop that already says so
+  const pickedShop = parlorMakers.some((m) => m.id === selectedMakerId)
+  const asksWhichShop =
+    activeChannel === 'parlor_takehome' &&
+    (sourceMakerId || (selectedMakerId && !pickedShop))
 
   return (
     <div className="mt-3 space-y-2">
@@ -341,30 +420,12 @@ export function AcquisitionChannelControls({
         </div>
       </div>
 
-      {activeChannel === 'parlor_takehome' && onChangeSourceMakerId && (
-        <div className="space-y-1">
-          <label className="block text-[13px] text-ink">
-            {pickedShop ? 'Bought from a different shop?' : 'Which shop?'}{' '}
-            <span className="text-muted">(optional)</span>
-          </label>
-          <select
-            value={sourceMakerId || ''}
-            onChange={(e) => onChangeSourceMakerId(e.target.value)}
-            className="field"
-          >
-            <option value="">{pickedShop ? 'Same shop' : 'Pick a shop'}</option>
-            {parlorMakers
-              .filter((m) => m.id !== selectedMakerId)
-              .map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                  {m.city || m.address
-                    ? ` (${[m.address, m.city].filter(Boolean).join(', ')})`
-                    : ''}
-                </option>
-              ))}
-          </select>
-        </div>
+      {asksWhichShop && (
+        <SourceShopSearch
+          shops={parlorMakers}
+          sourceMakerId={sourceMakerId}
+          onChange={onChangeSourceMakerId}
+        />
       )}
     </div>
   )
