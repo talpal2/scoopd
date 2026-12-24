@@ -1521,6 +1521,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       </div>
 
       <TastingNotesPicker
+        flavorNames={flavorRows.map((row) => row.name)}
         selectedNotes={selectedNotes}
         onToggleNote={toggleNote}
         onAddCustomNote={handleAddCustomNote}

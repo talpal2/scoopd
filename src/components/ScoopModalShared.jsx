@@ -7,6 +7,7 @@ import {
   Home,
   Loader2,
   MapPin,
+  MilkOff,
   Navigation,
   Plus,
   Search,
@@ -14,7 +15,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { VESSELS, DEFAULT_TASTING_NOTES } from '../constants/iceCreamOptions'
+import { DAIRY_FREE_NOTE, DEFAULT_TASTING_NOTES, VESSELS } from '../constants/iceCreamOptions'
+import { suggestTastingNotes } from '../lib/flavorNotes'
 import { formatDistance } from '../lib/parlorSearch'
 import {
   getSpotStreet,
@@ -41,10 +43,10 @@ export const MIN_CHECK_IN_RATING = 0
 export const MAX_CHECK_IN_RATING = 5.0
 export const RATING_STEP = 0.5
 
+// Shown when the flavor names give no clue about what to suggest
 export const TOP_TASTING_NOTES = [
   'Creamy',
   'Rich',
-  'Dairy-Free',
   'Dense',
   'Fruity',
 ]
@@ -1215,7 +1217,17 @@ export function RatingSlider({ label, value, onChange, compact = false }) {
   )
 }
 
+/** So "dairy free" and "Dairy-Free" count as the same note */
+function getNoteKey(note) {
+  return String(note).trim().toLowerCase().replace(/[\s-]+/g, ' ')
+}
+
+function dedupeNotes(notes) {
+  return [...new Map(notes.map((note) => [getNoteKey(note), note])).values()]
+}
+
 export function TastingNotesPicker({
+  flavorNames,
   selectedNotes,
   onToggleNote,
   onAddCustomNote,
@@ -1223,35 +1235,36 @@ export function TastingNotesPicker({
   const [showAllNotes, setShowAllNotes] = useState(false)
   const [customNote, setCustomNote] = useState('')
 
-  const visibleNotes = useMemo(() => {
-    const topSet = new Set(TOP_TASTING_NOTES.map((n) => n.toLowerCase()))
+  const namedFlavors = flavorNames.map((name) => name.trim()).filter(Boolean)
+  const flavorNotes = suggestTastingNotes(namedFlavors)
+  const hasFlavorNotes = flavorNotes.length > 0
 
-    if (showAllNotes) {
-      const extras = [...DEFAULT_TASTING_NOTES, ...selectedNotes].filter(
-        (note) => !topSet.has(String(note).toLowerCase())
-      )
-      return Array.from(new Set([...TOP_TASTING_NOTES, ...extras]))
-    }
+  // Creamy is the most picked note, so it stays in reach next to the flavor's own
+  const suggestedNotes = hasFlavorNotes
+    ? dedupeNotes([...flavorNotes, 'Creamy'])
+    : TOP_TASTING_NOTES
 
-    const pinnedExtras = selectedNotes.filter(
-      (note) => !topSet.has(String(note).toLowerCase())
-    )
-    return Array.from(new Set([...TOP_TASTING_NOTES, ...pinnedExtras]))
-  }, [selectedNotes, showAllNotes])
-
-  const hasMoreNotes = useMemo(() => {
-    const topSet = new Set(TOP_TASTING_NOTES.map((n) => n.toLowerCase()))
-    return [...DEFAULT_TASTING_NOTES, ...selectedNotes].some(
-      (note) => !topSet.has(String(note).toLowerCase())
-    )
-  }, [selectedNotes])
+  // Picked notes come last so they replace a suggestion that differs only in
+  // capitals, and stay on screen when the flavor name changes
+  const dairyFreeKey = getNoteKey(DAIRY_FREE_NOTE)
+  const pickedDairyFree = selectedNotes.find((note) => getNoteKey(note) === dairyFreeKey)
+  const visibleNotes = dedupeNotes([
+    ...suggestedNotes,
+    ...(showAllNotes ? DEFAULT_TASTING_NOTES : []),
+    ...selectedNotes,
+  ]).filter((note) => getNoteKey(note) !== dairyFreeKey)
 
   function handleKeyDown(e) {
     if (e.key !== 'Enter') return
     e.preventDefault()
     const clean = customNote.trim()
     if (!clean) return
-    onAddCustomNote(clean)
+    const key = getNoteKey(clean)
+    const isPicked = selectedNotes.some((note) => getNoteKey(note) === key)
+    if (!isPicked) {
+      const known = [DAIRY_FREE_NOTE, ...suggestedNotes, ...DEFAULT_TASTING_NOTES]
+      onAddCustomNote(known.find((note) => getNoteKey(note) === key) || clean)
+    }
     setCustomNote('')
   }
 
@@ -1262,16 +1275,29 @@ export function TastingNotesPicker({
           Tasting notes{' '}
           <span className="text-muted font-normal">(optional)</span>
         </label>
-        {hasMoreNotes && (
-          <button
-            type="button"
-            onClick={() => setShowAllNotes((prev) => !prev)}
-            className="btn-text"
-          >
-            {showAllNotes ? 'Fewer notes' : '+ More notes'}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => setShowAllNotes((prev) => !prev)}
+          className="btn-text"
+        >
+          {showAllNotes ? 'Fewer notes' : '+ More notes'}
+        </button>
       </div>
+
+      <button
+        type="button"
+        aria-pressed={Boolean(pickedDairyFree)}
+        onClick={() => onToggleNote(pickedDairyFree || DAIRY_FREE_NOTE)}
+        className={`chip ${pickedDairyFree ? 'chip-on' : ''}`}
+      >
+        <MilkOff className="w-4 h-4" /> {DAIRY_FREE_NOTE}
+      </button>
+
+      {hasFlavorNotes && (
+        <p className="text-[13px] text-muted">
+          Ideas for {namedFlavors.length > 1 ? 'your flavors' : namedFlavors[0]}
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-1.5">
         {visibleNotes.map((note) => {
@@ -1280,6 +1306,7 @@ export function TastingNotesPicker({
             <button
               key={note}
               type="button"
+              aria-pressed={active}
               onClick={() => onToggleNote(note)}
               className={`chip ${
                 active ? 'chip-on' : ''
