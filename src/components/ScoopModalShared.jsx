@@ -17,8 +17,7 @@ import {
 } from 'lucide-react'
 import { DAIRY_FREE_NOTE, DEFAULT_TASTING_NOTES, VESSELS } from '../constants/iceCreamOptions'
 import { suggestTastingNotes } from '../lib/flavorNotes'
-import { formatBranchDistance } from '../lib/chainBranches'
-import { formatDistance } from '../lib/parlorSearch'
+import { formatDistance } from '../lib/distanceUnits'
 import {
   getSpotStreet,
   isSameMakerLocation,
@@ -516,9 +515,46 @@ export function NearbyParlorsPicker({
   )
 }
 
+/**
+ * A shop from the map that isn't saved yet. Looks like the saved ones on purpose:
+ * whether a shop is saved makes no difference to the person. Picking it saves it.
+ */
+function MapShopRow({ spot, adding, disabled, onPick }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => onPick(spot)}
+      className="w-full text-left px-4 py-2.5 hover:bg-cream transition flex items-start justify-between gap-2 disabled:opacity-50"
+    >
+      <div className="min-w-0">
+        <p className="text-[15px] font-semibold text-ink truncate">{spot.name}</p>
+        <p className="text-[13px] text-muted">
+          {adding
+            ? 'Selecting...'
+            : [getSpotStreet(spot), spot.city, spot.region].filter(Boolean).join(', ')}
+        </p>
+      </div>
+      <ShopDistance meters={spot.distanceMeters} />
+    </button>
+  )
+}
+
+/** How far a shop is from the person, or nothing when we don't know. */
+function ShopDistance({ meters }) {
+  if (meters == null) return null
+  return (
+    <span className="shrink-0 text-[13px] tabular-nums text-muted">
+      {formatDistance(meters)}
+    </span>
+  )
+}
+
 export function MakerCombobox({
-  makers,
-  filteredMakers,
+  shops,
+  loadingMap = false,
+  selectingSpotId = null,
+  onPickMapShop,
   catalogSuggestions = [],
   resolvingBrand = false,
   selectedMakerId,
@@ -594,7 +630,7 @@ export function MakerCombobox({
         {isOpen && (
           <div
             className={`absolute left-0 right-0 z-30 mt-1 ${
-              showRichMeta ? 'max-h-60' : 'max-h-48'
+              showRichMeta ? 'max-h-80' : 'max-h-72'
             } overflow-y-auto rounded-2xl bg-white shadow-xl ring-1 ring-black/5 divide-y divide-line text-sm`}
           >
             {!didYouMeanDismissed && didYouMeanMakers.length > 0 && (
@@ -639,6 +675,101 @@ export function MakerCombobox({
               </div>
             )}
 
+            {loadingMap && (
+              <p className="px-4 py-3 flex items-center gap-2 text-muted">
+                <Loader2 className="w-4 h-4 animate-spin" /> Looking on the map...
+              </p>
+            )}
+            {shops.length > 0 ? (
+              shops.map((m) => {
+                if (m.isMapSpot) {
+                  return (
+                    <MapShopRow
+                      key={m.id}
+                      spot={m}
+                      adding={selectingSpotId === m.id}
+                      disabled={selectingSpotId !== null}
+                      onPick={onPickMapShop}
+                    />
+                  )
+                }
+                const isSelected = m.id === selectedMakerId
+                const addrText = isAtHome ? '' : formatStoreAddress(m)
+                const scoopCount = scoopCounts[m.id] || 0
+                const details = [
+                  (isAtHome || m.type === 'packaged_brand') &&
+                    formatMakerTypeLabel(m.type),
+                  scoopCount > 0 &&
+                    `${scoopCount} ${scoopCount === 1 ? 'scoop' : 'scoops'}`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+                const isBranch = Boolean(m.parent_maker_id)
+                const branchLabel = isBranch
+                  ? [m.city, m.address].filter(Boolean).join(' • ') || 'Branch'
+                  : ''
+
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onSelectMaker(m)}
+                    className={`w-full text-left px-4 py-2.5 hover:bg-cream transition flex items-start justify-between gap-2 ${
+                      isSelected ? 'bg-blush' : ''
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      {showRichMeta ? (
+                        <>
+                          <p className="text-[15px] font-semibold text-ink truncate">
+                            {m.name}
+                          </p>
+                          {details && (
+                            <p className="text-[13px] text-muted">{details}</p>
+                          )}
+                          {addrText ? (
+                            <p className="text-[13px] text-muted mt-0.5">
+                              {addrText}
+                            </p>
+                          ) : (
+                            !isAtHome &&
+                            branchLabel && (
+                              <p className="text-[13px] text-muted truncate mt-0.5">
+                                {branchLabel}
+                              </p>
+                            )
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-[15px] font-semibold text-ink truncate">
+                              {m.name}
+                            </p>
+                          </div>
+                          {(addrText || (!isAtHome && branchLabel)) && (
+                            <p className="text-[13px] text-muted">
+                              {addrText || branchLabel}
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </div>
+                    <div className="shrink-0 flex items-center gap-1.5">
+                      {!isAtHome && <ShopDistance meters={m.distanceMeters} />}
+                      {isSelected && <Check className="w-4 h-4 text-pink-600" />}
+                    </div>
+                  </button>
+                )
+              })
+            ) : loadingMap ? null : (
+              <div className="px-4 py-3 text-muted">
+                {showRichMeta
+                  ? `No ${isAtHome ? 'brands' : 'shops'} found for "${searchQuery.trim()}".`
+                  : `No ${isAtHome ? 'brands' : 'shops'} found.`}
+              </div>
+            )}
+
             {catalogSuggestions.length > 0 && onSelectCatalogBrand && (
               <div className="px-4 py-2.5 space-y-2">
                 <p className="text-[13px] text-muted">
@@ -660,87 +791,6 @@ export function MakerCombobox({
               </div>
             )}
 
-            {filteredMakers.length > 0 ? (
-              filteredMakers.map((m) => {
-                const isSelected = m.id === selectedMakerId
-                const addrText = isAtHome ? '' : formatStoreAddress(m)
-                const scoopCount = scoopCounts[m.id] || 0
-                const isBranch = Boolean(m.parent_maker_id)
-                const branchLabel = isBranch
-                  ? [m.city, m.address].filter(Boolean).join(' • ') || 'Branch'
-                  : ''
-
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => onSelectMaker(m)}
-                    className={`w-full text-left px-4 py-2.5 hover:bg-cream transition flex items-start justify-between gap-2 ${
-                      isSelected ? 'bg-blush' : ''
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      {showRichMeta ? (
-                        <>
-                          <p className="text-[15px] font-semibold text-ink truncate">
-                            {m.name}
-                          </p>
-                          <p className="text-[13px] text-muted">
-                            {[
-                              formatMakerTypeLabel(m.type),
-                              isBranch && 'Branch',
-                              `${scoopCount} ${scoopCount === 1 ? 'scoop' : 'scoops'}`,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </p>
-                          {addrText ? (
-                            <p className="text-[13px] text-muted truncate mt-0.5">
-                              {addrText}
-                            </p>
-                          ) : (
-                            !isAtHome &&
-                            branchLabel && (
-                              <p className="text-[13px] text-muted truncate mt-0.5">
-                                {branchLabel}
-                              </p>
-                            )
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          <div className="flex items-center gap-1.5">
-                            <p className="text-[15px] font-semibold text-ink truncate">
-                              {m.name}
-                            </p>
-                            {!isAtHome && isBranch && (
-                              <span className="text-[13px] text-muted shrink-0">
-                                Branch
-                              </span>
-                            )}
-                          </div>
-                          {(addrText || (!isAtHome && branchLabel)) && (
-                            <p className="text-[13px] text-muted truncate">
-                              {addrText || branchLabel}
-                            </p>
-                          )}
-                        </>
-                      )}
-                    </div>
-                    {isSelected && (
-                      <Check className="w-4 h-4 text-pink-600 shrink-0 mt-0.5" />
-                    )}
-                  </button>
-                )
-              })
-            ) : (
-              <div className="px-4 py-3 text-muted">
-                {showRichMeta
-                  ? `No saved ${isAtHome ? 'brands' : 'locations'} matching "${searchQuery.trim()}".`
-                  : `No matching saved ${isAtHome ? 'brands' : 'places'}.`}
-              </div>
-            )}
-
             {onStartNewMaker && (
               <button
                 type="button"
@@ -750,7 +800,7 @@ export function MakerCombobox({
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
                   {searchQuery.trim()
-                    ? `Add "${searchQuery.trim()}"`
+                    ? `${isAtHome ? '' : 'Not here? '}Add "${searchQuery.trim()}"`
                     : 'Add a new parlor or brand'}
                 </span>
               </button>
@@ -792,8 +842,8 @@ export function BranchNotice({ maker, check, switching = false, onSwitch }) {
         <div className="space-y-1">
           <p className="font-semibold">Is this the right {maker.name}?</p>
           <p>
-            You picked {getPlace(maker)}, {formatBranchDistance(pickedMeters)} from
-            you. There’s one {formatBranchDistance(branchMeters)} away at{' '}
+            You picked {getPlace(maker)}, {formatDistance(pickedMeters)} from
+            you. There’s one {formatDistance(branchMeters)} away at{' '}
             {branchAddress}.
           </p>
         </div>

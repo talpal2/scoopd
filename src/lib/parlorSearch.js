@@ -1,3 +1,4 @@
+import { formatDistance } from "./distanceUnits";
 import { distanceMeters } from "./geoDistance";
 import { getIceCreamLabel, isIceCreamShop } from "./iceCreamFilter";
 import { createAreaCache, createTextCache } from "./placeCache";
@@ -66,15 +67,6 @@ const GEOAPIFY_CATEGORIES = [
 
 const STREET_SUFFIX_REGEX =
   /\b(st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|ln|lane|way|pl|place|ct|court|pkwy|parkway|cir|circle|ter|terrace|pde|parade|cres|crescent|esp|esplanade|qy|quay|hwy|highway|walk|grove|rise|mews|sq|square|alley|arcade|bnd|bend|cl|close|cct|circuit|pk|park|tce|trce)\b/i;
-
-export function formatDistance(meters) {
-  if (typeof meters !== "number" || Number.isNaN(meters)) return "";
-  if (meters < 1000) {
-    return `${Math.round(meters)} m`;
-  }
-  const miles = meters / 1609.344;
-  return `${miles.toFixed(1)} mi`;
-}
 
 const COUNTRY_NAMES = new Intl.DisplayNames(["en"], { type: "region" });
 

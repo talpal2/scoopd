@@ -12,6 +12,7 @@ import { getFlavorNameCorrection, getTidyFlavorName } from '../lib/flavorName'
 import { useNearbyParlors } from '../lib/useNearbyParlors'
 import { useParlorFinder } from '../lib/useParlorFinder'
 import { useBranchCheck } from '../lib/useBranchCheck'
+import { searchMakers, useShopSearch } from '../lib/shopSearch'
 import { ICE_CREAM_STYLES, VESSELS } from '../constants/iceCreamOptions'
 import {
   getCheckInTags,
@@ -190,6 +191,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     () => initialMaker?.name || ''
   )
   const [showMakerDropdown, setShowMakerDropdown] = useState(false)
+  // False while the box only shows the name of the shop already picked
+  const [searchTyped, setSearchTyped] = useState(false)
   const [resolvingBrand, setResolvingBrand] = useState(false)
   const [selectingHomemade, setSelectingHomemade] = useState(false)
 
@@ -341,16 +344,21 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       ? makers.filter((m) => m.type !== 'parlor')
       : makers
 
-    if (!q || q === activeLabel) return baseList
+    if (!q || (q === activeLabel && !searchTyped)) return baseList
 
-    return baseList.filter((m) =>
-      [m.name, m.address, m.city, m.country, formatMakerTypeLabel(m.type)]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .includes(q)
-    )
-  }, [makers, makerSearchQuery, selectedMakerId, isAtHome])
+    return searchMakers(baseList, q, formatMakerTypeLabel)
+  }, [makers, makerSearchQuery, selectedMakerId, isAtHome, searchTyped])
+
+  const shopSearch = useShopSearch({
+    query: makerSearchQuery,
+    savedShops: filteredMakers,
+    makers,
+    isOpen: showMakerDropdown,
+    searchingMap:
+      !isAtHome &&
+      (searchTyped ||
+        makerSearchQuery !== makers.find((m) => m.id === selectedMakerId)?.name),
+  })
 
   const catalogSuggestions = useMemo(() => {
     const trimmedQuery = makerSearchQuery.trim()
@@ -605,6 +613,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       setMakerSearchQuery(existing.name)
       setShowNearbyPicker(false)
       setShowNewMaker(false)
+      setShowMakerDropdown(false)
       return
     }
 
@@ -625,6 +634,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         setMakerSearchQuery(dbMatch.name)
         setShowNearbyPicker(false)
         setShowNewMaker(false)
+        setShowMakerDropdown(false)
         return
       }
 
@@ -656,6 +666,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       setMakerSearchQuery(data.name)
       setShowNearbyPicker(false)
       setShowNewMaker(false)
+      setShowMakerDropdown(false)
     } catch (err) {
       setErrorMsg(err.message)
     } finally {
@@ -1358,22 +1369,26 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           />
         ) : (
           <MakerCombobox
-            makers={makers}
-            filteredMakers={filteredMakers}
+            shops={shopSearch.shops}
+            loadingMap={shopSearch.loadingMap}
+            selectingSpotId={selectingSpotId}
+            onPickMapShop={handlePickNearbyParlor}
             catalogSuggestions={catalogSuggestions}
             resolvingBrand={resolvingBrand}
             selectedMakerId={selectedMakerId}
             searchQuery={makerSearchQuery}
             isOpen={showMakerDropdown}
             isAtHome={isAtHome}
-            onOpenChange={setShowMakerDropdown}
+            onOpenChange={(open) => {
+              if (open && !showMakerDropdown) setSearchTyped(false)
+              // Nothing was picked, so show the shop the scoop still has
+              if (!open) setMakerSearchQuery(activeMaker?.name || '')
+              setShowMakerDropdown(open)
+            }}
             onQueryChange={(val) => {
               setMakerSearchQuery(val)
               setShowMakerDropdown(true)
-              const exact = filteredMakers.find(
-                (m) => m.name.trim().toLowerCase() === val.trim().toLowerCase()
-              )
-              if (exact) setSelectedMakerId(exact.id)
+              setSearchTyped(true)
             }}
             onSelectMaker={handleSelectExistingMaker}
             onSelectCatalogBrand={handleSelectCatalogBrand}

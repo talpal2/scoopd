@@ -11,6 +11,7 @@ import { getFlavorNameCorrection, getTidyFlavorName } from '../lib/flavorName'
 import { useNearbyParlors } from '../lib/useNearbyParlors'
 import { useParlorFinder } from '../lib/useParlorFinder'
 import { useBranchCheck } from '../lib/useBranchCheck'
+import { searchMakers, useShopSearch } from '../lib/shopSearch'
 import { ICE_CREAM_STYLES, VESSELS } from '../constants/iceCreamOptions'
 import { loadMutualFollowers, syncCheckInTags } from '../lib/checkinTags'
 import {
@@ -81,6 +82,8 @@ export default function LogScoopModal({
   const [previousNonHomemadeMakerId, setPreviousNonHomemadeMakerId] = useState('')
   const [makerSearchQuery, setMakerSearchQuery] = useState('')
   const [showMakerDropdown, setShowMakerDropdown] = useState(false)
+  // False while the box only shows the name of the shop already picked
+  const [searchTyped, setSearchTyped] = useState(false)
   const [resolvingBrand, setResolvingBrand] = useState(false)
 
   const [isAtHome, setIsAtHome] = useState(initialAtHome)
@@ -217,24 +220,23 @@ export default function LogScoopModal({
     const activeObj = eligibleMakers.find((m) => m.id === selectedMakerId)
     const activeLabel = activeObj ? activeObj.name.trim().toLowerCase() : ''
 
-    if (!q || q === activeLabel) {
+    if (!q || (q === activeLabel && !searchTyped)) {
       return eligibleMakers
     }
 
-    return eligibleMakers.filter((m) => {
-      const haystack = [
-        m.name,
-        m.address,
-        m.city,
-        m.country,
-        formatMakerTypeLabel(m.type),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-      return haystack.includes(q)
-    })
-  }, [eligibleMakers, makerSearchQuery, selectedMakerId])
+    return searchMakers(eligibleMakers, q, formatMakerTypeLabel)
+  }, [eligibleMakers, makerSearchQuery, selectedMakerId, searchTyped])
+
+  const shopSearch = useShopSearch({
+    query: makerSearchQuery,
+    savedShops: filteredMakers,
+    makers,
+    isOpen: showMakerDropdown,
+    searchingMap:
+      !isAtHome &&
+      (searchTyped ||
+        makerSearchQuery !== makers.find((m) => m.id === selectedMakerId)?.name),
+  })
 
   const catalogSuggestions = useMemo(() => {
     const trimmedQuery = makerSearchQuery.trim()
@@ -246,10 +248,7 @@ export default function LogScoopModal({
   const searchDidYouMeanMakers = useMemo(() => {
     const q = makerSearchQuery.trim()
     if (!q || selectedMakerId) return []
-    const hasSubstringMatch = eligibleMakers.some((m) =>
-      m.name.toLowerCase().includes(q.toLowerCase())
-    )
-    if (hasSubstringMatch) return []
+    if (searchMakers(eligibleMakers, q, formatMakerTypeLabel).length > 0) return []
     return findDidYouMeanMakers(q, eligibleMakers, 3)
   }, [makerSearchQuery, selectedMakerId, eligibleMakers])
 
@@ -949,6 +948,7 @@ export default function LogScoopModal({
       setMakerSearchQuery(existing.name)
       setShowNearbyPicker(false)
       setShowNewMaker(false)
+      setShowMakerDropdown(false)
       return
     }
 
@@ -983,6 +983,7 @@ export default function LogScoopModal({
         setMakerSearchQuery(resolvedMaker.name)
         setShowNearbyPicker(false)
         setShowNewMaker(false)
+        setShowMakerDropdown(false)
         return
       }
 
@@ -1024,6 +1025,7 @@ export default function LogScoopModal({
       setMakerSearchQuery(data.name)
       setShowNearbyPicker(false)
       setShowNewMaker(false)
+      setShowMakerDropdown(false)
     } catch (err) {
       setErrorMsg(err.message)
     } finally {
@@ -1629,8 +1631,10 @@ export default function LogScoopModal({
           />
         ) : (
           <MakerCombobox
-            makers={makers}
-            filteredMakers={filteredMakers}
+            shops={shopSearch.shops}
+            loadingMap={shopSearch.loadingMap}
+            selectingSpotId={selectingSpotId}
+            onPickMapShop={handlePickNearbyParlor}
             catalogSuggestions={catalogSuggestions}
             resolvingBrand={resolvingBrand}
             selectedMakerId={selectedMakerId}
@@ -1643,19 +1647,17 @@ export default function LogScoopModal({
             didYouMeanMakers={searchDidYouMeanMakers}
             didYouMeanDismissed={didYouMeanDismissed}
             onDismissDidYouMean={() => setDidYouMeanDismissed(true)}
-            onOpenChange={setShowMakerDropdown}
+            onOpenChange={(open) => {
+              if (open && !showMakerDropdown) setSearchTyped(false)
+              setShowMakerDropdown(open)
+            }}
             onQueryChange={(val) => {
               setMakerSearchQuery(val)
               setDidYouMeanDismissed(false)
               setShowMakerDropdown(true)
-              if (!val.trim()) {
-                setSelectedMakerId('')
-              } else {
-                const exact = filteredMakers.find(
-                  (m) => m.name.trim().toLowerCase() === val.trim().toLowerCase()
-                )
-                if (exact) setSelectedMakerId(exact.id)
-              }
+              setSearchTyped(true)
+              // Several shops can share a name, so only a tap picks one
+              setSelectedMakerId('')
             }}
             onClear={() => {
               setMakerSearchQuery('')
