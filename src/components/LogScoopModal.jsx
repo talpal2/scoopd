@@ -1877,6 +1877,7 @@ export default function LogScoopModal({
       </div>
 
       <TastingNotesPicker
+        flavorNames={flavors.map((entry) => entry.name)}
         selectedNotes={selectedNotes}
         onToggleNote={toggleNote}
         onAddCustomNote={handleAddCustomNote}

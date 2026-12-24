@@ -19,12 +19,14 @@ export const VESSELS = [
   'Ice Cream Sandwich',
 ]
 
+// Has its own button above the other tasting notes, but is saved as one of them
+export const DAIRY_FREE_NOTE = 'Dairy-Free'
+
 export const DEFAULT_TASTING_NOTES = [
   'Creamy',
   'Rich',
   'Dense',
   'Airy',
-  'Dairy-Free',
   'Crunchy Mix-ins',
   'Fruity',
   'Refreshing',
