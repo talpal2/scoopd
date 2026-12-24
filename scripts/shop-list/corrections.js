@@ -59,4 +59,14 @@ export const ADDED_SHOPS = [
     lat: 37.77552,
     lng: -122.27657,
   },
+  {
+    id: 'scoopd-annies-berkeley',
+    name: "Annie's Ice Cream Gelato",
+    category: 'ice_cream_shop',
+    street: '2079 University Ave',
+    city: 'Berkeley',
+    state: 'CA',
+    lat: 37.87226,
+    lng: -122.26889,
+  },
 ]
