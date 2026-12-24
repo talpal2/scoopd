@@ -20,7 +20,7 @@ function toSearchWords(value) {
     .replace(/[\u0300-\u036f'’]/g, '')
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word && word !== 'and')
+    .filter((word) => word && word !== 'and' && word !== 'n')
 }
 
 /** Saved shops with every typed word in their name, address or kind. */
