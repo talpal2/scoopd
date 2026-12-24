@@ -13,6 +13,7 @@ import {
   SCOOPD_AT_HOME_LABEL,
 } from '../lib/checkInPlace'
 import { RatingScoop } from './FlavorDisplay'
+import { ReportShopLink } from './ReportModal'
 import {
   X,
   MapPin,
@@ -923,6 +924,11 @@ export default function ParlorDetailModal({
               <Plus className="w-5 h-5" />
               <span>Log a scoop here</span>
             </button>
+          )}
+          {shouldShowMap && (
+            <div className="mt-2 text-center">
+              <ReportShopLink shop={makerDetails} />
+            </div>
           )}
         </div>
       </div>

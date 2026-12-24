@@ -27,6 +27,7 @@ import {
 import { searchMakers } from '../lib/shopSearch'
 import { HOMEMADE_MAKER_NAME, SCOOPD_AT_HOME_LABEL, formatStoreAddress, isCheckInAtHome } from '../lib/checkInPlace'
 import { RatingScoop } from './FlavorDisplay'
+import { ReportShopLink } from './ReportModal'
 
 export { HOMEMADE_MAKER_NAME, SCOOPD_AT_HOME_LABEL, formatStoreAddress, isCheckInAtHome }
 
@@ -687,6 +688,7 @@ export function MakerCombobox({
   onStartNewMaker,
   homemadeHelperText = '',
   footerAddress = '',
+  pickedShop = null,
 }) {
   const containerRef = useRef(null)
   // Adding a new one shouldn't start from the name of the shop already picked
@@ -942,6 +944,12 @@ export function MakerCombobox({
         <div className="px-1 flex items-center gap-1.5 text-[13px] text-muted">
           <MapPin className="w-4 h-4 shrink-0" />
           <span className="truncate">{footerAddress}</span>
+        </div>
+      )}
+
+      {!isAtHome && isShop(pickedShop) && (
+        <div className="px-1">
+          <ReportShopLink key={pickedShop.id} shop={pickedShop} />
         </div>
       )}
     </div>

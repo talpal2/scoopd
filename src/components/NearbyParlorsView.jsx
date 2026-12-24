@@ -7,6 +7,7 @@ import { findNearbyShops } from "../lib/nearbyShops";
 import { geocodeLocationQuery } from "../lib/parlorSearch";
 import { getDistanceUnits } from "../lib/distanceUnits";
 import { rememberMyLocation } from "../lib/myLocation";
+import { ReportShopLink } from "./ReportModal";
 
 const DEFAULT_CENTER = { lat: 40.1106, lng: -88.2073, label: "Champaign–Urbana, IL" };
 const RADIUS_OPTIONS = getDistanceUnits().radiusOptions;
@@ -521,6 +522,7 @@ export default function NearbyParlorsView({
                 {scooperText && (
                   <p className="mt-2 text-[13px] font-semibold text-berry">{scooperText}</p>
                 )}
+                {isSelected && <ReportShopLink shop={spot} />}
               </li>
             );
           })}

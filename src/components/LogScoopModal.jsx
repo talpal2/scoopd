@@ -1676,6 +1676,7 @@ export default function LogScoopModal({
             onSelectCatalogBrand={handleSelectCatalogBrand}
             onStartNewMaker={handleStartNewMakerWithName}
             footerAddress={formatStoreAddress(activeMaker)}
+            pickedShop={activeMaker}
             homemadeHelperText={
               activeMaker && isHomemadeSelected
                 ? 'Homemade is for DIY scoops only; search or add a brand for store-bought pints.'
