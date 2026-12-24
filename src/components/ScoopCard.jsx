@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { getFlavorSummary } from '../lib/flavorBreakdown'
+import { getFlavorSummary, getStyleLabel } from '../lib/flavorBreakdown'
 import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from './LogScoopModal'
 import { FlavorList, RatingPill } from './FlavorDisplay'
 import VesselPicture from './VesselPicture'
@@ -226,7 +226,7 @@ export default function ScoopCard({
     item.profiles?.display_name || `@${item.profiles?.username || 'scooper'}`
   const details = [
     isCombo && 'Combo',
-    item.flavors?.base_style,
+    getStyleLabel(item),
     item.vessel,
     ...(Array.isArray(item.tasting_notes) ? item.tasting_notes : []),
   ].filter(Boolean)
