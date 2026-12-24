@@ -6,6 +6,7 @@ import { getCheckInFlavorEntries, sortFlavorsByRating } from '../lib/flavorBreak
 import { geocodeLocationQuery } from '../lib/parlorSearch'
 import { formatStoreAddress, isCheckInAtHome } from '../lib/checkInPlace'
 import { Loader2, Navigation, RotateCcw, X } from 'lucide-react'
+import { rememberMyLocation } from '../lib/myLocation'
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -175,6 +176,7 @@ export default function ScoopsWorldMapModal({ title, scoops, countriesList, onCl
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude } = pos.coords
+        rememberMyLocation({ lat: latitude, lng: longitude })
         setLocatingUser(false)
         if (currentLocLayerRef.current) {
           currentLocLayerRef.current.clearLayers()

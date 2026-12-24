@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { DAIRY_FREE_NOTE, DEFAULT_TASTING_NOTES, VESSELS } from '../constants/iceCreamOptions'
 import { suggestTastingNotes } from '../lib/flavorNotes'
+import { formatBranchDistance } from '../lib/chainBranches'
 import { formatDistance } from '../lib/parlorSearch'
 import {
   getSpotStreet,
@@ -771,6 +772,71 @@ export function MakerCombobox({
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * Under the picked shop: warns when another branch of the chain is much closer.
+ * Only a warning, since people also log scoops they had earlier somewhere else.
+ */
+export function BranchNotice({ maker, check, switching = false, onSwitch }) {
+  const { closer, canAsk, message, checking, checkNow, keepPicked } = check
+
+  if (closer) {
+    const { branch, branchMeters, pickedMeters } = closer
+    const sameCity = (branch.city || '') === (maker.city || '')
+    const getPlace = (shop) => (sameCity ? shop.address : shop.city) || shop.address
+    const branchAddress = [branch.address, branch.city].filter(Boolean).join(', ')
+    return (
+      <div role="status" className="notice mt-2 space-y-2.5">
+        <div className="space-y-1">
+          <p className="font-semibold">Is this the right {maker.name}?</p>
+          <p>
+            You picked {getPlace(maker)}, {formatBranchDistance(pickedMeters)} from
+            you. There’s one {formatBranchDistance(branchMeters)} away at{' '}
+            {branchAddress}.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={switching}
+            onClick={() => onSwitch(closer)}
+            className="chip chip-on max-w-full"
+          >
+            <span className="truncate">
+              {switching ? 'Switching...' : `Switch to ${getPlace(branch)}`}
+            </span>
+          </button>
+          <button type="button" onClick={keepPicked} className="chip max-w-full bg-white">
+            <span className="truncate">Keep {getPlace(maker)}</span>
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (message) {
+    return (
+      <p role="status" className="mt-1.5 px-1 text-[13px] text-muted">
+        {message}
+      </p>
+    )
+  }
+
+  if (!canAsk) return null
+  return (
+    <p className="mt-1.5 px-1 text-[13px] text-muted">
+      {maker.name} has more than one shop.{' '}
+      <button
+        type="button"
+        disabled={checking}
+        onClick={checkNow}
+        className="font-semibold text-berry"
+      >
+        {checking ? 'Checking...' : 'Check I’m at this one'}
+      </button>
+    </p>
   )
 }
 

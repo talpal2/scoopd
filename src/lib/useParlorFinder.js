@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { getCurrentCoords } from './useNearbyParlors'
+import { getCurrentCoords } from './myLocation'
 import { couldSellIceCream, isIceCreamShop } from './iceCreamFilter'
 import {
   distanceMeters,

@@ -11,6 +11,7 @@ import { normalizeIceCreamStyle } from '../lib/flavorBreakdown'
 import { getFlavorNameCorrection, getTidyFlavorName } from '../lib/flavorName'
 import { useNearbyParlors } from '../lib/useNearbyParlors'
 import { useParlorFinder } from '../lib/useParlorFinder'
+import { useBranchCheck } from '../lib/useBranchCheck'
 import { ICE_CREAM_STYLES, VESSELS } from '../constants/iceCreamOptions'
 import {
   getCheckInTags,
@@ -31,6 +32,7 @@ import {
 import {
   ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
+  BranchNotice,
   FriendTagPicker,
   HOMEMADE_MAKER_NAME,
   MakerCombobox,
@@ -546,6 +548,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   function handlePickMatch(match) {
     if (match.maker) handleSelectExistingMaker(match.maker)
     else handlePickNearbyParlor(match)
+  }
+
+  function handleSwitchBranch({ branch, isSaved }) {
+    if (isSaved) handleSelectExistingMaker(branch)
+    else handlePickNearbyParlor(branch)
   }
 
   async function handleFindCurrentAddress() {
@@ -1214,6 +1221,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   }
 
   const activeMaker = makers.find((m) => m.id === selectedMakerId) || initialMaker
+  // Only for a newly picked shop: where someone is while fixing a typo in an old
+  // scoop says nothing about where they had it
+  const branchCheck = useBranchCheck({
+    maker: isAtHome || activeMaker?.id === initialMaker?.id ? null : activeMaker,
+    makers,
+  })
   const isHomemadeSelected =
     activeMaker?.name?.trim().toLowerCase() ===
     HOMEMADE_MAKER_NAME.toLowerCase()
@@ -1370,6 +1383,15 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
                 : ''
             }
             footerAddress={activeMakerAddress}
+          />
+        )}
+
+        {!showNewMaker && (
+          <BranchNotice
+            maker={activeMaker}
+            check={branchCheck}
+            switching={selectingSpotId !== null}
+            onSwitch={handleSwitchBranch}
           />
         )}
 
