@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getFlavorSummary } from '../lib/flavorBreakdown'
 import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from './LogScoopModal'
-import { FlavorCone, FlavorList, RatingPill } from './FlavorDisplay'
+import { FlavorList, RatingPill } from './FlavorDisplay'
+import VesselPicture from './VesselPicture'
 import ScoopReactionButton from './ScoopReactionButton'
 import ScoopReactionsModal from './ScoopReactionsModal'
 import { getCheckInTags } from '../lib/checkinTags'
@@ -428,7 +429,7 @@ export default function ScoopCard({
     )
   }
 
-  // The flavors, then the photo with the score on it, or a drawn cone when there's no photo
+  // The flavors, then the photo with the score on it, or a drawing of the vessel when there's no photo
   function renderScoop({ inPopout = false } = {}) {
     const flavorList = (
       <FlavorList flavors={flavors} ratedSeparately={ratedSeparately} showAll={inPopout} />
@@ -441,7 +442,7 @@ export default function ScoopCard({
             {flavorList}
             <RatingPill rating={overallRating} isAverage={ratedSeparately} />
           </div>
-          <FlavorCone flavors={flavors} className="w-[53px]" />
+          <VesselPicture vessel={item.vessel} flavors={flavors} className="w-[53px]" />
         </div>
       )
     }

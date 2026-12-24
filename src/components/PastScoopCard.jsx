@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { formatRating } from '../lib/flavorBreakdown'
-import { FlavorCone, FlavorList, RatingScoop } from './FlavorDisplay'
+import { FlavorList, RatingScoop } from './FlavorDisplay'
 import { formatStoreAddress } from './LogScoopModal'
+import VesselPicture from './VesselPicture'
 
 function ScoopMenu({ deleting, onEdit, onDelete }) {
   const [open, setOpen] = useState(false)
@@ -146,7 +147,7 @@ export default function PastScoopCard({
           />
         ) : (
           <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-orange-100">
-            <FlavorCone flavors={flavors} className="h-12 w-auto" />
+            <VesselPicture vessel={item.vessel} flavors={flavors} className="h-12 w-12" />
           </div>
         )}
 
