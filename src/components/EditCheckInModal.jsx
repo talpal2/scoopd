@@ -46,6 +46,7 @@ import {
   SCOOPD_AT_HOME_LABEL,
   TastingNotesPicker,
   deriveAcquisitionChannel,
+  isShop,
   formatAcquisitionChannelLabel,
   formatMakerTypeLabel,
   formatStoreAddress,
@@ -340,20 +341,17 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     const activeObj = makers.find((m) => m.id === selectedMakerId)
     const activeLabel = activeObj ? activeObj.name.trim().toLowerCase() : ''
 
-    const baseList = isAtHome
-      ? makers.filter((m) => m.type !== 'parlor')
-      : makers
+    if (!q || (q === activeLabel && !searchTyped)) return makers
 
-    if (!q || (q === activeLabel && !searchTyped)) return baseList
-
-    return searchMakers(baseList, q, formatMakerTypeLabel)
-  }, [makers, makerSearchQuery, selectedMakerId, isAtHome, searchTyped])
+    return searchMakers(makers, q, formatMakerTypeLabel)
+  }, [makers, makerSearchQuery, selectedMakerId, searchTyped])
 
   const shopSearch = useShopSearch({
     query: makerSearchQuery,
     savedShops: filteredMakers,
     makers,
     isOpen: showMakerDropdown,
+    brandsFirst: isAtHome,
     searchingMap:
       !isAtHome &&
       (searchTyped ||
@@ -382,7 +380,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         deriveAcquisitionChannel({
           isAtHome: true,
           isHomemade,
-          hasSourceParlor: Boolean(sourceMakerId),
+          hasSourceParlor: Boolean(sourceMakerId) || isShop(currentSelected),
         })
       )
       finder.resetFinder()
@@ -390,17 +388,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       setNewMakerCity('')
       setNewMakerCountry('')
       setNewMakerCoords(null)
-      if (newMakerType === 'parlor') {
-        setNewMakerType('packaged_brand')
-      }
-      if (currentSelected?.type === 'parlor') {
-        setSelectedMakerId('')
-        setMakerSearchQuery('')
-      }
+      setNewMakerType('packaged_brand')
       if (!vessel || vessel === VESSELS[0]) {
         setVessel(getDefaultAtHomeVessel())
       }
     } else {
+      setNewMakerType('parlor')
       setAcquisitionChannel('in_shop')
       setSourceMakerId('')
       const currentSelected = makers.find((m) => m.id === selectedMakerId)
@@ -423,6 +416,20 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     }
   }
 
+  /** From adding a shop to adding a store-bought brand, or back. */
+  function handleSwitchNewMakerKind() {
+    finder.resetFinder()
+    setNewMakerCoords(null)
+    if (!isAtHome) {
+      // Store-bought pints are logged at home
+      handleToggleAtHome()
+      return
+    }
+    const nextType = makerTypeNeedsAddress(newMakerType) ? 'packaged_brand' : 'parlor'
+    setNewMakerType(nextType)
+    setAcquisitionChannel(nextType === 'parlor' ? 'parlor_takehome' : 'retail')
+  }
+
   function handleSelectExistingMaker(maker) {
     setSelectedMakerId(maker.id)
     if (maker.id === sourceMakerId) setSourceMakerId('')
@@ -436,7 +443,10 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         isAtHome,
         isHomemade,
         hasSourceParlor:
-          acquisitionChannel === 'parlor_takehome' && Boolean(sourceMakerId),
+          isShop(maker) ||
+          // Keep "From a shop" if they tapped it, not if the last shop set it
+          (acquisitionChannel === 'parlor_takehome' &&
+            !isShop(makers.find((m) => m.id === previousNonHomemadeMakerId))),
       })
     )
     setMakerSearchQuery(maker.name)
@@ -549,7 +559,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     finder.setMessage(
       found
         ? 'This spot’s address was missing, so we filled in the closest one. Check it before saving.'
-        : 'This spot’s address was missing. Type it in below to add the parlor.'
+        : 'This spot’s address was missing. Type it in below to add the shop.'
     )
   }
 
@@ -794,14 +804,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     setErrorMsg('')
     const cleanName = newMakerName.trim()
     if (!cleanName) {
-      setErrorMsg('Please enter a brand or parlor name.')
+      setErrorMsg('Please enter a name.')
       return
     }
 
-    const safeMakerType =
-      isAtHome && newMakerType === 'parlor' ? 'packaged_brand' : newMakerType
 
-    const needsAddress = makerTypeNeedsAddress(safeMakerType)
+    const needsAddress = makerTypeNeedsAddress(newMakerType)
     const cleanAddress = needsAddress ? newMakerAddress.trim() : ''
     const cleanCity = needsAddress ? newMakerCity.trim() : ''
     const cleanCountry = needsAddress ? newMakerCountry.trim() : ''
@@ -812,9 +820,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     }
 
     const alreadyExistsMessage =
-      safeMakerType === 'packaged_brand'
+      newMakerType === 'packaged_brand'
         ? 'This brand is already an option — search again!'
-        : 'This parlor at that location is already an option — search again!'
+        : 'This shop at that location is already an option — search again!'
 
     const coordsSeed =
       needsAddress &&
@@ -834,7 +842,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     if (
       needsAddress &&
       !confirmedNew &&
-      finder.checkDuplicates({ candidate, makers, spots: nearbyParlors })
+      (await finder.checkDuplicates({ candidate, makers, spots: nearbyParlors }))
     ) {
       return
     }
@@ -891,7 +899,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         .from('makers')
         .insert({
           name: cleanName,
-          type: safeMakerType,
+          type: newMakerType,
           parent_maker_id: parentMakerId,
           address: cleanAddress || null,
           city: cleanCity || null,
@@ -1048,14 +1056,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     const activeMaker =
       makers.find((m) => m.id === selectedMakerId) || initialMaker || null
     if (!activeMaker?.id) {
-      setErrorMsg('Please select or add a Brand, Parlor, or Homemade maker.')
-      return
-    }
-
-    if (isAtHome && activeMaker.type === 'parlor') {
-      setErrorMsg(
-        'Spots without packaged pints are for visiting parlors. Switch off At Home, or choose a Brand, Parlor & Brand, or Homemade.'
-      )
+      setErrorMsg('Please pick a shop or brand, or choose Homemade.')
       return
     }
 
@@ -1241,7 +1242,6 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const isHomemadeSelected =
     activeMaker?.name?.trim().toLowerCase() ===
     HOMEMADE_MAKER_NAME.toLowerCase()
-  const activeMakerAddress = isAtHome ? '' : formatStoreAddress(activeMaker)
   const activeChannel = deriveAcquisitionChannel({
     isAtHome,
     isHomemade: isHomemadeSelected,
@@ -1279,14 +1279,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           selectingHomemade={selectingHomemade}
           onToggleHomemade={handleToggleHomemade}
           showNewMaker={showNewMaker}
-          onToggleNewMaker={() =>
-            showNewMaker
-              ? setShowNewMaker(false)
-              : handleStartNewMaker(
-                  // Don't carry over the name of the parlor already picked
-                  makerSearchQuery === activeMaker?.name ? '' : makerSearchQuery
-                )
-          }
+          onCancelNewMaker={() => {
+            setShowNewMaker(false)
+            // Nothing was added, so show the shop the scoop still has
+            setMakerSearchQuery(activeMaker?.name || '')
+          }}
         />
 
         {showNearbyPicker && (
@@ -1315,7 +1312,6 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
         {showNewMaker ? (
           <NewMakerForm
-            isAtHome={isAtHome}
             name={newMakerName}
             type={newMakerType}
             address={newMakerAddress}
@@ -1324,19 +1320,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             finder={finder}
             selectingSpotId={selectingSpotId}
             submitting={creatingMaker}
-            submitLabel="Save & Select Location"
             onNameChange={(val) => {
               setNewMakerName(val)
               finder.clearChecks()
               setNewMakerCoords(null)
             }}
-            onTypeChange={(nextType) => {
-              setNewMakerType(nextType)
-              if (nextType === 'packaged_brand') {
-                setNewMakerCoords(null)
-                finder.resetFinder()
-              }
-            }}
+            onSwitchKind={handleSwitchNewMakerKind}
             onAddressChange={(val) => {
               setNewMakerAddress(val)
               finder.clearChecks()
@@ -1387,17 +1376,18 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             }}
             onQueryChange={(val) => {
               setMakerSearchQuery(val)
-              setShowMakerDropdown(true)
+              setShowMakerDropdown(Boolean(val.trim()))
               setSearchTyped(true)
             }}
             onSelectMaker={handleSelectExistingMaker}
             onSelectCatalogBrand={handleSelectCatalogBrand}
+            onStartNewMaker={handleStartNewMaker}
             homemadeHelperText={
               activeMaker && isHomemadeSelected
                 ? 'Homemade is for DIY scoops only.'
                 : ''
             }
-            footerAddress={activeMakerAddress}
+            footerAddress={formatStoreAddress(activeMaker)}
           />
         )}
 

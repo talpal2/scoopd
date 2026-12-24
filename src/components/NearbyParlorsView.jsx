@@ -13,14 +13,6 @@ const RADIUS_OPTIONS = getDistanceUnits().radiusOptions;
 
 const MAX_DISPLAY_SPOTS = 30;
 
-function formatSpotBadgeLabel(spot) {
-  const raw = String(spot?.sourceLabel || "").trim();
-  if (!raw || /\b(overture|osm|openstreetmap|geoapify)\b/i.test(raw)) {
-    return "Parlor";
-  }
-  return raw;
-}
-
 function matchesSearch(spot, query) {
   return [spot.name, spot.category, spot.address, spot.city]
     .join(" ")
@@ -191,7 +183,7 @@ export default function NearbyParlorsView({
 
       setLoading(true);
       setErrorMessage("");
-      setStatusMessage("Searching nearby parlors...");
+      setStatusMessage("Looking for shops nearby...");
 
       try {
         const nextResults = await findNearbyShops({
@@ -212,14 +204,14 @@ export default function NearbyParlorsView({
         setStatusMessage(
           nextResults.length > 0
             ? `Found ${nextResults.length} spot${nextResults.length === 1 ? "" : "s"}`
-            : `No matching ice cream parlors found in this radius. Try switching between ${RADIUS_OPTIONS[0].label} and ${RADIUS_OPTIONS[1].label}.`
+            : `No matching ice cream shops found in this radius. Try switching between ${RADIUS_OPTIONS[0].label} and ${RADIUS_OPTIONS[1].label}.`
         );
       } catch (err) {
         if (searchControllerRef.current !== controller) return;
         if (err?.name === "AbortError") {
-          setErrorMessage("Parlor search timed out. Try searching again.");
+          setErrorMessage("The search timed out. Try searching again.");
         } else {
-          setErrorMessage(err?.message || "Could not load nearby parlors.");
+          setErrorMessage(err?.message || "Could not load nearby shops.");
         }
         setSpots([]);
         setStatusMessage("");
@@ -402,7 +394,7 @@ export default function NearbyParlorsView({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Name, gelato, froyo"
-            aria-label="Filter parlors"
+            aria-label="Filter shops"
             className="field rounded-full bg-white pl-11 shadow-xs"
           />
         </div>
@@ -474,7 +466,6 @@ export default function NearbyParlorsView({
           {visibleSpots.map((spot) => {
             const isSelected = spot.id === selectedSpotId;
             const scooperText = getScooperText(spot);
-            const badge = formatSpotBadgeLabel(spot);
 
             return (
               <li
@@ -488,8 +479,7 @@ export default function NearbyParlorsView({
                   <div className="min-w-0">
                     <h3 className="text-base font-semibold leading-snug text-ink">{spot.name}</h3>
                     <p className="text-[13px] text-muted first-letter:uppercase">
-                      {spot.category || "Ice Cream Parlor"}
-                      {badge !== "Parlor" ? ` · ${badge}` : ""}
+                      {spot.category || "Ice cream"}
                     </p>
                     {spot.address && (
                       <p className="mt-0.5 text-[13px] text-muted">{spot.address}</p>

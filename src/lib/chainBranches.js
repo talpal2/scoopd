@@ -1,4 +1,3 @@
-import { PACKAGED_BRAND_CATALOG } from '../constants/iceCreamBrands'
 import { normalizeBrandKey } from './brandMatching'
 import { distanceMeters } from './geoDistance'
 import { couldSellIceCream } from './iceCreamFilter'
@@ -7,7 +6,7 @@ import {
   getSimilarityScore,
   isLikelySameShop,
 } from './makerMatching'
-import { geocodeLocationQuery } from './parlorSearch'
+import { searchPlacesByName } from './parlorSearch'
 
 const METERS_PER_MILE = 1609.344
 // Closer than this, the person is likely at the shop they picked
@@ -38,19 +37,9 @@ function getSavedBranches(maker, makers) {
   )
 }
 
-/** True if this shop is known to have others with the same name. */
-export function isChain(maker, makers) {
-  return (
-    getSavedBranches(maker, makers).length > 0 ||
-    PACKAGED_BRAND_CATALOG.some(
-      (brand) => normalizeBrandKey(brand.name) === normalizeBrandKey(maker.name)
-    )
-  )
-}
-
-/** Branches on the map that nobody has saved yet. A lookup by name is one credit. */
+/** Branches nobody has saved yet, from our US list and the map (one credit at most). */
 async function findBranchesOnMap(maker, here, signal) {
-  const places = (await geocodeLocationQuery(maker.name, signal, here)) || []
+  const places = await searchPlacesByName(maker.name, { signal, near: here })
   return places
     .filter(
       (place) =>
@@ -72,15 +61,23 @@ async function findBranchesOnMap(maker, here, signal) {
     .filter((spot) => !isLikelySameShop(spot, maker))
 }
 
-/**
- * When the picked shop is far from `here` and another branch of it is much
- * closer: { branch, isSaved, branchMeters, pickedMeters }. Otherwise null, so
- * logging a scoop later from home doesn't warn unless it could be a mix-up.
- */
-export async function findCloserBranch({ maker, makers, here, signal }) {
-  const pickedMeters = metersFrom(here, maker)
-  if (pickedMeters === null || pickedMeters <= AT_SHOP_METERS) return null
+/** How far away the picked shop is, or null if the person is likely there. */
+export function getFarMeters(maker, here) {
+  const meters = metersFrom(here, maker)
+  return meters > AT_SHOP_METERS ? meters : null
+}
 
+/**
+ * For a picked shop `pickedMeters` away, another branch of it that is much
+ * closer: { branch, isSaved, branchMeters, pickedMeters }. Otherwise null.
+ */
+export async function findCloserBranch({
+  maker,
+  makers,
+  here,
+  pickedMeters,
+  signal,
+}) {
   const findClosest = (branches, isSaved) =>
     branches
       .map((branch) => ({

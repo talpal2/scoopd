@@ -464,8 +464,8 @@ export const BADGE_DEFINITIONS = [
   }),
   makeStandaloneBadge({
     id: 'parlor_regular',
-    name: 'Parlor Regular',
-    description: 'Visit the same parlor/maker 5+ times',
+    name: 'Shop Regular',
+    description: 'Visit the same shop or brand 5+ times',
     category: 'Travel, Cities & Countries',
     emoji: '🏪',
     target: 5,
@@ -474,7 +474,7 @@ export const BADGE_DEFINITIONS = [
   makeStandaloneBadge({
     id: 'local_scout',
     name: 'Local Scout',
-    description: 'Log scoops at 10 different parlors/brands',
+    description: 'Log scoops at 10 different shops or brands',
     category: 'Travel, Cities & Countries',
     emoji: '🔎',
     target: 10,

@@ -1,0 +1,63 @@
+name: Update the shop list
+
+# Downloads Overture's newest US places, cleans them and replaces the
+# `shop_directory` table. scripts/shop-list/README.md explains it.
+
+on:
+  schedule:
+    # The 28th of each month at 11:20 UTC, after Overture's monthly release
+    - cron: '20 11 28 * *'
+  workflow_dispatch:
+    inputs:
+      database:
+        description: Which database to update
+        type: choice
+        options: [practice, live]
+        default: practice
+
+permissions:
+  contents: read
+
+concurrency: update-shop-list
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE: ${{ inputs.database || 'live' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download the US places
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install --quiet pyarrow==27.0.0
+          /tmp/venv/bin/python scripts/shop-list/download.py /tmp/places.jsonl
+
+      - name: Keep only real ice cream shops
+        run: node scripts/shop-list/make-csv.js /tmp/places.jsonl /tmp/shops.csv
+
+      - name: Update the table
+        env:
+          PGPASSWORD: ${{ env.DATABASE == 'live' && secrets.SHOP_LIST_PASSWORD_LIVE || secrets.SHOP_LIST_PASSWORD_PRACTICE }}
+          PGSSLMODE: require
+          PGCONNECT_TIMEOUT: '20'
+        run: |
+          if [ -z "$PGPASSWORD" ]; then
+            echo "The secret with the $DATABASE shop list password is missing"
+            exit 1
+          fi
+          if [ "$DATABASE" = live ]; then ref=wdekyopdnhtzshigapml; else ref=ndppgrvmfntkvcotikth; fi
+          sql="$PWD/scripts/shop-list/update.sql"
+          cd /tmp
+          # Supabase puts a project on one of these two addresses
+          for number in 0 1; do
+            url="postgresql://shop_list_updater.$ref@aws-$number-us-east-2.pooler.supabase.com:5432/postgres"
+            if psql "$url" -Atc 'select 1' > /dev/null; then
+              psql "$url" -f "$sql"
+              exit
+            fi
+          done
+          echo "Could not connect to the $DATABASE database"
+          exit 1

@@ -1448,7 +1448,7 @@ export default function App() {
                   <p className="text-sm text-gray-500 mt-1">
                     {feedTab === 'following'
                       ? 'Tap Friends below to follow people, or switch to Everyone.'
-                      : 'Tap the + below to add a parlor or brand and rate your first flavor.'}
+                      : 'Tap the + below to pick a shop and rate your first flavor.'}
                   </p>
                 </div>
               )
@@ -1493,7 +1493,7 @@ export default function App() {
           <Suspense
             fallback={
               <div className="bg-white rounded-[20px] p-6 text-center text-sm text-muted shadow-xs">
-                Loading nearby parlors map...
+                Loading the map of nearby shops...
               </div>
             }
           >

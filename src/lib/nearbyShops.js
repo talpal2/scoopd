@@ -1,17 +1,19 @@
 import { formatDistance } from './distanceUnits'
 import { distanceMeters, searchNearbyParlors } from './parlorSearch'
 import { getIceCreamLabel } from './iceCreamFilter'
-import { isSameMakerLocation } from './makerMatching'
+import { isLikelySameShop } from './makerMatching'
 import { supabase } from './supabase'
 
 const METERS_PER_DEGREE = 111000
 // The map's shops shouldn't wait on a slow connection to the database
 const LOGGED_PARLORS_TIMEOUT_MS = 4000
 
-/** Everyone who has logged a scoop at a parlor, each counted once. */
+/** Everyone who has had a scoop at a shop, not at home, each counted once. */
 function getScooperIds(maker) {
   const ids = maker.flavors.flatMap((flavor) =>
-    flavor.check_ins.map((checkIn) => checkIn.user_id)
+    flavor.check_ins
+      .filter((checkIn) => !checkIn.is_at_home)
+      .map((checkIn) => checkIn.user_id)
   )
   return [...new Set(ids)]
 }
@@ -23,7 +25,7 @@ function toSpot(maker, origin) {
     id: maker.id,
     name: maker.name,
     category: getIceCreamLabel({ name: maker.name }),
-    sourceLabel: 'Parlor',
+    sourceLabel: 'Shop',
     lat: maker.lat,
     lng: maker.lng,
     street: maker.address || '',
@@ -45,7 +47,7 @@ async function loadLoggedParlors({ lat, lng, radiusMeters, signal }) {
   let query = supabase
     .from('makers')
     .select(
-      'id, name, address, city, country, lat, lng, flavors!inner(id, check_ins!inner(user_id))'
+      'id, name, address, city, country, lat, lng, flavors!inner(id, check_ins!inner(user_id, is_at_home))'
     )
     .neq('type', 'packaged_brand')
     .not('address', 'is', null)
@@ -63,7 +65,7 @@ async function loadLoggedParlors({ lat, lng, radiusMeters, signal }) {
 
 function isSameShop(a, b) {
   const [first, second] = [a, b].map((spot) => ({ ...spot, address: spot.street }))
-  return isSameMakerLocation(first, second)
+  return isLikelySameShop(first, second)
 }
 
 /**

@@ -1012,8 +1012,8 @@ export default function ProfileView({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <SearchableFilterSelect
-                  label="Maker / Parlor"
-                  allLabel="All Makers & Parlors"
+                  label="Shop or brand"
+                  allLabel="All Shops & Brands"
                   options={availableMakers}
                   value={makerFilter}
                   onChange={setMakerFilter}

@@ -4,14 +4,14 @@ import { distanceMeters } from './geoDistance'
 import { couldSellIceCream, isIceCreamShop } from './iceCreamFilter'
 import { getSpotStreet, isLikelySameShop } from './makerMatching'
 import { getCoordsWithoutAsking } from './myLocation'
-import { geocodeLocationQuery } from './parlorSearch'
+import { searchPlacesByName } from './parlorSearch'
 
 // Each map lookup uses one of the free daily credits, so wait for a pause in
 // typing and for enough letters to be worth looking up.
 const MIN_MAP_LETTERS = 3
 const TYPING_PAUSE_MS = 600
 const MAX_MAP_SHOPS = 5
-const NO_SHOPS = []
+const NOTHING_FOUND = { spots: [], known: [] }
 
 /** Lowercase words without accents or apostrophes, so "jerrys" finds "Jerry's". */
 function toSearchWords(value) {
@@ -80,29 +80,49 @@ function getMapQuery(query, makers) {
 }
 
 async function searchMap({ query, makers, here, signal }) {
-  const places = await geocodeLocationQuery(getMapQuery(query, makers), signal, here, { asYouType: true })
-  const spots = (places || [])
+  const places = await searchPlacesByName(getMapQuery(query, makers), {
+    signal,
+    near: here,
+    asYouType: true,
+  })
+  // A shop someone has already logged keeps its saved entry, and its scoops
+  const known = new Set()
+  const spots = places
     .map(toShopSpot)
     .filter((spot) => spot && couldSellIceCream(spot))
-    .filter(
-      (spot) =>
-        !makers.some((m) => isLikelySameShop(m, { ...spot, address: spot.street }))
-    )
+    .filter((spot) => {
+      const saved = makers.filter((m) =>
+        isLikelySameShop(m, { ...spot, address: spot.street })
+      )
+      saved.forEach((m) => known.add(m))
+      return saved.length === 0
+    })
   // Ice cream shops first, then other places that sell food
-  return sortByDistance(spots, here)
+  const newSpots = sortByDistance(spots, here)
     .sort((a, b) => isIceCreamShop(b) - isIceCreamShop(a))
     .slice(0, MAX_MAP_SHOPS)
     .map((spot) => ({ ...spot, isMapSpot: true }))
+  return { spots: newSpots, known: [...known] }
 }
 
 /**
  * The shop search in Log and Edit: one list of `savedShops` and, marked with
  * `isMapSpot`, shops from the map that aren't in `makers` yet. Closest first when
- * the phone already shares its location, otherwise saved shops first. `searchingMap` is false for brands and for the shop already picked.
+ * the phone already shares its location. Otherwise shops from the list or the map
+ * come first, with their saved entry if they have one, then shops only typed in.
+ * `searchingMap` is false at home and for the shop already picked. At home,
+ * `brandsFirst` puts store-bought brands above the shops.
  */
-export function useShopSearch({ query, savedShops, makers, isOpen, searchingMap }) {
+export function useShopSearch({
+  query,
+  savedShops,
+  makers,
+  isOpen,
+  searchingMap,
+  brandsFirst = false,
+}) {
   const [here, setHere] = useState(null)
-  const [found, setFound] = useState({ query: '', spots: [] })
+  const [found, setFound] = useState({ query: '', ...NOTHING_FOUND })
   const text = query.trim()
   const canSearchMap =
     isOpen && searchingMap && toSearchWords(text).join('').length >= MIN_MAP_LETTERS
@@ -122,13 +142,13 @@ export function useShopSearch({ query, savedShops, makers, isOpen, searchingMap 
     if (!canSearchMap) return
     const controller = new AbortController()
     const timer = setTimeout(async () => {
-      let spots = []
+      let result = NOTHING_FOUND
       try {
-        spots = await searchMap({ query: text, makers, here, signal: controller.signal })
+        result = await searchMap({ query: text, makers, here, signal: controller.signal })
       } catch {
         // The saved shops are still there without the map
       }
-      if (!controller.signal.aborted) setFound({ query: text, spots })
+      if (!controller.signal.aborted) setFound({ query: text, ...result })
     }, TYPING_PAUSE_MS)
     return () => {
       clearTimeout(timer)
@@ -136,11 +156,16 @@ export function useShopSearch({ query, savedShops, makers, isOpen, searchingMap 
     }
   }, [canSearchMap, text, makers, here])
 
-  const mapShops = canSearchMap && found.query === text ? found.spots : NO_SHOPS
-  const shops = useMemo(
-    () => sortByDistance([...savedShops, ...mapShops], here),
-    [savedShops, mapShops, here]
-  )
+  const { spots, known } =
+    canSearchMap && found.query === text ? found : NOTHING_FOUND
+  const shops = useMemo(() => {
+    // Shops people typed in themselves come last when there's no distance to go by
+    const typedIn = savedShops.filter((shop) => !known.some((m) => m.id === shop.id))
+    const sorted = sortByDistance([...known, ...spots, ...typedIn], here)
+    if (!brandsFirst) return sorted
+    const isBrand = (shop) => shop.type === 'packaged_brand'
+    return sorted.sort((a, b) => isBrand(b) - isBrand(a))
+  }, [savedShops, spots, known, here, brandsFirst])
 
   return {
     shops,

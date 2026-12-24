@@ -1,26 +1,38 @@
-import { useEffect, useMemo, useState } from 'react'
-import { findCloserBranch, isChain } from './chainBranches'
+import { useEffect, useState } from 'react'
+import { findCloserBranch, getFarMeters } from './chainBranches'
 import { getCoordsWithoutAsking, getCurrentCoords } from './myLocation'
 
 /**
- * Checks whether the picked shop is the branch the person is at. Only uses their
- * location if the phone already shares it; otherwise `canAsk` is true for shops
- * with several branches, and `checkNow` asks. Pass no maker to skip the check.
+ * Checks whether the person is close to the picked shop, chain or not. Only uses
+ * their location if the phone already shares it; otherwise `canAsk` is true and
+ * `checkNow` asks. Pass no maker to skip the check.
  */
 export function useBranchCheck({ maker, makers }) {
-  // { makerId, status: 'unknown' | 'ok' | 'closer' | 'error', closer, asked }
+  // { makerId, status: 'unknown' | 'close' | 'far' | 'error', farMeters, closer,
+  //   asked }
   const [result, setResult] = useState(null)
   const [keptMakerId, setKeptMakerId] = useState(null)
   const [checking, setChecking] = useState(false)
-  const makerId = maker?.id || null
+  // Without a spot on the map there's nothing to measure
+  const makerId = maker?.lat != null && maker.lng != null ? maker.id : null
 
   async function check(getCoords, signal, asked) {
     let next = { status: 'unknown' }
     try {
       const here = await getCoords()
       if (here && !signal?.aborted) {
-        const closer = await findCloserBranch({ maker, makers, here, signal })
-        next = { status: closer ? 'closer' : 'ok', closer }
+        const farMeters = getFarMeters(maker, here)
+        // How far it is still matters if the map can't look for other branches
+        const closer =
+          farMeters &&
+          (await findCloserBranch({
+            maker,
+            makers,
+            here,
+            pickedMeters: farMeters,
+            signal,
+          }).catch(() => null))
+        next = { status: farMeters ? 'far' : 'close', farMeters, closer }
       }
     } catch (err) {
       // A check that fails on its own stays quiet; nobody asked for it
@@ -45,22 +57,17 @@ export function useBranchCheck({ maker, makers }) {
 
   // A result for the shop picked before this one no longer counts
   const current = makerId && result?.makerId === makerId ? result : null
-  const chain = useMemo(
-    () => Boolean(maker && maker.address && isChain(maker, makers)),
-    [maker, makers]
-  )
+  const showFar = current?.status === 'far' && keptMakerId !== makerId
 
   return {
-    closer:
-      current?.status === 'closer' && keptMakerId !== makerId
-        ? current.closer
-        : null,
-    canAsk: chain && current?.status === 'unknown',
+    closer: showFar ? current.closer : null,
+    farMeters: showFar ? current.farMeters : null,
+    canAsk: current?.status === 'unknown',
     message:
       current?.status === 'error'
         ? current.message
-        : current?.status === 'ok' && current.asked
-          ? 'You’re all set. We don’t know of a closer one.'
+        : current?.status === 'close' && current.asked
+          ? 'You’re close by, so you’re all set.'
           : '',
     checking,
     checkNow,
