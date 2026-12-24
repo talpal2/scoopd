@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { getFlavorSummary, getStyleLabel } from '../lib/flavorBreakdown'
+import { getCheckInStyles, getFlavorSummary, getStyleLabel } from '../lib/flavorBreakdown'
 import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from './LogScoopModal'
 import { FlavorList, RatingPill } from './FlavorDisplay'
 import VesselPicture from './VesselPicture'
@@ -224,12 +224,11 @@ export default function ScoopCard({
   const scoopDateLabel = formatScoopDate(item.created_at)
   const authorName =
     item.profiles?.display_name || `@${item.profiles?.username || 'scooper'}`
-  const details = [
-    isCombo && 'Combo',
-    getStyleLabel(item),
+  const hasVariousStyles = getCheckInStyles(item).length > 1
+  const detailsBesidesStyle = [
     item.vessel,
     ...(Array.isArray(item.tasting_notes) ? item.tasting_notes : []),
-  ].filter(Boolean)
+  ]
 
   function openExpandedCard() {
     setMenuLocation(null)
@@ -432,7 +431,12 @@ export default function ScoopCard({
   // The flavors, then the photo with the score on it, or a drawing of the vessel when there's no photo
   function renderScoop({ inPopout = false } = {}) {
     const flavorList = (
-      <FlavorList flavors={flavors} ratedSeparately={ratedSeparately} showAll={inPopout} />
+      <FlavorList
+        flavors={flavors}
+        ratedSeparately={ratedSeparately}
+        showAll={inPopout}
+        showStyles={inPopout && hasVariousStyles}
+      />
     )
 
     if (!item.photo_url) {
@@ -470,7 +474,11 @@ export default function ScoopCard({
     )
   }
 
-  function renderNotes() {
+  function renderNotes({ inPopout = false } = {}) {
+    // The pop-out lists each flavor's own style, so it doesn't need "Various Styles"
+    const style = inPopout && hasVariousStyles ? '' : getStyleLabel(item)
+    const details = [isCombo && 'Combo', style, ...detailsBesidesStyle].filter(Boolean)
+
     return (
       <>
         {item.comment && (
@@ -716,7 +724,7 @@ export default function ScoopCard({
             )}
 
             {renderScoop({ inPopout: true })}
-            {renderNotes()}
+            {renderNotes({ inPopout: true })}
 
             {earnedBadges.length > 0 && (
               <div className="space-y-2">

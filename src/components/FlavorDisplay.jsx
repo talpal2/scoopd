@@ -35,8 +35,9 @@ export function RatingPill({ rating, isAverage = false, className = 'bg-blush' }
 /**
  * The flavors of one check-in, from `getFlavorSummary`. Flavors rated separately get a line
  * each; a combo reads as one name. Long lists stop at three until opened, unless `showAll`.
+ * `showStyles` puts each flavor's own style under its name.
  */
-export function FlavorList({ flavors, ratedSeparately, showAll = false }) {
+export function FlavorList({ flavors, ratedSeparately, showAll = false, showStyles = false }) {
   const [opened, setOpened] = useState(false)
 
   if (!ratedSeparately) {
@@ -64,7 +65,12 @@ export function FlavorList({ flavors, ratedSeparately, showAll = false }) {
             key={`${flavor.name}-${idx}`}
             className="flex items-start gap-3 py-2 text-base leading-snug text-ink first:pt-0 last:pb-0"
           >
-            <span className="min-w-0 flex-1 font-semibold break-words">{flavor.name}</span>
+            <span className="min-w-0 flex-1 font-semibold break-words">
+              {flavor.name}
+              {showStyles && flavor.baseStyle && (
+                <span className="block text-[13px] font-normal text-muted">{flavor.baseStyle}</span>
+              )}
+            </span>
             <span className="flex shrink-0 items-center gap-1.5 font-bold tabular-nums">
               <RatingScoop rating={flavor.rating} />
               {formatRating(flavor.rating)}
