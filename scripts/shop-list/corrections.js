@@ -75,6 +75,16 @@ export const WRONG_LISTINGS = [
   { name: 'frogurt fresh frozen yogurt', street: '1486 Blackwood Clementon Rd', city: 'Clementon', state: 'NJ' },
   { name: 'McDash Ice Cream', street: '11405 S Harlem Ave', city: 'Worth', state: 'IL' },
   { name: 'Millions of Milkshakes', street: '8910 Santa Monica Blvd', city: 'West Hollywood', state: 'CA' },
+  { name: "Whipp's", street: '110 E San Fernando St', city: 'San Jose', state: 'CA' },
+  { name: "Jimbo's", street: '170 Jackson St', city: 'San Jose', state: 'CA' },
+  { name: 'JT Express', street: '170 Jackson St', city: 'San Jose', state: 'CA' },
+  { name: 'Fosters Freeze', street: '2285 McKee Rd', city: 'San Jose', state: 'CA' },
+  { name: 'Fosters Freeze', street: '2280 Santa Rosa Ave', city: 'Santa Rosa', state: 'CA' },
+  { name: 'Fosters Freeze', street: '400 E 18th St', city: 'Antioch', state: 'CA' },
+  { name: 'Ice3 "ice cube" Creamery', street: '39957 Mission Blvd', city: 'Fremont', state: 'CA' },
+  { name: 'Yogurt Zone', street: '1620 E Monte Vista Ave', city: 'Vacaville', state: 'CA' },
+  // Now Batter 'N Icing (yelp.com, restaurantji.com)
+  { name: 'Smallcakes Cupcakery and Creamery Danville', street: '95 Railroad Ave', city: 'Danville', state: 'CA' },
 ]
 
 /** Chains with no shops left. Every shop whose name starts with one is left out. */
@@ -88,6 +98,16 @@ export const CLOSED_CHAINS = [
  * its own `id`, and never change it.
  */
 export const ADDED_SHOPS = [
+  {
+    id: 'scoopd-batter-n-icing-danville',
+    name: "Batter 'N Icing",
+    category: 'cupcake_shop',
+    street: '95 Railroad Ave',
+    city: 'Danville',
+    state: 'CA',
+    lat: 37.82314,
+    lng: -122.00397,
+  },
   {
     id: 'scoopd-lanas-oakland',
     name: "Lana's",
