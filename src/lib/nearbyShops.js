@@ -1,4 +1,5 @@
-import { distanceMeters, formatDistance, searchNearbyParlors } from './parlorSearch'
+import { formatDistance } from './distanceUnits'
+import { distanceMeters, searchNearbyParlors } from './parlorSearch'
 import { getIceCreamLabel } from './iceCreamFilter'
 import { isSameMakerLocation } from './makerMatching'
 import { supabase } from './supabase'

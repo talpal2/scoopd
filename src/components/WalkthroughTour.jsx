@@ -20,7 +20,7 @@ export const TOUR_STOPS = [
     target: 'nearby-tab',
     screen: 'feed',
     title: 'Follow your cravings',
-    body: 'Nearby maps the ice cream within a mile or two. It asks for your location when you open it. Say no and you can type a city instead.',
+    body: 'Nearby maps the ice cream close to you. It asks for your location when you open it. Say no and you can type a city instead.',
   },
   {
     target: 'past-scoops-tab',

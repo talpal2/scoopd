@@ -17,8 +17,7 @@ import {
 } from 'lucide-react'
 import { DAIRY_FREE_NOTE, DEFAULT_TASTING_NOTES, VESSELS } from '../constants/iceCreamOptions'
 import { suggestTastingNotes } from '../lib/flavorNotes'
-import { formatBranchDistance } from '../lib/chainBranches'
-import { formatDistance } from '../lib/parlorSearch'
+import { formatDistance } from '../lib/distanceUnits'
 import {
   getSpotStreet,
   isSameMakerLocation,
@@ -546,7 +545,7 @@ function ShopDistance({ meters }) {
   if (meters == null) return null
   return (
     <span className="shrink-0 text-[13px] tabular-nums text-muted">
-      {formatBranchDistance(meters)}
+      {formatDistance(meters)}
     </span>
   )
 }
@@ -843,8 +842,8 @@ export function BranchNotice({ maker, check, switching = false, onSwitch }) {
         <div className="space-y-1">
           <p className="font-semibold">Is this the right {maker.name}?</p>
           <p>
-            You picked {getPlace(maker)}, {formatBranchDistance(pickedMeters)} from
-            you. There’s one {formatBranchDistance(branchMeters)} away at{' '}
+            You picked {getPlace(maker)}, {formatDistance(pickedMeters)} from
+            you. There’s one {formatDistance(branchMeters)} away at{' '}
             {branchAddress}.
           </p>
         </div>

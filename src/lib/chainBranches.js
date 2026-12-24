@@ -7,7 +7,7 @@ import {
   getSimilarityScore,
   isLikelySameShop,
 } from './makerMatching'
-import { formatDistance, geocodeLocationQuery } from './parlorSearch'
+import { geocodeLocationQuery } from './parlorSearch'
 
 const METERS_PER_MILE = 1609.344
 // Closer than this, the person is likely at the shop they picked
@@ -103,12 +103,4 @@ export async function findCloserBranch({ maker, makers, here, signal }) {
   const onMap = findClosest(await findBranchesOnMap(maker, here, signal), false)
   if (!saved || !onMap) return saved || onMap
   return onMap.branchMeters < saved.branchMeters ? onMap : saved
-}
-
-/** "0.4 mi", or "2,451 mi" without the decimals nobody needs. */
-export function formatBranchDistance(meters) {
-  const miles = meters / METERS_PER_MILE
-  return miles < 10
-    ? formatDistance(meters)
-    : `${Math.round(miles).toLocaleString('en-US')} mi`
 }

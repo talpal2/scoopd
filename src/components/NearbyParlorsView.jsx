@@ -5,13 +5,11 @@ import { MAP_CREDITS } from "../constants/mapCredits";
 import { LocateFixed, MapPin, Plus, Search } from "lucide-react";
 import { findNearbyShops } from "../lib/nearbyShops";
 import { geocodeLocationQuery } from "../lib/parlorSearch";
+import { getDistanceUnits } from "../lib/distanceUnits";
 import { rememberMyLocation } from "../lib/myLocation";
 
 const DEFAULT_CENTER = { lat: 40.1106, lng: -88.2073, label: "Champaign–Urbana, IL" };
-const RADIUS_OPTIONS = [
-  { label: "1 mi", meters: 1609 },
-  { label: "2 mi", meters: 3219 },
-];
+const RADIUS_OPTIONS = getDistanceUnits().radiusOptions;
 
 const MAX_DISPLAY_SPOTS = 30;
 
@@ -59,7 +57,7 @@ export default function NearbyParlorsView({
   const [center, setCenter] = useState(initialCenter || DEFAULT_CENTER);
   // Waits for the phone's location, so no lookup is spent on the default city
   const [readyToSearch, setReadyToSearch] = useState(Boolean(initialCenter));
-  const [radiusMeters, setRadiusMeters] = useState(3219);
+  const [radiusMeters, setRadiusMeters] = useState(RADIUS_OPTIONS[1].meters);
   const [searchQuery, setSearchQuery] = useState("");
   const [locationInput, setLocationInput] = useState("");
   const [locationSuggestions, setLocationSuggestions] = useState([]);
@@ -214,7 +212,7 @@ export default function NearbyParlorsView({
         setStatusMessage(
           nextResults.length > 0
             ? `Found ${nextResults.length} spot${nextResults.length === 1 ? "" : "s"}`
-            : "No matching ice cream parlors found in this radius. Try switching between 1 mi and 2 mi."
+            : `No matching ice cream parlors found in this radius. Try switching between ${RADIUS_OPTIONS[0].label} and ${RADIUS_OPTIONS[1].label}.`
         );
       } catch (err) {
         if (searchControllerRef.current !== controller) return;
@@ -469,7 +467,7 @@ export default function NearbyParlorsView({
             ? "Loading nearby ice cream spots..."
             : spots.length > 0
               ? "None of the shops here match that. Clear the box to see them all."
-              : "No spots to show right now. Try 2 mi, or search another area."}
+              : `No spots to show right now. Try ${RADIUS_OPTIONS[1].label}, or search another area.`}
         </div>
       ) : (
         <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-white shadow-xs">

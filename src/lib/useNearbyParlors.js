@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getCurrentCoords } from './myLocation'
+import { getDistanceUnits } from './distanceUnits'
 import { findNearbyShops } from './nearbyShops'
 
-const NEARBY_RADIUS_METERS = 3219
 const MAX_NEARBY_SPOTS = 12
 
 /**
@@ -37,7 +37,7 @@ export function useNearbyParlors() {
       setNearbyCoords(coords)
       const found = await findNearbyShops({
         ...coords,
-        radiusMeters: NEARBY_RADIUS_METERS,
+        radiusMeters: getDistanceUnits().radiusOptions[1].meters,
         signal: controller.signal,
       })
       if (controller.signal.aborted) return
@@ -47,7 +47,7 @@ export function useNearbyParlors() {
         loadedRef.current = true
       } else {
         setNearbyError(
-          'No parlors found within 2 miles. Search for yours by name.'
+          `No parlors found within ${getDistanceUnits().widestRadius}. Search for yours by name.`
         )
       }
     } catch (err) {
