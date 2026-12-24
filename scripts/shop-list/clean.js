@@ -1,4 +1,5 @@
 import { isIceCreamShop } from '../../src/lib/iceCreamFilter.js'
+import { ADDED_SHOPS, WRONG_LISTINGS } from './corrections.js'
 
 // Turns Overture's raw US places into the list the app searches: real, open ice
 // cream shops with a full address, each one once.
@@ -103,6 +104,11 @@ function toShop(raw) {
   return isIceCreamShop({ name: shop.name, categories: [shop.category] }) ? shop : null
 }
 
+/** The same name at the same address, whatever the pins on the map say. */
+function toListingKey({ name, street, city, state }) {
+  return [toNameKey(name), toAddressKey(street), toPlainText(city), state].join('|')
+}
+
 function getFirstWord({ name }) {
   return toPlainText(name).replace(/^(the|la|el) /, '').split(' ')[0]
 }
@@ -127,17 +133,25 @@ function toSearchText({ name, city, state }) {
   return ` ${toPlainText([name, city, state].join(' ')).replace(/ (and|n)(?= )/g, '')}`
 }
 
-/** The cleaned list. Of two copies of a shop, the one Overture trusts more stays. */
+/**
+ * The cleaned list, with our own corrections. Of two copies of a shop, the one
+ * Overture trusts more stays.
+ */
 export function cleanShops(rawPlaces) {
-  const shops = rawPlaces
+  const wrong = new Set(WRONG_LISTINGS.map(toListingKey))
+  const downloaded = rawPlaces
     .map(toShop)
-    .filter(Boolean)
+    .filter((shop) => shop && !wrong.has(toListingKey(shop)))
     .sort((a, b) => b.confidence - a.confidence || (a.id < b.id ? -1 : 1))
+  const shops = [...ADDED_SHOPS, ...downloaded]
 
   // Only shops in the same or the next square of about a mile can be copies
   const squares = new Map()
+  const listings = new Set()
   const kept = []
   for (const shop of shops) {
+    const listing = toListingKey(shop)
+    if (toAddressKey(shop.street) && listings.has(listing)) continue
     const x = Math.floor(shop.lng * 50)
     const y = Math.floor(shop.lat * 50)
     const keyed = { ...shop, nameKey: toNameKey(shop.name), addressKey: toAddressKey(shop.street) }
@@ -145,6 +159,7 @@ export function cleanShops(rawPlaces) {
       [-1, 0, 1].flatMap((dy) => squares.get(`${x + dx},${y + dy}`) || [])
     )
     if (nearby.some((other) => isSameShop(other, keyed))) continue
+    listings.add(listing)
     squares.set(`${x},${y}`, [...(squares.get(`${x},${y}`) || []), keyed])
     const { confidence: _, ...saved } = shop
     kept.push({ ...saved, search_text: toSearchText(shop) })

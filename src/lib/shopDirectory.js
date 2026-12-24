@@ -122,9 +122,9 @@ export async function searchListedShops(text, near, signal) {
         row.is_exact ||
         (!hasCloseMatch &&
           getSimilarityScore(
-          words.join(' '),
-          `${row.name} ${row.city}`.replace(/['’]/g, '')
-        ) >= MIN_MISSPELLING_SCORE)
+            words.join(' '),
+            `${row.name} ${row.city}`.replace(/['’]/g, '')
+          ) >= MIN_MISSPELLING_SCORE)
     )
     .map(toPlace)
 }
