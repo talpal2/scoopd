@@ -13,6 +13,8 @@ const COLUMNS = 'id, name, category, street, city, state, lat, lng'
 const METERS_PER_DEGREE = 111000
 // The map services shouldn't wait on a slow connection to the database
 const TIMEOUT_MS = 4000
+// A real match this close means the person didn't misspell anything
+const CLOSE_MATCH_METERS = 25 * 1609.344
 // "handles" is close enough to "Handel's", but "Handcrafted" isn't
 const MIN_MISSPELLING_SCORE = 0.65
 
@@ -81,13 +83,14 @@ function toPlace(row) {
     country: COUNTRY,
     lat: row.lat,
     lng: row.lng,
+    isListed: true,
     isExact: row.is_exact,
   }
 }
 
 /**
- * Listed shops matching a typed name, likely misspellings included. `isExact` is
- * false for those. `near` ({ lat, lng }) puts the closest first.
+ * Listed shops matching a typed name. When none are close by, likely misspellings
+ * are included, with `isExact` false. `near` ({ lat, lng }) puts the closest first.
  */
 export async function searchListedShops(text, near, signal) {
   // "Handel's" and "Ben & Jerry's" are listed as "handels" and "ben jerrys"
@@ -95,6 +98,7 @@ export async function searchListedShops(text, near, signal) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f'’]/g, '')
     .toLowerCase()
+    .replace(/\bicecream\b/g, 'ice cream')
     .split(/[^a-z0-9]+/)
     .filter((word) => word && word !== 'and' && word !== 'n')
   if (words.length === 0) return []
@@ -106,14 +110,21 @@ export async function searchListedShops(text, near, signal) {
     }),
     signal
   )
+  const hasCloseMatch = (rows || []).some(
+    (row) =>
+      near &&
+      row.is_exact &&
+      distanceMeters(near.lat, near.lng, row.lat, row.lng) <= CLOSE_MATCH_METERS
+  )
   return (rows || [])
     .filter(
       (row) =>
         row.is_exact ||
-        getSimilarityScore(
+        (!hasCloseMatch &&
+          getSimilarityScore(
           words.join(' '),
           `${row.name} ${row.city}`.replace(/['’]/g, '')
-        ) >= MIN_MISSPELLING_SCORE
+        ) >= MIN_MISSPELLING_SCORE)
     )
     .map(toPlace)
 }

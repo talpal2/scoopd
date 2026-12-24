@@ -1,5 +1,5 @@
 import { isSameShopName } from "./brandMatching";
-import { formatDistance } from "./distanceUnits";
+import { formatDistance, isInUS } from "./distanceUnits";
 import { distanceMeters } from "./geoDistance";
 import { getIceCreamLabel, isIceCreamShop } from "./iceCreamFilter";
 import { getSimilarityScore } from "./makerMatching";
@@ -39,6 +39,8 @@ const MAP_TYPING_PAUSE_MS = 400;
 // With this many of our listed shops matching this close, a name search skips the map
 const ENOUGH_CLOSE_MATCHES = 3;
 const CLOSE_MATCH_METERS = 25 * 1609.344;
+// Outside the US, for someone adding a scoop from a US trip
+const MAX_LISTED_ABROAD = 3;
 
 let geoapifyBlockedUntil = 0;
 
@@ -587,12 +589,19 @@ function normalizeNominatimItem(item, originLat, originLng, index) {
 const SAME_SHOP_METERS = 150;
 const SAME_SHOP_NAME_SCORE = 0.72;
 
-/** One shop from two sources, even when they spell its name a little differently. */
-function isRepeat(a, b, nameA, nameB) {
+/**
+ * One shop from two sources, even when they spell its name a little differently.
+ * Each is { name, street, lat, lng }.
+ */
+function isRepeat(a, b) {
+  if (distanceMeters(a.lat, a.lng, b.lat, b.lng) > SAME_SHOP_METERS) return false;
+  if (isSameShopName(a.name, b.name)) return true;
+  // "Sweet Scoops" and "Sweet Treats" can be neighbors, so a similar name also
+  // needs the same house number
+  const [numberA, numberB] = [a, b].map(({ street }) => parseInt(street, 10));
   return (
-    distanceMeters(a.lat, a.lng, b.lat, b.lng) <= SAME_SHOP_METERS &&
-    (isSameShopName(nameA, nameB) ||
-      getSimilarityScore(nameA, nameB) >= SAME_SHOP_NAME_SCORE)
+    numberA === numberB &&
+    getSimilarityScore(a.name, b.name) >= SAME_SHOP_NAME_SCORE
   );
 }
 
@@ -601,9 +610,7 @@ function mergeAndSortResults(...lists) {
   const combined = [];
 
   for (const item of lists.flat()) {
-    const repeat = combined.find((other) =>
-      isRepeat(other, item, other.name, item.name)
-    );
+    const repeat = combined.find((other) => isRepeat(other, item));
     if (!repeat) combined.push({ ...item });
     // Our own list has no opening hours, but the maps often do
     else repeat.openingHours ||= item.openingHours;
@@ -1164,7 +1171,8 @@ async function lookUpLocation(trimmed, signal, near, asYouType) {
 /**
  * Shops matching a typed name: our US list first, then the map's. The map isn't
  * asked when enough listed shops match close by. `onListed` gets the listed shops
- * right away when the map is still to be asked.
+ * right away when the map is still to be asked. Our list is US only, so elsewhere
+ * the map's shops come first and a few listed ones after them.
  */
 export async function searchPlacesByName(
   text,
@@ -1178,9 +1186,10 @@ export async function searchPlacesByName(
       distanceMeters(near.lat, near.lng, place.lat, place.lng) <=
         CLOSE_MATCH_METERS
   );
-  if (closeMatches.length >= ENOUGH_CLOSE_MATCHES) return listed;
+  const mapFirst = !isInUS();
+  if (!mapFirst && closeMatches.length >= ENOUGH_CLOSE_MATCHES) return listed;
 
-  if (listed.length > 0) onListed?.(listed);
+  if (!mapFirst && listed.length > 0) onListed?.(listed);
   if (asYouType) {
     await new Promise((resolve) => {
       setTimeout(resolve, MAP_TYPING_PAUSE_MS);
@@ -1189,9 +1198,24 @@ export async function searchPlacesByName(
       throw new DOMException("Search cancelled", "AbortError");
     }
   }
-  const onMap =
-    (await geocodeLocationQuery(text, signal, near, { asYouType })) || [];
+  let onMap;
+  try {
+    onMap =
+      (await geocodeLocationQuery(text, signal, near, { asYouType })) || [];
+  } catch (error) {
+    // Better the US shops than nothing
+    if (!mapFirst || signal?.aborted || listed.length === 0) throw error;
+    onMap = [];
+  }
   const isListed = (place) =>
-    listed.some((shop) => isRepeat(shop, place, shop.name, place.placeName));
-  return [...listed, ...onMap.filter((place) => !isListed(place))];
+    listed.some((shop) =>
+      isRepeat(
+        { ...shop, street: shop.streetAddress },
+        { ...place, name: place.placeName, street: place.streetAddress }
+      )
+    );
+  const onlyOnMap = onMap.filter((place) => !isListed(place));
+  if (!mapFirst || onlyOnMap.length === 0) return [...listed, ...onlyOnMap];
+  const exact = listed.filter((shop) => shop.isExact);
+  return [...onlyOnMap, ...exact.slice(0, MAX_LISTED_ABROAD)];
 }

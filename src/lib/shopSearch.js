@@ -15,19 +15,28 @@ const MAX_LISTED_SHOPS = 5
 const MAX_MORE_SHOPS = 3
 const NOTHING_FOUND = { spots: [], known: [] }
 
+// What people call big chains, by the letters alone ("B&J" is "bj")
+const NICKNAMES = { dq: 'Dairy Queen', bj: 'Ben & Jerry’s' }
+
 /** Lowercase words without accents or apostrophes, so "jerrys" finds "Jerry's". */
 function toSearchWords(value) {
   return String(value || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f'’]/g, '')
     .toLowerCase()
+    .replace(/\bicecream\b/g, 'ice cream')
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word && word !== 'and' && word !== 'n')
 }
 
+/** "dq" as "Dairy Queen"; anything else as typed. */
+function getFullName(query) {
+  return NICKNAMES[toSearchWords(query).join('')] || query
+}
+
 /** Saved shops with every typed word in their name, address or kind. */
 export function searchMakers(makers, query, getKindLabel) {
-  const words = toSearchWords(query)
+  const words = toSearchWords(getFullName(query))
   if (words.length === 0) return makers
   return makers.filter((m) => {
     const text = toSearchWords(
@@ -112,7 +121,10 @@ function sortPlaces(places, { makers, here, limit }) {
   return { spots: closest, known: [...known] }
 }
 
-/** `onFirst` gets the shops from our own list while the map is still being asked. */
+/**
+ * `onFirst` gets the shops from our own list while the map is still being asked,
+ * except outside the US, where the map's shops matter more.
+ */
 async function findShops({ query, makers, here, signal, onFirst }) {
   let listed = []
   let first = NOTHING_FOUND
@@ -126,13 +138,18 @@ async function findShops({ query, makers, here, signal, onFirst }) {
       onFirst(first)
     },
   })
+  // Sorted apart, so ice cream shops across the ocean don't push out a café nearby
   const more = sortPlaces(
-    places.filter((place) => !listed.includes(place)),
+    places.filter((place) => !place.isListed),
     { makers, here, limit: listed.length > 0 ? MAX_MORE_SHOPS : MAX_LISTED_SHOPS }
   )
+  const rest = sortPlaces(
+    places.filter((place) => place.isListed && !listed.includes(place)),
+    { makers, here, limit: MAX_LISTED_SHOPS }
+  )
   return {
-    spots: [...first.spots, ...more.spots],
-    known: [...new Set([...first.known, ...more.known])],
+    spots: [...first.spots, ...more.spots, ...rest.spots],
+    known: [...new Set([...first.known, ...more.known, ...rest.known])],
   }
 }
 
@@ -156,7 +173,7 @@ export function useShopSearch({
 }) {
   const [here, setHere] = useState(getLastArea)
   const [found, setFound] = useState({ query: '', isDone: true, ...NOTHING_FOUND })
-  const text = query.trim()
+  const text = getFullName(query.trim())
   const canSearchMap =
     isOpen && searchingMap && toSearchWords(text).join('').length >= MIN_MAP_LETTERS
 
