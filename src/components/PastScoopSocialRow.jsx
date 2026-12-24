@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { MessageCircle, Send } from 'lucide-react'
 import ScoopReactionButton from './ScoopReactionButton'
@@ -16,26 +16,41 @@ export default function PastScoopSocialRow({
   const [postingComment, setPostingComment] = useState(false)
   const [reacting, setReacting] = useState(false)
 
-  const reactions = Array.isArray(item.reactions) ? item.reactions : []
+  // Shows your tap right away, then what the database says
+  const [reactions, setReactions] = useState(item.reactions || [])
+  useEffect(() => {
+    setReactions(item.reactions || [])
+  }, [item.reactions])
+
   const comments = Array.isArray(item.comments) ? item.comments : []
   const hasScooped = Boolean(currentUserId) && reactions.some((r) => r.user_id === currentUserId)
 
   async function handleToggleScoop() {
     if (!currentUserId || reacting) return
     setReacting(true)
+    const previousReactions = reactions
+    setReactions(
+      hasScooped
+        ? reactions.filter((r) => r.user_id !== currentUserId)
+        : [...reactions, { id: 'just-tapped', user_id: currentUserId }]
+    )
     try {
-      if (hasScooped) {
-        await supabase
-          .from('reactions')
-          .delete()
-          .eq('checkin_id', item.id)
-          .eq('user_id', currentUserId)
-      } else {
-        await supabase
-          .from('reactions')
-          .insert({ checkin_id: item.id, user_id: currentUserId })
+      const { error } = hasScooped
+        ? await supabase
+            .from('reactions')
+            .delete()
+            .eq('checkin_id', item.id)
+            .eq('user_id', currentUserId)
+        : await supabase
+            .from('reactions')
+            .insert({ checkin_id: item.id, user_id: currentUserId })
+      if (error) {
+        setReactions(previousReactions)
+        return
       }
       if (onMutated) onMutated()
+    } catch {
+      setReactions(previousReactions)
     } finally {
       setReacting(false)
     }

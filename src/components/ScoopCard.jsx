@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getCheckInStyles, getFlavorSummary, getStyleLabel } from '../lib/flavorBreakdown'
-import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from './LogScoopModal'
+import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from '../lib/checkInPlace'
 import { FlavorList, RatingPill } from './FlavorDisplay'
 import VesselPicture from './VesselPicture'
 import ScoopReactionButton from './ScoopReactionButton'
@@ -84,7 +84,7 @@ function normalizeInitialTags(item) {
     .filter(Boolean)
 }
 
-export default function ScoopCard({
+function ScoopCard({
   item,
   flavorStats,
   badgesByCheckInId = null,
@@ -377,7 +377,9 @@ export default function ScoopCard({
             <img
               src={item.profiles.avatar_url}
               alt=""
-              className="h-10 w-10 rounded-full object-cover"
+              loading="lazy"
+              decoding="async"
+              className="h-10 w-10 rounded-full bg-pink-100 object-cover"
             />
           ) : (
             <span className="flex h-10 w-10 items-center justify-center rounded-full bg-pink-100 text-base font-bold text-pink-800">
@@ -458,9 +460,11 @@ export default function ScoopCard({
           <img
             src={item.photo_url}
             alt={scoopTitle}
+            loading="lazy"
+            decoding="async"
             onClick={handleOpenPhoto}
             title="Click to view full photo"
-            className={`w-full cursor-zoom-in rounded-2xl object-cover ${
+            className={`w-full cursor-zoom-in rounded-2xl bg-blush object-cover ${
               inPopout ? 'max-h-80' : 'h-56'
             }`}
           />
@@ -834,3 +838,6 @@ export default function ScoopCard({
     </>
   )
 }
+
+// Skips redrawing every card in the Feed when something else on the screen changes
+export default memo(ScoopCard)

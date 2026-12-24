@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAll'
+import { readSavedCopy, writeSavedCopy } from '../lib/savedCopy'
 import { Search } from 'lucide-react'
 import { FollowButton, PersonRow } from './PersonRow'
 
@@ -11,9 +12,9 @@ export default function FriendsView({
   onSelectUser,
   refreshKey = 0,
 }) {
-  const [profiles, setProfiles] = useState([])
+  const [profiles, setProfiles] = useState(() => readSavedCopy(userId, 'people') || [])
   const [query, setQuery] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(profiles.length === 0)
   const [busyId, setBusyId] = useState(null)
 
   useEffect(() => {
@@ -29,7 +30,10 @@ export default function FriendsView({
         .order('username', { ascending: true })
         .order('id')
     )
-    if (data) setProfiles(data)
+    if (data) {
+      setProfiles(data)
+      writeSavedCopy(userId, 'people', data)
+    }
     setLoading(false)
   }
 

@@ -1,3 +1,7 @@
+// How long a phone may keep a photo: a year. Every upload gets a new name, so a
+// saved photo is never out of date.
+export const PHOTO_CACHE_SECONDS = '31536000'
+
 export async function compressScoopImage(file, maxWidth = 1080, quality = 0.78) {
   if (!file || !file.type.startsWith('image/')) return null
 

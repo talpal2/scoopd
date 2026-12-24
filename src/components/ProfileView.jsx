@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { fetchAllByIds, fetchAllRows } from '../lib/fetchAll'
+import { fetchAllRows } from '../lib/fetchAll'
+import { readOpenedProfile, readSavedCopy, rememberOpenedProfile } from '../lib/savedCopy'
 import {
   getCheckInFlavorEntries,
   getCheckInStyles,
@@ -11,7 +12,7 @@ import {
 } from '../lib/flavorBreakdown'
 import { computeCheckInBadgeMap } from '../lib/badgeAttribution'
 import { evaluateBadges, getBadgeUnlockKey } from '../lib/badges'
-import { isCheckInAtHome } from './LogScoopModal'
+import { isCheckInAtHome } from '../lib/checkInPlace'
 import BadgesSection from './BadgesSection'
 import EditCheckInModal from './EditCheckInModal'
 import FollowingListModal from './FollowingListModal'
@@ -29,6 +30,19 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react'
+
+// How many Past Scoops cards to draw at a time. More are added as you scroll.
+const PAST_SCOOPS_STEP = 30
+
+// Reactions and comments load after the scoops, so carry over the ones already known
+function keepSocial(rows, knownRows) {
+  const known = new Map(knownRows.map((row) => [row.id, row]))
+  return rows.map((row) => ({
+    ...row,
+    reactions: known.get(row.id)?.reactions,
+    comments: known.get(row.id)?.comments,
+  }))
+}
 
 const RATING_BUCKETS = Array.from({ length: 11 }, (_, idx) => (idx * 0.5).toFixed(1))
 
@@ -102,14 +116,30 @@ export default function ProfileView({
 }) {
   const isOwnProfile = !currentUserId || userId === currentUserId
 
-  const [viewedProfile, setViewedProfile] = useState(profile || null)
-  const [loadingProfile, setLoadingProfile] = useState(!profile)
-  const [theirFollowingCount, setTheirFollowingCount] = useState(0)
-  const [followersCount, setFollowersCount] = useState(0)
+  // What this profile showed last time, to look at while the newest loads.
+  // `App.jsx` gives each member their own ProfileView, so this never shows someone else.
+  const [lastSeen] = useState(() => readOpenedProfile(userId))
+
+  const [viewedProfile, setViewedProfile] = useState(
+    () =>
+      profile ||
+      lastSeen?.profile ||
+      // The Friends list already has their name and picture
+      readSavedCopy(currentUserId, 'people')?.find((person) => person.id === userId) ||
+      null
+  )
+  const [loadingProfile, setLoadingProfile] = useState(!viewedProfile)
+  // Null until known, so a number never shows as 0 and then jumps
+  const [theirFollowingCount, setTheirFollowingCount] = useState(lastSeen?.followingCount ?? null)
+  const [followersCount, setFollowersCount] = useState(lastSeen?.followersCount ?? null)
   const [followModalMode, setFollowModalMode] = useState(null) // null | 'following' | 'followers'
   const [reactionsTarget, setReactionsTarget] = useState(null)
-  const [localReactionsGivenCount, setLocalReactionsGivenCount] = useState(0)
-  const [localCommentsGivenCount, setLocalCommentsGivenCount] = useState(0)
+  const [localReactionsGivenCount, setLocalReactionsGivenCount] = useState(
+    lastSeen?.reactionsGivenCount ?? 0
+  )
+  const [localCommentsGivenCount, setLocalCommentsGivenCount] = useState(
+    lastSeen?.commentsGivenCount ?? 0
+  )
   const [badgeRefreshVersion, setBadgeRefreshVersion] = useState(0)
 
   const [profileTab, setProfileTab] = useState('overview')
@@ -126,8 +156,14 @@ export default function ProfileView({
   const [onlyWithPhotos, setOnlyWithPhotos] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
 
-  const [userCheckIns, setUserCheckIns] = useState([])
-  const [loadingScoops, setLoadingScoops] = useState(false)
+  const [userCheckIns, setUserCheckIns] = useState(() =>
+    isOwnProfile && ownCheckIns?.length > 0
+      ? keepSocial(ownCheckIns, lastSeen?.checkIns || [])
+      : lastSeen?.checkIns || []
+  )
+  const [scoopsLoaded, setScoopsLoaded] = useState(userCheckIns.length > 0)
+  const [loadingScoops, setLoadingScoops] = useState(true)
+  const [shownScoops, setShownScoops] = useState(PAST_SCOOPS_STEP)
   const [editingScoop, setEditingScoop] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
 
@@ -143,20 +179,25 @@ export default function ProfileView({
   }, [followingIds.length])
 
   useEffect(() => {
-    setSelectedStackBucket(null)
-    setProfileTab('overview')
-    setFollowModalMode(null)
-    setReactionsTarget(null)
-    setShowFilters(false)
-    setSearchQuery('')
-    setMinRating('all')
-    setMakerFilter('all')
-    setVesselFilter('all')
-    setStyleFilter('all')
-    setNoteFilter('all')
-    setComboOnly(false)
-    setOnlyWithPhotos(false)
-  }, [userId])
+    if (!scoopsLoaded || !viewedProfile) return
+    rememberOpenedProfile(userId, {
+      profile: viewedProfile,
+      checkIns: userCheckIns,
+      followingCount: theirFollowingCount,
+      followersCount,
+      reactionsGivenCount: localReactionsGivenCount,
+      commentsGivenCount: localCommentsGivenCount,
+    })
+  }, [
+    userId,
+    scoopsLoaded,
+    viewedProfile,
+    userCheckIns,
+    theirFollowingCount,
+    followersCount,
+    localReactionsGivenCount,
+    localCommentsGivenCount,
+  ])
 
   const loadFollowCounts = useCallback(async () => {
     if (!userId) return
@@ -260,6 +301,29 @@ export default function ProfileView({
     const seq = ++loadSeqRef.current
     setLoadingScoops(true)
 
+    // Asked for at the same time as the scoops, so there's one wait instead of three
+    const socialRequest = Promise.all([
+      fetchAllRows(() =>
+        supabase
+          .from('reactions')
+          .select('id, checkin_id, user_id, check_ins!inner()')
+          .eq('check_ins.user_id', userId)
+          .order('id')
+      ),
+      fetchAllRows(() =>
+        supabase
+          .from('comments')
+          .select(
+            'id, checkin_id, user_id, body, created_at, check_ins!inner(), profiles (id, username, display_name)'
+          )
+          .eq('check_ins.user_id', userId)
+          .order('created_at', { ascending: true })
+          .order('id')
+      ),
+    ])
+    // If the scoops fail first, nothing is left waiting for this
+    socialRequest.catch(() => {})
+
     try {
       let baseRows = null
       const latestOwn = ownCheckInsRef.current
@@ -290,65 +354,31 @@ export default function ProfileView({
       if (seq !== loadSeqRef.current) return
 
       if (Array.isArray(baseRows)) {
+        setScoopsLoaded(true)
         if (baseRows.length === 0) {
           setUserCheckIns([])
           setBadgeRefreshVersion((v) => v + 1)
           return
         }
 
-        const [reactionsRes, commentsRes] = await Promise.all([
-          fetchAllRows(() =>
-            supabase
-              .from('reactions')
-              .select('id, checkin_id, user_id, check_ins!inner()')
-              .eq('check_ins.user_id', userId)
-              .order('id')
-          ),
-          fetchAllRows(() =>
-            supabase
-              .from('comments')
-              .select('id, checkin_id, user_id, body, created_at, check_ins!inner()')
-              .eq('check_ins.user_id', userId)
-              .order('created_at', { ascending: true })
-              .order('id')
-          ),
-        ])
+        setUserCheckIns((prev) => keepSocial(baseRows, prev))
 
+        const [reactionsRes, commentsRes] = await socialRequest
         if (seq !== loadSeqRef.current) return
-
-        const commentRows = Array.isArray(commentsRes.data) ? commentsRes.data : []
-        const commenterIds = Array.from(
-          new Set(commentRows.map((c) => c.user_id).filter(Boolean))
-        )
-
-        let profileById = new Map()
-        if (commenterIds.length > 0) {
-          const { data: profilesData } = await fetchAllByIds(commenterIds, (ids) =>
-            supabase
-              .from('profiles')
-              .select('id, username, display_name')
-              .in('id', ids)
-              .order('id')
-          )
-          profileById = new Map((profilesData || []).map((p) => [p.id, p]))
-        }
-
-        if (seq !== loadSeqRef.current) return
+        // Keep what is showing if these couldn't load, rather than showing none
+        if (reactionsRes.error || commentsRes.error) return
 
         const reactionsByCheckIn = new Map()
-        for (const r of reactionsRes.data || []) {
+        for (const r of reactionsRes.data) {
           const list = reactionsByCheckIn.get(r.checkin_id) || []
           list.push(r)
           reactionsByCheckIn.set(r.checkin_id, list)
         }
 
         const commentsByCheckIn = new Map()
-        for (const c of commentRows) {
+        for (const c of commentsRes.data) {
           const list = commentsByCheckIn.get(c.checkin_id) || []
-          list.push({
-            ...c,
-            profiles: profileById.get(c.user_id) || null,
-          })
+          list.push(c)
           commentsByCheckIn.set(c.checkin_id, list)
         }
 
@@ -395,7 +425,8 @@ export default function ProfileView({
     if (!checkIns) return
   }, [checkIns])
 
-  const effectiveFollowingCount = isOwnProfile ? followingCountRef.current : theirFollowingCount
+  const shownFollowingCount = isOwnProfile ? followingCountRef.current : theirFollowingCount
+  const effectiveFollowingCount = shownFollowingCount ?? 0
   const effectiveReactionsGivenCount =
     isOwnProfile && typeof propReactionsGivenCount === 'number'
       ? propReactionsGivenCount
@@ -434,12 +465,28 @@ export default function ProfileView({
     [evaluatedBadges, seenBadgeSet]
   )
 
+  // Adds more cards a screen or two before you reach the end of the list
+  const moreScoopsRef = useCallback((marker) => {
+    if (!marker) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShownScoops((count) => count + PAST_SCOOPS_STEP)
+        }
+      },
+      { rootMargin: '1200px' }
+    )
+    observer.observe(marker)
+    return () => observer.disconnect()
+  }, [])
+
   function handleOpenScoop(item) {
     // The app already knows the badges on your own scoops
     const badges = isOwnProfile
       ? undefined
       : computeCheckInBadgeMap(userCheckIns).get(item.id) || []
-    onOpenCheckIn?.(item.id, badges)
+    // Everything on the card is already here, so the pop-out can open without waiting
+    onOpenCheckIn?.(item.id, badges, { ...item, profiles: viewedProfile, check_in_tags: [] })
   }
 
   async function handleDeleteScoop(scoopId) {
@@ -689,11 +736,11 @@ export default function ProfileView({
           >
             <div className="grid grid-cols-4 text-center">
               {[
-                { label: 'Scoops', value: userCheckIns.length, onOpen: () => setProfileTab('history') },
+                { label: 'Scoops', value: scoopsLoaded ? userCheckIns.length : null, onOpen: () => setProfileTab('history') },
                 { label: 'Average', value: avgRating },
                 {
                   label: 'Following',
-                  value: effectiveFollowingCount,
+                  value: shownFollowingCount,
                   onOpen: () => setFollowModalMode('following'),
                 },
                 {
@@ -711,7 +758,7 @@ export default function ProfileView({
                     className={`rounded-xl py-1 ${onOpen ? 'transition hover:bg-cream' : ''}`}
                   >
                     <span className="block text-[19px] font-bold tabular-nums text-ink">
-                      {typeof value === 'number' ? value.toLocaleString('en-US') : value}
+                      {typeof value === 'number' ? value.toLocaleString('en-US') : value ?? '–'}
                     </span>
                     <span className="block text-xs text-muted">{label}</span>
                   </Tag>
@@ -1055,7 +1102,7 @@ export default function ProfileView({
             </div>
           ) : (
             <div className="space-y-3">
-              {sortedCheckIns.map((item) => {
+              {sortedCheckIns.slice(0, shownScoops).map((item) => {
                 const { flavors, ratedSeparately, isCombo, rating, title } = getFlavorSummary(item)
 
                 return (
@@ -1094,6 +1141,11 @@ export default function ProfileView({
                   />
                 )
               })}
+              {shownScoops < sortedCheckIns.length && (
+                <div ref={moreScoopsRef} className="py-4 text-center text-sm text-muted">
+                  Loading more scoops...
+                </div>
+              )}
             </div>
           )}
         </section>

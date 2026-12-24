@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Home, MapPin, Plus, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAll'
-import { compressScoopImage } from '../lib/imageUtils'
+import { compressScoopImage, PHOTO_CACHE_SECONDS } from '../lib/imageUtils'
 import {
   geocodeLocationQuery,
   reverseGeocodeAddress,
@@ -45,17 +45,9 @@ import {
   formatStoreAddress,
   getDefaultAtHomeVessel,
   hasValidCoords,
-  isCheckInAtHome,
   parseCityAndCountry,
   sanitizeRating,
 } from './ScoopModalShared'
-
-export {
-  SCOOPD_AT_HOME_LABEL,
-  HOMEMADE_MAKER_NAME,
-  isCheckInAtHome,
-  formatStoreAddress,
-}
 
 function createFlavorEntry(overrides = {}) {
   return {
@@ -1331,7 +1323,7 @@ export default function LogScoopModal({
         const filePath = `${userId}/${Date.now()}-${compressed.name}`
         const { error: uploadError } = await supabase.storage
           .from('scoop-photos')
-          .upload(filePath, compressed)
+          .upload(filePath, compressed, { cacheControl: PHOTO_CACHE_SECONDS })
         if (uploadError) throw uploadError
 
         const { data: publicUrlData } = supabase.storage
