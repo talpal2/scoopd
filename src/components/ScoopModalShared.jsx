@@ -516,7 +516,10 @@ export function NearbyParlorsPicker({
   )
 }
 
-/** A shop from the map that isn't saved yet. Picking it saves it. */
+/**
+ * A shop from the map that isn't saved yet. Looks like the saved ones on purpose:
+ * whether a shop is saved makes no difference to the person. Picking it saves it.
+ */
 function MapShopRow({ spot, adding, disabled, onPick }) {
   return (
     <button
@@ -527,11 +530,10 @@ function MapShopRow({ spot, adding, disabled, onPick }) {
     >
       <div className="min-w-0">
         <p className="text-[15px] font-semibold text-ink truncate">{spot.name}</p>
-        <p className="text-[13px] font-semibold text-berry">
-          {adding ? 'Adding...' : 'New to Scoop’d'}
-        </p>
-        <p className="text-[13px] text-muted mt-0.5">
-          {[getSpotStreet(spot), spot.city, spot.region].filter(Boolean).join(', ')}
+        <p className="text-[13px] text-muted">
+          {adding
+            ? 'Selecting...'
+            : [getSpotStreet(spot), spot.city, spot.region].filter(Boolean).join(', ')}
         </p>
       </div>
       <ShopDistance meters={spot.distanceMeters} />
@@ -695,6 +697,14 @@ export function MakerCombobox({
                 const isSelected = m.id === selectedMakerId
                 const addrText = isAtHome ? '' : formatStoreAddress(m)
                 const scoopCount = scoopCounts[m.id] || 0
+                const details = [
+                  (isAtHome || m.type === 'packaged_brand') &&
+                    formatMakerTypeLabel(m.type),
+                  scoopCount > 0 &&
+                    `${scoopCount} ${scoopCount === 1 ? 'scoop' : 'scoops'}`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
                 const isBranch = Boolean(m.parent_maker_id)
                 const branchLabel = isBranch
                   ? [m.city, m.address].filter(Boolean).join(' • ') || 'Branch'
@@ -715,15 +725,9 @@ export function MakerCombobox({
                           <p className="text-[15px] font-semibold text-ink truncate">
                             {m.name}
                           </p>
-                          <p className="text-[13px] text-muted">
-                            {[
-                              formatMakerTypeLabel(m.type),
-                              isBranch && 'Branch',
-                              `${scoopCount} ${scoopCount === 1 ? 'scoop' : 'scoops'}`,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </p>
+                          {details && (
+                            <p className="text-[13px] text-muted">{details}</p>
+                          )}
                           {addrText ? (
                             <p className="text-[13px] text-muted mt-0.5">
                               {addrText}
@@ -743,11 +747,6 @@ export function MakerCombobox({
                             <p className="text-[15px] font-semibold text-ink truncate">
                               {m.name}
                             </p>
-                            {!isAtHome && isBranch && (
-                              <span className="text-[13px] text-muted shrink-0">
-                                Branch
-                              </span>
-                            )}
                           </div>
                           {(addrText || (!isAtHome && branchLabel)) && (
                             <p className="text-[13px] text-muted">
@@ -767,8 +766,8 @@ export function MakerCombobox({
             ) : loadingMap ? null : (
               <div className="px-4 py-3 text-muted">
                 {showRichMeta
-                  ? `No saved ${isAtHome ? 'brands' : 'locations'} matching "${searchQuery.trim()}".`
-                  : `No matching saved ${isAtHome ? 'brands' : 'places'}.`}
+                  ? `No ${isAtHome ? 'brands' : 'shops'} found for "${searchQuery.trim()}".`
+                  : `No ${isAtHome ? 'brands' : 'shops'} found.`}
               </div>
             )}
 
