@@ -1145,7 +1145,7 @@ export default function LogScoopModal({
     if (
       needsAddress &&
       !confirmedNew &&
-      finder.checkDuplicates({ candidate, makers, spots: nearbyParlors })
+      (await finder.checkDuplicates({ candidate, makers, spots: nearbyParlors }))
     ) {
       return
     }

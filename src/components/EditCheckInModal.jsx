@@ -842,7 +842,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     if (
       needsAddress &&
       !confirmedNew &&
-      finder.checkDuplicates({ candidate, makers, spots: nearbyParlors })
+      (await finder.checkDuplicates({ candidate, makers, spots: nearbyParlors }))
     ) {
       return
     }

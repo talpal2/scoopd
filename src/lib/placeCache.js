@@ -5,7 +5,7 @@ import { distanceMeters } from './geoDistance'
 
 // Raise this when the saved format or the ice cream filter changes, so results
 // saved under the old rules aren't shown.
-const STORAGE_PREFIX = 'scoopd_places_v1_'
+const STORAGE_PREFIX = 'scoopd_places_v2_'
 const SAME_AREA_METERS = 200
 
 const memory = new Map()

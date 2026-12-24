@@ -6,7 +6,7 @@ import {
   getSimilarityScore,
   isLikelySameShop,
 } from './makerMatching'
-import { geocodeLocationQuery } from './parlorSearch'
+import { searchPlacesByName } from './parlorSearch'
 
 const METERS_PER_MILE = 1609.344
 // Closer than this, the person is likely at the shop they picked
@@ -37,9 +37,9 @@ function getSavedBranches(maker, makers) {
   )
 }
 
-/** Branches on the map that nobody has saved yet. A lookup by name is one credit. */
+/** Branches nobody has saved yet, from our US list and the map (one credit at most). */
 async function findBranchesOnMap(maker, here, signal) {
-  const places = (await geocodeLocationQuery(maker.name, signal, here)) || []
+  const places = await searchPlacesByName(maker.name, { signal, near: here })
   return places
     .filter(
       (place) =>

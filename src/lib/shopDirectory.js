@@ -1,0 +1,119 @@
+import { formatDistance } from './distanceUnits'
+import { distanceMeters } from './geoDistance'
+import { getIceCreamLabel } from './iceCreamFilter'
+import { getSimilarityScore } from './makerMatching'
+import { supabase } from './supabase'
+
+// Our own copy of Overture's US ice cream shops, in the `shop_directory` table.
+// scripts/shop-list cleans and refreshes it. Outside the US it finds nothing, and
+// the map services do the work.
+
+const COUNTRY = 'United States'
+const COLUMNS = 'id, name, category, street, city, state, lat, lng'
+const METERS_PER_DEGREE = 111000
+// The map services shouldn't wait on a slow connection to the database
+const TIMEOUT_MS = 4000
+// "handles" is close enough to "Handel's", but "Handcrafted" isn't
+const MIN_MISSPELLING_SCORE = 0.65
+
+/** The rows, or null if the database didn't answer. */
+async function getRows(query, signal) {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS)
+  const { data, error } = await query.abortSignal(
+    signal ? AbortSignal.any([signal, timeout]) : timeout
+  )
+  if (signal?.aborted) throw new DOMException('Search cancelled', 'AbortError')
+  return error ? null : data
+}
+
+/** Listed shops around a point, nearest first, or null if there's no answer. */
+export async function findListedShops({ lat, lng, radiusMeters, signal }) {
+  const latRange = radiusMeters / METERS_PER_DEGREE
+  const lngRange = latRange / Math.max(Math.cos((lat * Math.PI) / 180), 0.01)
+  const rows = await getRows(
+    supabase
+      .from('shop_directory')
+      .select(COLUMNS)
+      .gte('lat', lat - latRange)
+      .lte('lat', lat + latRange)
+      .gte('lng', lng - lngRange)
+      .lte('lng', lng + lngRange),
+    signal
+  )
+  return (
+    rows &&
+    rows
+      .map((row) => {
+        const meters = distanceMeters(lat, lng, row.lat, row.lng)
+        return {
+          id: row.id,
+          name: row.name,
+          category: getIceCreamLabel({ name: row.name, categories: [row.category] }),
+          sourceLabel: 'Shop',
+          lat: row.lat,
+          lng: row.lng,
+          street: row.street,
+          city: row.city,
+          region: row.state,
+          country: COUNTRY,
+          address: [row.street, row.city, row.state].join(', '),
+          openingHours: '',
+          distanceMeters: meters,
+          distanceLabel: formatDistance(meters),
+        }
+      })
+      .filter((shop) => shop.distanceMeters <= radiusMeters)
+      .sort((a, b) => a.distanceMeters - b.distanceMeters)
+  )
+}
+
+/** Same format as the map's results, so both can go in one list. */
+function toPlace(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    placeName: row.name,
+    categories: [row.category],
+    label: [row.name, row.street, row.city, row.state, COUNTRY].join(', '),
+    streetAddress: row.street,
+    city: row.city,
+    state: row.state,
+    country: COUNTRY,
+    lat: row.lat,
+    lng: row.lng,
+    isExact: row.is_exact,
+  }
+}
+
+/**
+ * Listed shops matching a typed name, likely misspellings included. `isExact` is
+ * false for those. `near` ({ lat, lng }) puts the closest first.
+ */
+export async function searchListedShops(text, near, signal) {
+  // "Handel's" and "Ben & Jerry's" are listed as "handels" and "ben jerrys"
+  const words = text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f'’]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word && word !== 'and' && word !== 'n')
+  if (words.length === 0) return []
+  const rows = await getRows(
+    supabase.rpc('search_shop_directory', {
+      query: words.join(' '),
+      near_lat: near?.lat ?? null,
+      near_lng: near?.lng ?? null,
+    }),
+    signal
+  )
+  return (rows || [])
+    .filter(
+      (row) =>
+        row.is_exact ||
+        getSimilarityScore(
+          words.join(' '),
+          `${row.name} ${row.city}`.replace(/['’]/g, '')
+        ) >= MIN_MISSPELLING_SCORE
+    )
+    .map(toPlace)
+}

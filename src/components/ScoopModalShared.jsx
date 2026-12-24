@@ -795,7 +795,7 @@ export function MakerCombobox({
 
             {loadingMap && (
               <p className="px-4 py-3 flex items-center gap-2 text-muted">
-                <Loader2 className="w-4 h-4 animate-spin" /> Looking on the map...
+                <Loader2 className="w-4 h-4 animate-spin" /> Looking for shops...
               </p>
             )}
             {shops.length > 0 ? (
@@ -908,7 +908,8 @@ export function MakerCombobox({
               </div>
             )}
 
-            {onStartNewMaker && (
+            {/* Adding one by hand is for when the search has finished without it */}
+            {onStartNewMaker && !loadingMap && (
               <button
                 type="button"
                 onClick={() => onStartNewMaker(newName)}

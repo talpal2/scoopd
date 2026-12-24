@@ -5,13 +5,16 @@ import {
   distanceMeters,
   geocodeLocationQuery,
   reverseGeocodeAddress,
+  searchPlacesByName,
 } from './parlorSearch'
+import { searchListedShops } from './shopDirectory'
 import {
   buildAddressPreview,
   canCompareStreet,
   findLikelyDuplicates,
   getAddressDifference,
   getSpotStreet,
+  isLikelySameShop,
   isSameMakerLocation,
   isSameStreet,
   normalizeLocationKey,
@@ -136,19 +139,19 @@ export function useParlorFinder() {
       const savedMakers = makers.filter(
         (m) => m.address && m.name.toLowerCase().includes(query.toLowerCase())
       )
-      const places = await geocodeLocationQuery(query, controller.signal, near)
+      const places = await searchPlacesByName(query, { signal: controller.signal, near })
       if (controller.signal.aborted) return
 
       const found = [
         ...savedMakers.map(toSavedMatch),
-        ...(places || [])
+        ...places
           .map(toPlaceMatch)
           .filter(
             (place) =>
               place &&
               couldSellIceCream(place) &&
               !savedMakers.some((m) =>
-                isSameMakerLocation(m, { ...place, address: place.street })
+                isLikelySameShop(m, { ...place, address: place.street })
               )
           )
           // Ice cream shops first, then other places that sell food
@@ -207,12 +210,19 @@ export function useParlorFinder() {
   }
 
   /** Shows parlors the typed one may already be. True if there are any. */
-  function checkDuplicates({ candidate, makers = [], spots = [] }) {
+  async function checkDuplicates({ candidate, makers = [], spots = [] }) {
     const savedPlaces = makers.filter(
       (m) => m.address && m.type !== 'packaged_brand'
     )
     const exact = savedPlaces.find((m) => isSameMakerLocation(m, candidate))
-    const unsaved = [...spots.map(toSpotMatch), ...matches]
+    const listed = exact
+      ? []
+      : await searchListedShops(`${candidate.name} ${candidate.city}`).catch(() => [])
+    const unsaved = [
+      ...listed.map(toPlaceMatch),
+      ...spots.map(toSpotMatch),
+      ...matches,
+    ]
       .filter((spot) => spot && !spot.maker)
       .map((spot) => ({ ...spot, address: spot.street }))
       .filter(

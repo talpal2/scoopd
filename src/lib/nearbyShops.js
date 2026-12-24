@@ -1,7 +1,7 @@
 import { formatDistance } from './distanceUnits'
 import { distanceMeters, searchNearbyParlors } from './parlorSearch'
 import { getIceCreamLabel } from './iceCreamFilter'
-import { isSameMakerLocation } from './makerMatching'
+import { isLikelySameShop } from './makerMatching'
 import { supabase } from './supabase'
 
 const METERS_PER_DEGREE = 111000
@@ -65,7 +65,7 @@ async function loadLoggedParlors({ lat, lng, radiusMeters, signal }) {
 
 function isSameShop(a, b) {
   const [first, second] = [a, b].map((spot) => ({ ...spot, address: spot.street }))
-  return isSameMakerLocation(first, second)
+  return isLikelySameShop(first, second)
 }
 
 /**

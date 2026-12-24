@@ -1,7 +1,9 @@
+import { isSameShopName } from "./brandMatching";
 import { formatDistance } from "./distanceUnits";
 import { distanceMeters } from "./geoDistance";
 import { getIceCreamLabel, isIceCreamShop } from "./iceCreamFilter";
 import { createAreaCache, createTextCache } from "./placeCache";
+import { findListedShops, searchListedShops } from "./shopDirectory";
 
 export { distanceMeters };
 
@@ -30,6 +32,9 @@ const MIN_PRIMARY_PARLOR_RESULTS = 5;
 const MIN_RESULTS_WITHOUT_OVERTURE = 3;
 const ENOUGH_PARLOR_RESULTS = 8;
 const OVERPASS_HEAD_START_MS = 2500;
+// With this many of our listed shops matching this close, a name search skips the map
+const ENOUGH_CLOSE_MATCHES = 3;
+const CLOSE_MATCH_METERS = 25 * 1609.344;
 
 let geoapifyBlockedUntil = 0;
 
@@ -575,21 +580,22 @@ function normalizeNominatimItem(item, originLat, originLng, index) {
   };
 }
 
-const SAME_SHOP_METERS = 100;
+const SAME_SHOP_METERS = 150;
 
 /** Joins lists from different maps, keeping the first copy of each shop. */
 function mergeAndSortResults(...lists) {
   const combined = [];
 
   for (const item of lists.flat()) {
-    const name = item.name.toLowerCase().trim();
-    const isRepeat = combined.some(
+    const repeat = combined.find(
       (other) =>
-        other.name.toLowerCase().trim() === name &&
+        isSameShopName(other.name, item.name) &&
         distanceMeters(other.lat, other.lng, item.lat, item.lng) <=
           SAME_SHOP_METERS
     );
-    if (!isRepeat) combined.push(item);
+    if (!repeat) combined.push({ ...item });
+    // Our own list has no opening hours, but the maps often do
+    else repeat.openingHours ||= item.openingHours;
   }
 
   return combined.sort((a, b) => a.distanceMeters - b.distanceMeters);
@@ -635,24 +641,28 @@ export async function searchNearbyParlors({
 
   const search = { lat, lng, radiusMeters: SEARCH_RADIUS_METERS, signal };
 
-  // 1. Geoapify, with 3,000 free credits a day
-  let geoapifyShops = null;
-  try {
-    geoapifyShops = await queryGeoapifyPlaces(search);
-  } catch (err) {
-    if (err?.name === "AbortError" && signal?.aborted) throw err;
+  // 1. Our own list of US shops, and Geoapify with 3,000 free credits a day
+  const [listedShops, geoapifyShops] = await Promise.all([
+    findListedShops(search),
+    queryGeoapifyPlaces(search).catch(() => null),
+  ]);
+  if (signal?.aborted) {
+    throw new DOMException("Search cancelled", "AbortError");
   }
+  let shops = mergeAndSortResults(listedShops || [], geoapifyShops || []);
 
-  // 2. The free OpenStreetMap services, when Geoapify finds too few
+  // 2. The free OpenStreetMap services, when those find too few
   let osm = { shops: [], answered: false };
-  if ((geoapifyShops?.length || 0) < MIN_PRIMARY_PARLOR_RESULTS) {
-    osm = await queryOpenStreetMap(search, geoapifyShops?.length || 0);
+  if (shops.length < MIN_PRIMARY_PARLOR_RESULTS) {
+    osm = await queryOpenStreetMap(search, shops.length);
+    shops = mergeAndSortResults(shops, osm.shops);
   }
 
-  // 3. Overture, only when there's still almost nothing
-  let shops = mergeAndSortResults(geoapifyShops || [], osm.shops);
+  // 3. Overture, only when there's still almost nothing. Our own list comes from
+  // it, so there's no point where that list has shops.
   let overtureShops = [];
-  const needsOverture = shops.length < MIN_RESULTS_WITHOUT_OVERTURE;
+  const needsOverture =
+    shops.length < MIN_RESULTS_WITHOUT_OVERTURE && !listedShops?.length;
   if (needsOverture && !skipOverture) {
     try {
       overtureShops = await queryOverturePlaces(search);
@@ -664,8 +674,10 @@ export async function searchNearbyParlors({
 
   // A search where a service was down is kept only briefly
   const isComplete =
+    listedShops !== null &&
     geoapifyShops !== null &&
-    (geoapifyShops.length >= MIN_PRIMARY_PARLOR_RESULTS || osm.answered);
+    (listedShops.length + geoapifyShops.length >= MIN_PRIMARY_PARLOR_RESULTS ||
+      osm.answered);
   // Not kept when Overture was skipped, so a search the person asks for can use it
   const skippedOverture = needsOverture && skipOverture;
   if (!skippedOverture && (isComplete || shops.length > 0)) {
@@ -676,6 +688,7 @@ export async function searchNearbyParlors({
     lat,
     lng,
     radiusMeters,
+    listedCount: listedShops?.length ?? "no answer",
     geoapifyCount: geoapifyShops?.length ?? "no answer",
     osmCount: osm.shops.length,
     overtureCount: overtureShops.length,
@@ -1128,4 +1141,34 @@ async function lookUpLocation(trimmed, signal, near, asYouType) {
   }
 
   return merged.slice(0, 8);
+}
+
+/**
+ * Shops matching a typed name: our US list first, then the map's. The map isn't
+ * asked when enough listed shops match close by.
+ */
+export async function searchPlacesByName(
+  text,
+  { signal, near = null, asYouType = false } = {}
+) {
+  const listed = await searchListedShops(text, near, signal);
+  const closeMatches = listed.filter(
+    (place) =>
+      near &&
+      place.isExact &&
+      distanceMeters(near.lat, near.lng, place.lat, place.lng) <=
+        CLOSE_MATCH_METERS
+  );
+  if (closeMatches.length >= ENOUGH_CLOSE_MATCHES) return listed;
+
+  const onMap =
+    (await geocodeLocationQuery(text, signal, near, { asYouType })) || [];
+  const isListed = (place) =>
+    listed.some(
+      (shop) =>
+        isSameShopName(shop.name, place.placeName) &&
+        distanceMeters(shop.lat, shop.lng, place.lat, place.lng) <=
+          SAME_SHOP_METERS
+    );
+  return [...listed, ...onMap.filter((place) => !isListed(place))];
 }

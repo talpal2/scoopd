@@ -24,6 +24,20 @@ export function normalizeBrandKey(value = '') {
   return (stripped || base).replace(/\s+/g, ' ')
 }
 
+/**
+ * One shop's name written two ways, like "Handel's Ice Cream" and "Handel's
+ * Homemade Ice Cream". Only means anything for places close to each other.
+ */
+export function isSameShopName(a, b) {
+  const [first, second] = [a, b].map((name) =>
+    normalizeBrandKey(String(name || '').replace(/['’]/g, ''))
+  )
+  if (!first || !second) return false
+  if (first === second) return true
+  const [short, long] = first.length < second.length ? [first, second] : [second, first]
+  return short.length >= 4 && long.startsWith(`${short} `)
+}
+
 function isCanonicalBrandRow(maker) {
   return Boolean(
     maker &&

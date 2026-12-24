@@ -1,5 +1,5 @@
 import { normalizeForMatch } from '../components/ScoopModalShared'
-import { normalizeBrandKey } from './brandMatching'
+import { isSameShopName, normalizeBrandKey } from './brandMatching'
 
 const MAKER_STOP_WORDS = new Set([
   'ice',
@@ -442,11 +442,11 @@ const SAME_SHOP_METERS = 250
 
 /**
  * Looser than isSameMakerLocation: also true when two sources write the address
- * of one shop differently. Another branch of a chain is still a different shop.
+ * or the name of one shop differently. Another branch of a chain is still a different shop.
  */
 export function isLikelySameShop(a, b) {
   if (isSameMakerLocation(a, b)) return true
-  if (normalizeBrandKey(a?.name) !== normalizeBrandKey(b?.name)) return false
+  if (!isSameShopName(a?.name, b?.name)) return false
   const cityA = normalizeLocationKey(a).city
   if (
     cityA &&
