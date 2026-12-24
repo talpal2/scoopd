@@ -88,6 +88,7 @@ export default function ProfileView({
   onFollowChange,
   onSelectUser,
   onBack,
+  backLabel = 'Back to Feed',
   onProfileUpdated,
   onRefreshFeed,
   seenBadgeKeys = [],
@@ -636,7 +637,7 @@ export default function ProfileView({
             className="inline-flex items-center gap-1.5 rounded-full py-1.5 pr-3 text-sm font-semibold text-ink hover:underline"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Feed</span>
+            <span>{backLabel}</span>
           </button>
         </div>
       )}
