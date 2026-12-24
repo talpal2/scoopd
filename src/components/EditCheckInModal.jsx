@@ -1279,14 +1279,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           selectingHomemade={selectingHomemade}
           onToggleHomemade={handleToggleHomemade}
           showNewMaker={showNewMaker}
-          onToggleNewMaker={() =>
-            showNewMaker
-              ? setShowNewMaker(false)
-              : handleStartNewMaker(
-                  // Don't carry over the name of the parlor already picked
-                  makerSearchQuery === activeMaker?.name ? '' : makerSearchQuery
-                )
-          }
+          onCancelNewMaker={() => {
+            setShowNewMaker(false)
+            // Nothing was added, so show the shop the scoop still has
+            setMakerSearchQuery(activeMaker?.name || '')
+          }}
         />
 
         {showNearbyPicker && (
@@ -1387,11 +1384,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
             }}
             onQueryChange={(val) => {
               setMakerSearchQuery(val)
-              setShowMakerDropdown(true)
+              setShowMakerDropdown(Boolean(val.trim()))
               setSearchTyped(true)
             }}
             onSelectMaker={handleSelectExistingMaker}
             onSelectCatalogBrand={handleSelectCatalogBrand}
+            onStartNewMaker={handleStartNewMaker}
             homemadeHelperText={
               activeMaker && isHomemadeSelected
                 ? 'Homemade is for DIY scoops only.'

@@ -614,12 +614,14 @@ function measureFrom(shops, { lat, lng }, radiusMeters) {
  * Ice cream shops within `radiusMeters` (up to 2 miles), nearest first. Always
  * looks up the full 2 miles and remembers it, so changing the radius or coming
  * back later doesn't need another lookup. `forceRefresh` looks again.
+ * `skipOverture` is for searches nobody asked for, to save its few lookups.
  */
 export async function searchNearbyParlors({
   lat,
   lng,
   radiusMeters = SEARCH_RADIUS_METERS,
   forceRefresh = false,
+  skipOverture = false,
   signal,
 }) {
   if (typeof lat !== "number" || typeof lng !== "number") {
@@ -650,7 +652,8 @@ export async function searchNearbyParlors({
   // 3. Overture, only when there's still almost nothing
   let shops = mergeAndSortResults(geoapifyShops || [], osm.shops);
   let overtureShops = [];
-  if (shops.length < MIN_RESULTS_WITHOUT_OVERTURE) {
+  const needsOverture = shops.length < MIN_RESULTS_WITHOUT_OVERTURE;
+  if (needsOverture && !skipOverture) {
     try {
       overtureShops = await queryOverturePlaces(search);
       shops = mergeAndSortResults(shops, overtureShops);
@@ -663,7 +666,9 @@ export async function searchNearbyParlors({
   const isComplete =
     geoapifyShops !== null &&
     (geoapifyShops.length >= MIN_PRIMARY_PARLOR_RESULTS || osm.answered);
-  if (isComplete || shops.length > 0) {
+  // Not kept when Overture was skipped, so a search the person asks for can use it
+  const skippedOverture = needsOverture && skipOverture;
+  if (!skippedOverture && (isComplete || shops.length > 0)) {
     parlorCache.set({ lat, lng }, shops, isComplete ? DAY_MS : 1000 * 60 * 10);
   }
 

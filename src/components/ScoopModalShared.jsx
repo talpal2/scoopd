@@ -375,7 +375,8 @@ export function MakerToolbar({
   selectingHomemade,
   onToggleHomemade,
   showNewMaker,
-  onToggleNewMaker,
+  onCancelNewMaker,
+  hideFindNearMe = false,
 }) {
   return (
     <div className="space-y-2 mb-2.5">
@@ -383,28 +384,27 @@ export function MakerToolbar({
         <span className="field-label">
           {isAtHome ? 'Brand or homemade' : 'Parlor or brand'}
         </span>
-        <button
-          type="button"
-          onClick={onToggleNewMaker}
-          className="btn-text"
-        >
-          {!showNewMaker && <Plus className="w-4 h-4" />}
-          {showNewMaker ? 'Cancel' : 'Add new'}
-        </button>
+        {showNewMaker && (
+          <button type="button" onClick={onCancelNewMaker} className="btn-text">
+            Cancel
+          </button>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          data-tour="find-near-me"
-          aria-pressed={showNearbyPicker}
-          onClick={onFindNearMe}
-          className={`chip ${
-            showNearbyPicker ? 'chip-on' : ''
-          }`}
-        >
-          <Navigation className="w-4 h-4" />
-          <span>{showNearbyPicker ? 'Hide nearby' : 'Find near me'}</span>
-        </button>
+        {!hideFindNearMe && (
+          <button
+            type="button"
+            data-tour="find-near-me"
+            aria-pressed={showNearbyPicker}
+            onClick={onFindNearMe}
+            className={`chip ${
+              showNearbyPicker ? 'chip-on' : ''
+            }`}
+          >
+            <Navigation className="w-4 h-4" />
+            <span>{showNearbyPicker ? 'Hide nearby' : 'Find near me'}</span>
+          </button>
+        )}
 
         <AtHomeMakerControls
           isAtHome={isAtHome}
@@ -414,6 +414,53 @@ export function MakerToolbar({
           onToggleHomemade={onToggleHomemade}
         />
       </div>
+    </div>
+  )
+}
+
+const CLOSEST_SHOPS_SHOWN = 3
+
+/** The closest shops as buttons, so logging at the shop needs no searching. */
+export function ClosestShops({
+  spots,
+  loading,
+  selectingSpotId,
+  onPick,
+  onShowMore,
+}) {
+  return (
+    <div data-tour="find-near-me" className="mb-3 space-y-2">
+      <p className="text-[13px] text-muted">Closest to you</p>
+      {loading ? (
+        <p className="py-2 flex items-center gap-2 text-sm text-muted">
+          <Loader2 className="w-4 h-4 animate-spin" /> Looking around you...
+        </p>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {spots.slice(0, CLOSEST_SHOPS_SHOWN).map((spot) => (
+            <button
+              key={spot.id}
+              type="button"
+              disabled={selectingSpotId !== null}
+              onClick={() => onPick(spot)}
+              className="chip max-w-full"
+            >
+              {selectingSpotId === spot.id && (
+                <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+              )}
+              <span className="truncate">{spot.name}</span>
+              <span className="shrink-0 font-normal text-muted">
+                {formatDistance(spot.distanceMeters)}
+              </span>
+            </button>
+          ))}
+          {spots.length > CLOSEST_SHOPS_SHOWN && (
+            <button type="button" onClick={onShowMore} className="btn-text px-2">
+              See more
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -577,6 +624,9 @@ export function MakerCombobox({
   footerAddress = '',
 }) {
   const containerRef = useRef(null)
+  // Adding a new one shouldn't start from the name of the shop already picked
+  const pickedName = shops.find((m) => m.id === selectedMakerId)?.name
+  const newName = searchQuery === pickedName ? '' : searchQuery.trim()
 
   useEffect(() => {
     function handleClickOutside(e) {
@@ -601,7 +651,10 @@ export function MakerCombobox({
                 ? 'Search brands or Homemade'
                 : 'Search name or city'
             }
-            onFocus={() => onOpenChange(true)}
+            onFocus={() => {
+              // Back to a search that was left without picking anything
+              if (searchQuery.trim() && !selectedMakerId) onOpenChange(true)
+            }}
             onChange={(e) => onQueryChange(e.target.value)}
             className={`field pl-11 ${showClearButton ? 'pr-16' : 'pr-10'}`}
           />
@@ -794,13 +847,13 @@ export function MakerCombobox({
             {onStartNewMaker && (
               <button
                 type="button"
-                onClick={() => onStartNewMaker(searchQuery)}
+                onClick={() => onStartNewMaker(newName)}
                 className="w-full text-left px-4 py-3 font-semibold text-berry hover:bg-cream flex items-center gap-1.5 transition"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
-                  {searchQuery.trim()
-                    ? `${isAtHome ? '' : 'Not here? '}Add "${searchQuery.trim()}"`
+                  {newName
+                    ? `${isAtHome ? '' : 'Not here? '}Add "${newName}"`
                     : 'Add a new parlor or brand'}
                 </span>
               </button>
@@ -826,11 +879,13 @@ export function MakerCombobox({
 }
 
 /**
- * Under the picked shop: warns when another branch of the chain is much closer.
+ * Under the picked shop: says when it's far away, or when another branch of the
+ * chain is much closer.
  * Only a warning, since people also log scoops they had earlier somewhere else.
  */
 export function BranchNotice({ maker, check, switching = false, onSwitch }) {
-  const { closer, canAsk, message, checking, checkNow, keepPicked } = check
+  const { closer, farMeters, canAsk, message, checking, checkNow, keepPicked } =
+    check
 
   if (closer) {
     const { branch, branchMeters, pickedMeters } = closer
@@ -866,6 +921,23 @@ export function BranchNotice({ maker, check, switching = false, onSwitch }) {
     )
   }
 
+  if (farMeters) {
+    return (
+      <div role="status" className="notice mt-2 space-y-2.5">
+        <div className="space-y-1">
+          <p className="font-semibold">Is this the right shop?</p>
+          <p>
+            {maker.name} is {formatDistance(farMeters)} from you. If you had this
+            scoop earlier, you’re all set.
+          </p>
+        </div>
+        <button type="button" onClick={keepPicked} className="chip bg-white">
+          Yes, it’s right
+        </button>
+      </div>
+    )
+  }
+
   if (message) {
     return (
       <p role="status" className="mt-1.5 px-1 text-[13px] text-muted">
@@ -877,14 +949,13 @@ export function BranchNotice({ maker, check, switching = false, onSwitch }) {
   if (!canAsk) return null
   return (
     <p className="mt-1.5 px-1 text-[13px] text-muted">
-      {maker.name} has more than one shop.{' '}
       <button
         type="button"
         disabled={checking}
         onClick={checkNow}
         className="font-semibold text-berry"
       >
-        {checking ? 'Checking...' : 'Check I’m at this one'}
+        {checking ? 'Checking...' : 'Check I’m close by'}
       </button>
     </p>
   )

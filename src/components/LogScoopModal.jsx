@@ -33,6 +33,7 @@ import {
   ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
   BranchNotice,
+  ClosestShops,
   FriendTagPicker,
   HOMEMADE_MAKER_NAME,
   MakerCombobox,
@@ -116,6 +117,7 @@ export default function LogScoopModal({
     loadingNearby,
     nearbyError,
     loadNearby,
+    loadNearbyQuietly,
     cancelNearby,
   } = useNearbyParlors()
   const [selectingSpotId, setSelectingSpotId] = useState(null)
@@ -196,6 +198,18 @@ export default function LogScoopModal({
   useEffect(() => {
     if (suggestNearby) loadNearby()
   }, [suggestNearby, loadNearby])
+
+  // Most people log while they're at the shop, so offer the closest ones first
+  const canSuggestClosest =
+    !isAtHome && !showNewMaker && !selectedMakerId && !targetMakerName
+  useEffect(() => {
+    if (canSuggestClosest) loadNearbyQuietly()
+  }, [canSuggestClosest, loadNearbyQuietly])
+  const showClosestShops =
+    canSuggestClosest &&
+    !showNearbyPicker &&
+    !makerSearchQuery.trim() &&
+    (loadingNearby || nearbyParlors.length > 0)
 
   useEffect(() => {
     if (initializedRef.current) return
@@ -1518,15 +1532,19 @@ export default function LogScoopModal({
           selectingHomemade={selectingHomemade}
           onToggleHomemade={handleToggleHomemade}
           showNewMaker={showNewMaker}
-          onToggleNewMaker={() =>
-            showNewMaker
-              ? setShowNewMaker(false)
-              : handleStartNewMakerWithName(
-                  // Don't carry over the name of the parlor already picked
-                  makerSearchQuery === activeMaker?.name ? '' : makerSearchQuery
-                )
-          }
+          onCancelNewMaker={() => setShowNewMaker(false)}
+          hideFindNearMe={showClosestShops}
         />
+
+        {showClosestShops && (
+          <ClosestShops
+            spots={nearbyParlors}
+            loading={loadingNearby}
+            selectingSpotId={selectingSpotId}
+            onPick={handlePickNearbyParlor}
+            onShowMore={handleFindNearMe}
+          />
+        )}
 
         {showNearbyPicker && (
           <NearbyParlorsPicker
@@ -1654,7 +1672,7 @@ export default function LogScoopModal({
             onQueryChange={(val) => {
               setMakerSearchQuery(val)
               setDidYouMeanDismissed(false)
-              setShowMakerDropdown(true)
+              setShowMakerDropdown(Boolean(val.trim()))
               setSearchTyped(true)
               // Several shops can share a name, so only a tap picks one
               setSelectedMakerId('')
@@ -1663,7 +1681,7 @@ export default function LogScoopModal({
               setMakerSearchQuery('')
               setSelectedMakerId('')
               setDidYouMeanDismissed(false)
-              setShowMakerDropdown(true)
+              setShowMakerDropdown(false)
             }}
             onSelectMaker={handleSelectExistingMaker}
             onSelectCatalogBrand={handleSelectCatalogBrand}
