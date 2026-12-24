@@ -496,7 +496,7 @@ export function ClosestShops({
   return (
     <div data-tour="find-near-me" className="mb-3 space-y-2">
       <p className="text-[13px] text-muted">Closest to you</p>
-      {loading ? (
+      {loading && spots.length === 0 ? (
         <p className="py-2 flex items-center gap-2 text-sm text-muted">
           <Loader2 className="w-4 h-4 animate-spin" /> Looking around you...
         </p>
@@ -564,7 +564,7 @@ export function NearbyParlorsPicker({
         )}
       </div>
 
-      {loading ? (
+      {loading && allParlors.length === 0 ? (
         <div className="py-3 flex items-center justify-center gap-2 text-sm text-muted">
           <Loader2 className="w-4 h-4 animate-spin" />
           <span>Looking for shops near you...</span>
@@ -793,11 +793,6 @@ export function MakerCombobox({
               </div>
             )}
 
-            {loadingMap && (
-              <p className="px-4 py-3 flex items-center gap-2 text-muted">
-                <Loader2 className="w-4 h-4 animate-spin" /> Looking for shops...
-              </p>
-            )}
             {shops.length > 0 ? (
               shops.map((m) => {
                 if (m.isMapSpot) {
@@ -885,6 +880,14 @@ export function MakerCombobox({
                   ? `No ${isAtHome ? 'brands or shops' : 'shops'} found for "${searchQuery.trim()}".`
                   : `No ${isAtHome ? 'brands or shops' : 'shops'} found.`}
               </div>
+            )}
+
+            {/* Below the shops, so they stay put when it goes away */}
+            {loadingMap && (
+              <p className="px-4 py-3 flex items-center gap-2 text-muted">
+                <Loader2 className="w-4 h-4 animate-spin" />{' '}
+                {shops.length > 0 ? 'Looking for more...' : 'Looking for shops...'}
+              </p>
             )}
 
             {catalogSuggestions.length > 0 && onSelectCatalogBrand && (

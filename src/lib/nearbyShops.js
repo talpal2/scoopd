@@ -68,24 +68,8 @@ function isSameShop(a, b) {
   return isLikelySameShop(first, second)
 }
 
-/**
- * Ice cream shops around a point, nearest first: the ones on the map, plus any
- * a member has logged. The map can miss a place, or know it as something else,
- * like Lana's in Oakland, which it files under burgers. `scooperCount` is how
- * many members have logged a scoop there.
- */
-export async function findNearbyShops(search) {
-  const [{ results: mapShops }, loggedShops] = await Promise.all([
-    searchNearbyParlors(search),
-    // Without these the map's shops are still worth showing
-    Promise.race([
-      loadLoggedParlors(search).catch(() => []),
-      new Promise((resolve) => {
-        setTimeout(() => resolve([]), LOGGED_PARLORS_TIMEOUT_MS)
-      }),
-    ]),
-  ])
-
+/** One list, nearest first, with each shop once. Logged shops keep their saved entry. */
+function joinShops(mapShops, loggedShops) {
   const shops = []
   for (const logged of loggedShops) {
     const repeat = shops.find((shop) => isSameShop(shop, logged))
@@ -109,4 +93,37 @@ export async function findNearbyShops(search) {
       scooperCount: scooperIds.length,
     }))
     .sort((a, b) => a.distanceMeters - b.distanceMeters)
+}
+
+/**
+ * Ice cream shops around a point, nearest first: our US list and the ones on the
+ * map, plus any a member has logged. The map can miss a place, or know it as something else,
+ * like Lana's in Oakland, which it files under burgers. `scooperCount` is how
+ * many members have logged a scoop there. `onFirstShops` gets what we know
+ * ourselves right away, while the maps are still being asked.
+ */
+export async function findNearbyShops({ onFirstShops, ...search }) {
+  let finished = false
+  // Without these the map's shops are still worth showing
+  const loadingLogged = Promise.race([
+    loadLoggedParlors(search).catch(() => []),
+    new Promise((resolve) => {
+      setTimeout(() => resolve([]), LOGGED_PARLORS_TIMEOUT_MS)
+    }),
+  ])
+  const showFirst = async (listedShops) => {
+    const loggedShops = await loadingLogged
+    if (!finished && !search.signal?.aborted) {
+      onFirstShops(joinShops(listedShops, loggedShops))
+    }
+  }
+  try {
+    const [{ results: mapShops }, loggedShops] = await Promise.all([
+      searchNearbyParlors({ ...search, onListed: onFirstShops && showFirst }),
+      loadingLogged,
+    ])
+    return joinShops(mapShops, loggedShops)
+  } finally {
+    finished = true
+  }
 }

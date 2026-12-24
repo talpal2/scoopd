@@ -6,11 +6,13 @@ import { getSpotStreet, isLikelySameShop } from './makerMatching'
 import { getCoordsWithoutAsking } from './myLocation'
 import { searchPlacesByName } from './parlorSearch'
 
-// Each map lookup uses one of the free daily credits, so wait for a pause in
-// typing and for enough letters to be worth looking up.
+// Enough letters to be worth looking up. The map itself waits for a longer pause,
+// in `searchPlacesByName`, because each lookup uses one of the free daily credits.
 const MIN_MAP_LETTERS = 3
-const TYPING_PAUSE_MS = 600
-const MAX_MAP_SHOPS = 5
+const TYPING_PAUSE_MS = 200
+const MAX_LISTED_SHOPS = 5
+// From the map, on top of the listed ones already showing
+const MAX_MORE_SHOPS = 3
 const NOTHING_FOUND = { spots: [], known: [] }
 
 /** Lowercase words without accents or apostrophes, so "jerrys" finds "Jerry's". */
@@ -79,13 +81,12 @@ function getMapQuery(query, makers) {
   return saved?.name || brand?.name || query
 }
 
-async function searchMap({ query, makers, here, signal }) {
-  const places = await searchPlacesByName(getMapQuery(query, makers), {
-    signal,
-    near: here,
-    asYouType: true,
-  })
-  // A shop someone has already logged keeps its saved entry, and its scoops
+/**
+ * Places found by name as { spots, known }: up to `limit` new shops, and the
+ * `makers` that are among them. A shop someone has already logged keeps its saved
+ * entry, and its scoops.
+ */
+function sortPlaces(places, { makers, here, limit }) {
   const known = new Set()
   const spots = places
     .map(toShopSpot)
@@ -98,11 +99,35 @@ async function searchMap({ query, makers, here, signal }) {
       return saved.length === 0
     })
   // Ice cream shops first, then other places that sell food
-  const newSpots = sortByDistance(spots, here)
+  const closest = sortByDistance(spots, here)
     .sort((a, b) => isIceCreamShop(b) - isIceCreamShop(a))
-    .slice(0, MAX_MAP_SHOPS)
+    .slice(0, limit)
     .map((spot) => ({ ...spot, isMapSpot: true }))
-  return { spots: newSpots, known: [...known] }
+  return { spots: closest, known: [...known] }
+}
+
+/** `onFirst` gets the shops from our own list while the map is still being asked. */
+async function findShops({ query, makers, here, signal, onFirst }) {
+  let listed = []
+  let first = NOTHING_FOUND
+  const places = await searchPlacesByName(getMapQuery(query, makers), {
+    signal,
+    near: here,
+    asYouType: true,
+    onListed: (found) => {
+      listed = found
+      first = sortPlaces(found, { makers, here, limit: MAX_LISTED_SHOPS })
+      onFirst(first)
+    },
+  })
+  const more = sortPlaces(
+    places.filter((place) => !listed.includes(place)),
+    { makers, here, limit: listed.length > 0 ? MAX_MORE_SHOPS : MAX_LISTED_SHOPS }
+  )
+  return {
+    spots: [...first.spots, ...more.spots],
+    known: [...new Set([...first.known, ...more.known])],
+  }
 }
 
 /**
@@ -122,7 +147,7 @@ export function useShopSearch({
   brandsFirst = false,
 }) {
   const [here, setHere] = useState(null)
-  const [found, setFound] = useState({ query: '', ...NOTHING_FOUND })
+  const [found, setFound] = useState({ query: '', isDone: true, ...NOTHING_FOUND })
   const text = query.trim()
   const canSearchMap =
     isOpen && searchingMap && toSearchWords(text).join('').length >= MIN_MAP_LETTERS
@@ -144,11 +169,21 @@ export function useShopSearch({
     const timer = setTimeout(async () => {
       let result = NOTHING_FOUND
       try {
-        result = await searchMap({ query: text, makers, here, signal: controller.signal })
+        result = await findShops({
+          query: text,
+          makers,
+          here,
+          signal: controller.signal,
+          onFirst: (first) => {
+            result = first
+            if (controller.signal.aborted) return
+            setFound({ query: text, isDone: false, ...first })
+          },
+        })
       } catch {
         // The saved shops are still there without the map
       }
-      if (!controller.signal.aborted) setFound({ query: text, ...result })
+      if (!controller.signal.aborted) setFound({ query: text, isDone: true, ...result })
     }, TYPING_PAUSE_MS)
     return () => {
       clearTimeout(timer)
@@ -169,6 +204,6 @@ export function useShopSearch({
 
   return {
     shops,
-    loadingMap: canSearchMap && found.query !== text,
+    loadingMap: canSearchMap && !(found.query === text && found.isDone),
   }
 }
