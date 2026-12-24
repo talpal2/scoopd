@@ -13,7 +13,7 @@ export const TOUR_STOPS = [
     target: 'find-near-me',
     screen: 'log',
     title: 'Log a Scoop',
-    body: 'Tap the + any time. Search around you to find the parlor, then log the flavor and your rating!',
+    body: 'Tap the + any time. Search around you to find the shop, then log the flavor and your rating!',
   },
   {
     // Points at the tab without opening it, because opening Nearby asks for location

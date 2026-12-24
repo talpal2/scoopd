@@ -122,7 +122,7 @@ export function useParlorFinder() {
   async function searchByName({ name, makers = [], near = null }) {
     const query = name.trim()
     if (query.length < 2) {
-      setMessage('Type the parlor’s name first.')
+      setMessage('Type the shop’s name first.')
       return
     }
 
@@ -157,12 +157,12 @@ export function useParlorFinder() {
       setMatches(found)
       if (found.length === 0) {
         setMessage(
-          'No parlors found with that name. Try adding the city, like “Hila San Francisco”.'
+          'No shops found with that name. Try adding the city, like “Hila San Francisco”.'
         )
       }
     } catch (err) {
       if (controller.signal.aborted) return
-      setMessage(err.message || 'Could not search for parlors.')
+      setMessage(err.message || 'Could not search for shops.')
     } finally {
       if (controllerRef.current === controller) {
         controllerRef.current = null
@@ -249,7 +249,7 @@ export function useParlorFinder() {
       const found = await reverseGeocodeAddress(coords)
       setMessage(
         found
-          ? 'This is the address where you are right now. Check that it’s the parlor’s before saving.'
+          ? 'This is the address where you are right now. Check that it’s the shop’s before saving.'
           : 'We couldn’t find an address where you are. Type it in below.'
       )
       return found ? { ...found, coords } : null

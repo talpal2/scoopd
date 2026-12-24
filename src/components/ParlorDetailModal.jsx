@@ -97,7 +97,7 @@ export default function ParlorDetailModal({
   const [makerDetails, setMakerDetails] = useState(() => ({
     id: initialMakerId,
     parent_maker_id: makerFromProp?.parent_maker_id || null,
-    name: makerFromProp?.name || 'Ice Cream Parlor',
+    name: makerFromProp?.name || 'Ice Cream Shop',
     type: makerFromProp?.type || 'parlor',
     address: makerFromProp?.address || '',
     city: makerFromProp?.city || '',
@@ -156,7 +156,7 @@ export default function ParlorDetailModal({
         let latestMaker = {
           id: resolvedMakerId,
           parent_maker_id: makerFromProp?.parent_maker_id || null,
-          name: makerFromProp?.name || 'Ice Cream Parlor',
+          name: makerFromProp?.name || 'Ice Cream Shop',
           type: makerFromProp?.type || 'parlor',
           address: makerFromProp?.address || '',
           city: makerFromProp?.city || '',
@@ -295,7 +295,7 @@ export default function ParlorDetailModal({
         }
       } catch (err) {
         if (active) {
-          setErrorMsg(err.message || 'Could not load parlor details.')
+          setErrorMsg(err.message || 'Could not load this shop.')
         }
       } finally {
         if (active) {
@@ -567,16 +567,14 @@ export default function ParlorDetailModal({
 
   const typeBadge = isHomemadeMaker
     ? 'DIY Homemade'
-    : makerDetails.type === 'parlor'
-      ? 'Parlor'
-      : makerDetails.type === 'packaged_brand'
-        ? 'Packaged Brand'
-        : 'Parlor & Brand'
+    : isPackagedBrand
+      ? 'Brand'
+      : 'Shop'
 
   const subtitleText = isHomemadeMaker
     ? 'Homemade ice cream logged by scoopers'
     : isPackagedBrand
-      ? 'Packaged brand • Enjoyed at home or from the freezer'
+      ? 'Enjoyed at home or from the freezer'
       : openedFromAtHomeCheckIn
         ? `Logged under ${SCOOPD_AT_HOME_LABEL}`
         : formattedAddress || 'No street address on file yet'

@@ -161,7 +161,7 @@ function normalizeGeoapifyFeature(feature, originLat, originLng, index) {
   }
 
   const name =
-    String(p.name || p.address_line1 || "").trim() || "Ice Cream Parlor";
+    String(p.name || p.address_line1 || "").trim() || "Ice Cream Shop";
   const categories = Array.isArray(p.categories) ? p.categories : [];
   const street =
     [p.housenumber, p.street].filter(Boolean).join(" ").trim() ||
@@ -182,7 +182,7 @@ function normalizeGeoapifyFeature(feature, originLat, originLng, index) {
     id: p.place_id || `geoapify-${index}-${spotLat}-${spotLng}`,
     name,
     category: getIceCreamLabel({ name, categories }),
-    sourceLabel: "Parlor",
+    sourceLabel: "Shop",
     lat: spotLat,
     lng: spotLng,
     street,
@@ -280,7 +280,7 @@ function normalizeOvertureFeature(feature, originLat, originLng, index) {
     props.names?.primary ||
     props.names?.common?.[0]?.value ||
     props.name ||
-    "Ice Cream Parlor";
+    "Ice Cream Shop";
 
   const addressObj = Array.isArray(props.addresses) ? props.addresses[0] : null;
   const street =
@@ -307,7 +307,7 @@ function normalizeOvertureFeature(feature, originLat, originLng, index) {
     id: feature?.id || props.id || `spot-${index}-${lat}-${lng}`,
     name,
     category: getIceCreamLabel({ name, categories }),
-    sourceLabel: "Parlor",
+    sourceLabel: "Shop",
     lat,
     lng,
     street,
@@ -414,7 +414,7 @@ function normalizeOverpassElement(el, originLat, originLng) {
     id: `place-${el.type}-${el.id}`,
     name,
     category: getIceCreamLabel({ name, categories }),
-    sourceLabel: "Parlor",
+    sourceLabel: "Shop",
     lat,
     lng,
     street,
@@ -558,7 +558,7 @@ function normalizeNominatimItem(item, originLat, originLng, index) {
       : `place-nom-${index}-${lat}`,
     name,
     category: getIceCreamLabel({ name, categories }),
-    sourceLabel: "Parlor",
+    sourceLabel: "Shop",
     lat,
     lng,
     street,

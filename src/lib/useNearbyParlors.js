@@ -60,13 +60,13 @@ export function useNearbyParlors() {
         loadedRef.current = true
       } else if (!quiet) {
         setNearbyError(
-          `No parlors found within ${getDistanceUnits().widestRadius}. Search for yours by name.`
+          `No shops found within ${getDistanceUnits().widestRadius}. Search for yours by name.`
         )
       }
     } catch (err) {
       if (controller.signal.aborted || quiet) return
       setNearbyParlors([])
-      setNearbyError(err.message || 'Could not load nearby parlors.')
+      setNearbyError(err.message || 'Could not load nearby shops.')
     } finally {
       if (controllerRef.current === controller) {
         controllerRef.current = null

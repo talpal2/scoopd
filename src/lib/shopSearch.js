@@ -98,9 +98,18 @@ async function searchMap({ query, makers, here, signal }) {
 /**
  * The shop search in Log and Edit: one list of `savedShops` and, marked with
  * `isMapSpot`, shops from the map that aren't in `makers` yet. Closest first when
- * the phone already shares its location, otherwise saved shops first. `searchingMap` is false for brands and for the shop already picked.
+ * the phone already shares its location, otherwise saved shops first.
+ * `searchingMap` is false at home and for the shop already picked. At home,
+ * `brandsFirst` puts store-bought brands above the shops.
  */
-export function useShopSearch({ query, savedShops, makers, isOpen, searchingMap }) {
+export function useShopSearch({
+  query,
+  savedShops,
+  makers,
+  isOpen,
+  searchingMap,
+  brandsFirst = false,
+}) {
   const [here, setHere] = useState(null)
   const [found, setFound] = useState({ query: '', spots: [] })
   const text = query.trim()
@@ -137,10 +146,12 @@ export function useShopSearch({ query, savedShops, makers, isOpen, searchingMap 
   }, [canSearchMap, text, makers, here])
 
   const mapShops = canSearchMap && found.query === text ? found.spots : NO_SHOPS
-  const shops = useMemo(
-    () => sortByDistance([...savedShops, ...mapShops], here),
-    [savedShops, mapShops, here]
-  )
+  const shops = useMemo(() => {
+    const sorted = sortByDistance([...savedShops, ...mapShops], here)
+    if (!brandsFirst) return sorted
+    const isBrand = (shop) => shop.type === 'packaged_brand'
+    return sorted.sort((a, b) => isBrand(b) - isBrand(a))
+  }, [savedShops, mapShops, here, brandsFirst])
 
   return {
     shops,

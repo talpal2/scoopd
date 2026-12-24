@@ -30,7 +30,7 @@ import { RatingScoop } from './FlavorDisplay'
 export { HOMEMADE_MAKER_NAME, SCOOPD_AT_HOME_LABEL, formatStoreAddress, isCheckInAtHome }
 
 export const ADDRESS_REQUIRED_MESSAGE =
-  'A parlor needs a street address and city. Tap Find Location to fill them in, or type them if you’re not there.'
+  'A shop needs a street address and city. Tap Find Location to fill them in, or type them if you’re not there.'
 
 export const ACQUISITION_CHANNELS = [
   'in_shop',
@@ -67,7 +67,7 @@ export function formatAcquisitionChannelLabel(channel) {
     case 'in_shop':
       return 'In Shop'
     case 'parlor_takehome':
-      return 'Parlor Pint'
+      return 'Shop Pint'
     case 'retail':
       return 'Grocery / Retail'
     case 'homemade':
@@ -140,11 +140,15 @@ export function parseCityAndCountry(label, fallbackCountry = '') {
   }
 }
 
+/** A pint at home from a shop came from that shop unless they say otherwise. */
+export function isShop(maker) {
+  return Boolean(maker?.address) && maker.type !== 'packaged_brand'
+}
+
 export function formatMakerTypeLabel(type) {
-  if (type === 'parlor') return 'Parlor'
   if (type === 'packaged_brand') return 'Brand'
   if (type === 'at_home') return 'At Home'
-  return 'Parlor & Brand'
+  return 'Shop'
 }
 
 export function ModalShell({
@@ -300,6 +304,8 @@ export function AcquisitionChannelControls({
 
   if (!isAtHome || isHomemadeSelected) return null
 
+  const pickedShop = parlorMakers.some((m) => m.id === selectedMakerId)
+
   const activeChannel =
     acquisitionChannel === 'parlor_takehome' ? 'parlor_takehome' : 'retail'
 
@@ -330,7 +336,7 @@ export function AcquisitionChannelControls({
                 : ''
             }`}
           >
-            From a parlor
+            From a shop
           </button>
         </div>
       </div>
@@ -338,17 +344,15 @@ export function AcquisitionChannelControls({
       {activeChannel === 'parlor_takehome' && onChangeSourceMakerId && (
         <div className="space-y-1">
           <label className="block text-[13px] text-ink">
-            Bought from a different shop?{' '}
-            <span className="text-muted">
-              (leave blank if same as maker)
-            </span>
+            {pickedShop ? 'Bought from a different shop?' : 'Which shop?'}{' '}
+            <span className="text-muted">(optional)</span>
           </label>
           <select
             value={sourceMakerId || ''}
             onChange={(e) => onChangeSourceMakerId(e.target.value)}
             className="field"
           >
-            <option value="">Same as maker (default)</option>
+            <option value="">{pickedShop ? 'Same shop' : 'Pick a shop'}</option>
             {parlorMakers
               .filter((m) => m.id !== selectedMakerId)
               .map((m) => (
@@ -382,7 +386,7 @@ export function MakerToolbar({
     <div className="space-y-2 mb-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="field-label">
-          {isAtHome ? 'Brand or homemade' : 'Parlor or brand'}
+          {isAtHome ? 'Brand or shop' : 'Shop'}
         </span>
         {showNewMaker && (
           <button type="button" onClick={onCancelNewMaker} className="btn-text">
@@ -502,7 +506,7 @@ export function NearbyParlorsPicker({
       {loading ? (
         <div className="py-3 flex items-center justify-center gap-2 text-sm text-muted">
           <Loader2 className="w-4 h-4 animate-spin" />
-          <span>Looking for parlors near you...</span>
+          <span>Looking for shops near you...</span>
         </div>
       ) : error ? (
         <p className="text-sm text-red-700">{error}</p>
@@ -648,7 +652,7 @@ export function MakerCombobox({
             value={searchQuery}
             placeholder={
               isAtHome
-                ? 'Search brands or Homemade'
+                ? 'Search brands or shops'
                 : 'Search name or city'
             }
             onFocus={() => {
@@ -747,7 +751,7 @@ export function MakerCombobox({
                   )
                 }
                 const isSelected = m.id === selectedMakerId
-                const addrText = isAtHome ? '' : formatStoreAddress(m)
+                const addrText = formatStoreAddress(m)
                 const scoopCount = scoopCounts[m.id] || 0
                 const details = [
                   (isAtHome || m.type === 'packaged_brand') &&
@@ -785,7 +789,6 @@ export function MakerCombobox({
                               {addrText}
                             </p>
                           ) : (
-                            !isAtHome &&
                             branchLabel && (
                               <p className="text-[13px] text-muted truncate mt-0.5">
                                 {branchLabel}
@@ -800,7 +803,7 @@ export function MakerCombobox({
                               {m.name}
                             </p>
                           </div>
-                          {(addrText || (!isAtHome && branchLabel)) && (
+                          {(addrText || branchLabel) && (
                             <p className="text-[13px] text-muted">
                               {addrText || branchLabel}
                             </p>
@@ -818,8 +821,8 @@ export function MakerCombobox({
             ) : loadingMap ? null : (
               <div className="px-4 py-3 text-muted">
                 {showRichMeta
-                  ? `No ${isAtHome ? 'brands' : 'shops'} found for "${searchQuery.trim()}".`
-                  : `No ${isAtHome ? 'brands' : 'shops'} found.`}
+                  ? `No ${isAtHome ? 'brands or shops' : 'shops'} found for "${searchQuery.trim()}".`
+                  : `No ${isAtHome ? 'brands or shops' : 'shops'} found.`}
               </div>
             )}
 
@@ -854,7 +857,9 @@ export function MakerCombobox({
                 <span className="truncate">
                   {newName
                     ? `${isAtHome ? '' : 'Not here? '}Add "${newName}"`
-                    : 'Add a new parlor or brand'}
+                    : isAtHome
+                      ? 'Add a new brand or shop'
+                      : 'Add a new shop'}
                 </span>
               </button>
             )}
@@ -868,7 +873,7 @@ export function MakerCombobox({
         </p>
       )}
 
-      {!isAtHome && footerAddress && (
+      {footerAddress && (
         <div className="px-1 flex items-center gap-1.5 text-[13px] text-muted">
           <MapPin className="w-4 h-4 shrink-0" />
           <span className="truncate">{footerAddress}</span>
@@ -962,7 +967,6 @@ export function BranchNotice({ maker, check, switching = false, onSwitch }) {
 }
 
 export function NewMakerForm({
-  isAtHome,
   name,
   type,
   address,
@@ -971,14 +975,12 @@ export function NewMakerForm({
   finder,
   selectingSpotId = null,
   submitting = false,
-  submitLabel = 'Save Brand / Parlor',
-  namePlaceholder = 'Brand or parlor name',
   didYouMeanMakers = [],
   didYouMeanDismissed = false,
   onDismissDidYouMean,
   onSelectDidYouMean,
   onNameChange,
-  onTypeChange,
+  onSwitchKind,
   onAddressChange,
   onCityChange,
   onCountryChange,
@@ -1006,7 +1008,7 @@ export function NewMakerForm({
     duplicates,
     addressUnknown,
   } = finder
-  // Find it first; typing in a parlor by hand is the last resort
+  // Find it first; typing in a shop by hand is the last resort
   const isFinding = needsAddress && !customOpen
   const showLocationControls = needsAddress && customOpen
 
@@ -1015,7 +1017,7 @@ export function NewMakerForm({
       {needsAddress && (
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-semibold text-ink">
-            {customOpen ? 'Add a parlor yourself' : 'Search by name'}
+            {customOpen ? 'Add a shop yourself' : 'Search by name'}
           </span>
           {customOpen && (
             <button
@@ -1031,7 +1033,13 @@ export function NewMakerForm({
       <div className="flex gap-1.5">
         <input
           type="text"
-          placeholder={isFinding ? 'Parlor name (and city)' : namePlaceholder}
+          placeholder={
+            isFinding
+              ? 'Shop name (and city)'
+              : needsAddress
+                ? 'Shop name'
+                : "Brand name (e.g., Oatly, Ben & Jerry's)"
+          }
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
           onKeyDown={(e) => {
@@ -1067,7 +1075,7 @@ export function NewMakerForm({
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-semibold text-amber-900 flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                <span>Did you mean a saved maker?</span>
+                <span>Did you mean one of these?</span>
               </p>
               {onDismissDidYouMean && (
                 <button
@@ -1169,77 +1177,59 @@ export function NewMakerForm({
         />
       )}
 
-      <div
-        className={
-          showLocationControls
-            ? 'grid grid-cols-2 gap-2 [&>select]:col-span-2'
-            : 'grid grid-cols-1 gap-2'
-        }
-      >
-        <select
-          value={type}
-          onChange={(e) => onTypeChange(e.target.value)}
-          className="field bg-white"
-        >
-          {!isAtHome && <option value="parlor">Parlor</option>}
-          <option value="packaged_brand">Packaged Brand</option>
-          <option value="both">Parlor &amp; Brand</option>
-        </select>
-
-        {showLocationControls && (
-          <>
-            <div ref={cityDropdownRef} className="relative">
-              <input
-                type="text"
-                placeholder="City"
-                value={city}
-                onFocus={onCityFocus}
-                onChange={(e) => onCityChange(e.target.value)}
-                className="field bg-white"
-              />
-
-              {cityDropdownRef &&
-                showCityDropdown &&
-                (loadingCitySuggestions || citySuggestions.length > 0) && (
-                  <div className="absolute left-0 right-0 sm:w-64 z-30 mt-1 max-h-44 overflow-y-auto rounded-2xl bg-white shadow-lg ring-1 ring-black/5 py-1 text-sm">
-                    {loadingCitySuggestions && citySuggestions.length === 0 ? (
-                      <div className="px-4 py-2 text-[13px] text-muted flex items-center gap-1.5">
-                        <Loader2 className="w-3 h-3 animate-spin text-pink-500" />
-                        <span>Finding cities...</span>
-                      </div>
-                    ) : (
-                      citySuggestions.map((sug) => (
-                        <button
-                          key={sug.id}
-                          type="button"
-                          onClick={() => onPickCitySuggestion?.(sug)}
-                          className="w-full text-left px-4 py-2 hover:bg-cream transition"
-                        >
-                          <p className="font-semibold text-ink truncate">
-                            {sug.city}
-                          </p>
-                          {sug.country && (
-                            <p className="text-[13px] text-muted truncate">
-                              {sug.country}
-                            </p>
-                          )}
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-            </div>
-
+      {showLocationControls && (
+        <div className="grid grid-cols-2 gap-2">
+          <div ref={cityDropdownRef} className="relative">
             <input
               type="text"
-              placeholder="Country"
-              value={country}
-              onChange={(e) => onCountryChange(e.target.value)}
+              placeholder="City"
+              value={city}
+              onFocus={onCityFocus}
+              onChange={(e) => onCityChange(e.target.value)}
               className="field bg-white"
             />
-          </>
-        )}
-      </div>
+
+            {cityDropdownRef &&
+              showCityDropdown &&
+              (loadingCitySuggestions || citySuggestions.length > 0) && (
+                <div className="absolute left-0 right-0 sm:w-64 z-30 mt-1 max-h-44 overflow-y-auto rounded-2xl bg-white shadow-lg ring-1 ring-black/5 py-1 text-sm">
+                  {loadingCitySuggestions && citySuggestions.length === 0 ? (
+                    <div className="px-4 py-2 text-[13px] text-muted flex items-center gap-1.5">
+                      <Loader2 className="w-3 h-3 animate-spin text-pink-500" />
+                      <span>Finding cities...</span>
+                    </div>
+                  ) : (
+                    citySuggestions.map((sug) => (
+                      <button
+                        key={sug.id}
+                        type="button"
+                        onClick={() => onPickCitySuggestion?.(sug)}
+                        className="w-full text-left px-4 py-2 hover:bg-cream transition"
+                      >
+                        <p className="font-semibold text-ink truncate">
+                          {sug.city}
+                        </p>
+                        {sug.country && (
+                          <p className="text-[13px] text-muted truncate">
+                            {sug.country}
+                          </p>
+                        )}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+          </div>
+
+          <input
+            type="text"
+            placeholder="Country"
+            value={country}
+            onChange={(e) => onCountryChange(e.target.value)}
+            className="field bg-white"
+          />
+        </div>
+      )}
 
       {duplicates && (
         <div className="rounded-2xl bg-amber-50 px-3.5 py-3 space-y-2">
@@ -1247,7 +1237,7 @@ export function NewMakerForm({
             <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
             <span>
               {duplicates.isExact
-                ? 'This parlor is already in Scoop’d. Tap it to use it.'
+                ? 'This shop is already in Scoop’d. Tap it to use it.'
                 : 'Is it one of these? Tap it to use it.'}
             </span>
           </p>
@@ -1274,7 +1264,7 @@ export function NewMakerForm({
               onClick={onConfirmNew}
               className="w-full py-2 text-sm font-semibold text-amber-900 disabled:opacity-50"
             >
-              {submitting ? 'Checking & Saving...' : 'No, mine is a different parlor'}
+              {submitting ? 'Checking & Saving...' : 'No, mine is a different shop'}
             </button>
           )}
         </div>
@@ -1304,9 +1294,24 @@ export function NewMakerForm({
           onClick={onSubmit}
           className="btn-primary w-full"
         >
-          {submitting ? 'Checking & Saving...' : submitLabel}
+          {submitting
+            ? 'Checking & Saving...'
+            : needsAddress
+              ? 'Save shop'
+              : 'Save brand'}
         </button>
       )}
+
+      <p className="text-[13px] text-muted">
+        {needsAddress ? 'Is it a store-bought pint?' : 'Is it from an ice cream shop?'}{' '}
+        <button
+          type="button"
+          onClick={onSwitchKind}
+          className="font-semibold text-berry"
+        >
+          {needsAddress ? 'Add the brand instead' : 'Add the shop instead'}
+        </button>
+      </p>
     </div>
   )
 }

@@ -405,7 +405,7 @@ function ScoopCard({
               <button
                 type="button"
                 onClick={handleOpenParlor}
-                title="View parlor map, stats, and flavors"
+                title="View shop map, stats, and flavors"
                 className="text-left break-words hover:underline"
               >
                 {placeLabel}

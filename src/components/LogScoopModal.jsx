@@ -46,6 +46,7 @@ import {
   SCOOPD_AT_HOME_LABEL,
   TastingNotesPicker,
   deriveAcquisitionChannel,
+  isShop,
   formatAcquisitionChannelLabel,
   formatMakerTypeLabel,
   formatStoreAddress,
@@ -225,27 +226,24 @@ export default function LogScoopModal({
     initModal()
   }, [targetMakerName])
 
-  const eligibleMakers = useMemo(() => {
-    return isAtHome ? makers.filter((m) => m.type !== 'parlor') : makers
-  }, [makers, isAtHome])
-
   const filteredMakers = useMemo(() => {
     const q = makerSearchQuery.trim().toLowerCase()
-    const activeObj = eligibleMakers.find((m) => m.id === selectedMakerId)
+    const activeObj = makers.find((m) => m.id === selectedMakerId)
     const activeLabel = activeObj ? activeObj.name.trim().toLowerCase() : ''
 
     if (!q || (q === activeLabel && !searchTyped)) {
-      return eligibleMakers
+      return makers
     }
 
-    return searchMakers(eligibleMakers, q, formatMakerTypeLabel)
-  }, [eligibleMakers, makerSearchQuery, selectedMakerId, searchTyped])
+    return searchMakers(makers, q, formatMakerTypeLabel)
+  }, [makers, makerSearchQuery, selectedMakerId, searchTyped])
 
   const shopSearch = useShopSearch({
     query: makerSearchQuery,
     savedShops: filteredMakers,
     makers,
     isOpen: showMakerDropdown,
+    brandsFirst: isAtHome,
     searchingMap:
       !isAtHome &&
       (searchTyped ||
@@ -262,21 +260,21 @@ export default function LogScoopModal({
   const searchDidYouMeanMakers = useMemo(() => {
     const q = makerSearchQuery.trim()
     if (!q || selectedMakerId) return []
-    if (searchMakers(eligibleMakers, q, formatMakerTypeLabel).length > 0) return []
-    return findDidYouMeanMakers(q, eligibleMakers, 3)
-  }, [makerSearchQuery, selectedMakerId, eligibleMakers])
+    if (searchMakers(makers, q, formatMakerTypeLabel).length > 0) return []
+    return findDidYouMeanMakers(q, makers, 3)
+  }, [makerSearchQuery, selectedMakerId, makers])
 
   const newMakerDidYouMean = useMemo(() => {
     const name = newMakerName.trim()
     if (!name) return []
-    const exactOrContains = eligibleMakers.some(
+    const exactOrContains = makers.some(
       (m) =>
         m.name.toLowerCase() === name.toLowerCase() ||
         m.name.toLowerCase().includes(name.toLowerCase())
     )
     if (exactOrContains) return []
-    return findDidYouMeanMakers(name, eligibleMakers, 3)
-  }, [newMakerName, eligibleMakers])
+    return findDidYouMeanMakers(name, makers, 3)
+  }, [newMakerName, makers])
 
   function mergeMakerList(prev, incoming) {
     if (!incoming?.id) return prev
@@ -312,7 +310,7 @@ export default function LogScoopModal({
         deriveAcquisitionChannel({
           isAtHome: true,
           isHomemade,
-          hasSourceParlor: Boolean(sourceMakerId),
+          hasSourceParlor: Boolean(sourceMakerId) || isShop(currentSelected),
         })
       )
       finder.resetFinder()
@@ -321,17 +319,12 @@ export default function LogScoopModal({
       setNewMakerCity('')
       setNewMakerCountry('')
       setNewMakerCoords(null)
-      if (newMakerType === 'parlor') {
-        setNewMakerType('packaged_brand')
-      }
-      if (currentSelected?.type === 'parlor') {
-        setSelectedMakerId('')
-        setMakerSearchQuery('')
-      }
+      setNewMakerType('packaged_brand')
       if (!vessel || vessel === VESSELS[0]) {
         setVessel(getDefaultAtHomeVessel())
       }
     } else {
+      setNewMakerType('parlor')
       setAcquisitionChannel('in_shop')
       setSourceMakerId('')
       const currentSelected = makers.find((m) => m.id === selectedMakerId)
@@ -354,6 +347,20 @@ export default function LogScoopModal({
     }
   }
 
+  /** From adding a shop to adding a store-bought brand, or back. */
+  function handleSwitchNewMakerKind() {
+    finder.resetFinder()
+    setNewMakerCoords(null)
+    if (!isAtHome) {
+      // Store-bought pints are logged at home
+      handleToggleAtHome()
+      return
+    }
+    const nextType = makerTypeNeedsAddress(newMakerType) ? 'packaged_brand' : 'parlor'
+    setNewMakerType(nextType)
+    setAcquisitionChannel(nextType === 'parlor' ? 'parlor_takehome' : 'retail')
+  }
+
   function handleSelectExistingMaker(maker) {
     setSelectedMakerId(maker.id)
     if (maker.id === sourceMakerId) setSourceMakerId('')
@@ -367,7 +374,8 @@ export default function LogScoopModal({
         isAtHome,
         isHomemade,
         hasSourceParlor:
-          acquisitionChannel === 'parlor_takehome' && Boolean(sourceMakerId),
+          isShop(maker) ||
+          (acquisitionChannel === 'parlor_takehome' && Boolean(sourceMakerId)),
       })
     )
     setMakerSearchQuery(maker.name)
@@ -898,7 +906,7 @@ export default function LogScoopModal({
     finder.setMessage(
       found
         ? 'This spot’s address was missing, so we filled in the closest one. Check it before saving.'
-        : 'This spot’s address was missing. Type it in below to add the parlor.'
+        : 'This spot’s address was missing. Type it in below to add the shop.'
     )
   }
 
@@ -1103,13 +1111,11 @@ export default function LogScoopModal({
     setErrorMsg('')
     const cleanName = newMakerName.trim()
     if (!cleanName) {
-      setErrorMsg('Please enter a brand or parlor name.')
+      setErrorMsg('Please enter a name.')
       return
     }
 
-    const safeMakerType =
-      isAtHome && newMakerType === 'parlor' ? 'packaged_brand' : newMakerType
-    const needsAddress = makerTypeNeedsAddress(safeMakerType)
+    const needsAddress = makerTypeNeedsAddress(newMakerType)
     const cleanAddress = needsAddress ? newMakerAddress.trim() : ''
     const cleanCity = needsAddress ? newMakerCity.trim() : ''
     const cleanCountry = needsAddress ? newMakerCountry.trim() : ''
@@ -1145,9 +1151,9 @@ export default function LogScoopModal({
     const localDuplicate = makers.find((m) => isSameMakerLocation(m, candidate))
     if (localDuplicate) {
       setErrorMsg(
-        safeMakerType === 'packaged_brand'
+        newMakerType === 'packaged_brand'
           ? 'This brand is already an option — search again!'
-          : 'This parlor at that location is already an option — search again!'
+          : 'This shop at that location is already an option — search again!'
       )
       return
     }
@@ -1171,9 +1177,9 @@ export default function LogScoopModal({
         if (matchedDb) {
           setMakers((prev) => mergeMakerList(prev, matchedDb))
           setErrorMsg(
-            safeMakerType === 'packaged_brand'
+            newMakerType === 'packaged_brand'
               ? 'This brand is already an option — search again!'
-              : 'This parlor at that location is already an option — search again!'
+              : 'This shop at that location is already an option — search again!'
           )
           return
         }
@@ -1202,7 +1208,7 @@ export default function LogScoopModal({
         .from('makers')
         .insert({
           name: cleanName,
-          type: safeMakerType,
+          type: newMakerType,
           parent_maker_id: parentMakerId,
           address: cleanAddress || null,
           city: cleanCity || null,
@@ -1307,20 +1313,13 @@ export default function LogScoopModal({
     if (!selectedMakerId) {
       setErrorMsg(
         isAtHome
-          ? 'Please select or add a Brand, Parlor & Brand, or Homemade.'
-          : 'Please select or add the Brand, Parlor, or Homemade maker.'
+          ? 'Please pick a brand or shop, or choose Homemade.'
+          : 'Please pick a shop.'
       )
       return
     }
 
     const currentMaker = makers.find((m) => m.id === selectedMakerId) || null
-    if (isAtHome && currentMaker?.type === 'parlor') {
-      setErrorMsg(
-        'Spots without packaged pints are for visiting parlors. Switch off At Home, or choose a Brand, Parlor & Brand, or Homemade.'
-      )
-      return
-    }
-
     if (flavors.some((f) => !f.name.trim())) {
       setErrorMsg(
         isMultiFlavor
@@ -1572,7 +1571,6 @@ export default function LogScoopModal({
 
         {showNewMaker ? (
           <NewMakerForm
-            isAtHome={isAtHome}
             name={newMakerName}
             type={newMakerType}
             address={newMakerAddress}
@@ -1581,12 +1579,6 @@ export default function LogScoopModal({
             finder={finder}
             selectingSpotId={selectingSpotId}
             submitting={creatingMaker}
-            submitLabel="Save Brand / Parlor"
-            namePlaceholder={
-              isAtHome
-                ? "Brand name (e.g., Oatly, Ben & Jerry's)"
-                : "Brand or parlor name (e.g., Humphry Slocombe, Jeni's)"
-            }
             didYouMeanMakers={newMakerDidYouMean}
             didYouMeanDismissed={didYouMeanDismissed}
             onDismissDidYouMean={() => setDidYouMeanDismissed(true)}
@@ -1597,13 +1589,7 @@ export default function LogScoopModal({
               setNewMakerCoords(null)
               setDidYouMeanDismissed(false)
             }}
-            onTypeChange={(nextType) => {
-              setNewMakerType(nextType)
-              if (nextType === 'packaged_brand') {
-                setNewMakerCoords(null)
-                finder.resetFinder()
-              }
-            }}
+            onSwitchKind={handleSwitchNewMakerKind}
             onAddressChange={(val) => {
               setNewMakerAddress(val)
               finder.clearChecks()
@@ -1686,7 +1672,7 @@ export default function LogScoopModal({
             onSelectMaker={handleSelectExistingMaker}
             onSelectCatalogBrand={handleSelectCatalogBrand}
             onStartNewMaker={handleStartNewMakerWithName}
-            footerAddress={activeMakerAddress}
+            footerAddress={formatStoreAddress(activeMaker)}
             homemadeHelperText={
               activeMaker && isHomemadeSelected
                 ? 'Homemade is for DIY scoops only; search or add a brand for store-bought pints.'

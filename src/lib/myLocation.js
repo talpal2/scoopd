@@ -26,7 +26,7 @@ export function getCurrentCoords() {
       () =>
         reject(
           new Error(
-            'We can’t see your location. Turn it on, or search for the parlor by name.'
+            'We can’t see your location. Turn it on, or search for the shop by name.'
           )
         ),
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
