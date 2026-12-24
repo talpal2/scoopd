@@ -10,12 +10,15 @@ import {
 import { getFlavorNameCorrection, getTidyFlavorName } from '../lib/flavorName'
 import { useNearbyParlors } from '../lib/useNearbyParlors'
 import { useParlorFinder } from '../lib/useParlorFinder'
+import { useBranchCheck } from '../lib/useBranchCheck'
 import { ICE_CREAM_STYLES, VESSELS } from '../constants/iceCreamOptions'
 import { loadMutualFollowers, syncCheckInTags } from '../lib/checkinTags'
 import {
   extractStreetAddress,
   findDidYouMeanMakers,
   getSpotStreet,
+  hasMakerLocation,
+  isLikelySameShop,
   isSameMakerLocation,
   makerTypeNeedsAddress,
 } from '../lib/makerMatching'
@@ -28,6 +31,7 @@ import {
 import {
   ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
+  BranchNotice,
   FriendTagPicker,
   HOMEMADE_MAKER_NAME,
   MakerCombobox,
@@ -593,6 +597,14 @@ export default function LogScoopModal({
     }
   }, [flavors, selectedMakerId])
 
+  // A suggested flavor belongs to the shop it was suggested for. Keeping it after
+  // a switch would save the scoop at the old shop.
+  useEffect(() => {
+    setFlavors((prev) =>
+      prev.map((item) => ({ ...item, selectedFlavorId: null, similarFlavors: [] }))
+    )
+  }, [selectedMakerId])
+
   async function resolveCityLevelCoords(city, country) {
     const cleanCity = (city || '').trim()
     const cleanCountry = (country || '').trim()
@@ -625,8 +637,8 @@ export default function LogScoopModal({
 
     const incomingAddress =
       (
+        getSpotStreet(selectedParlor) ||
         selectedParlor?.address ||
-        selectedParlor?.street ||
         extractStreetAddress(selectedParlor, nameToMatch)
       ).trim() || null
 
@@ -646,8 +658,11 @@ export default function LogScoopModal({
         ? currentMakers.find((m) => m.id === selectedParlor.id)
         : null) ||
       currentMakers.find((m) => isSameMakerLocation(m, candidate)) ||
-      currentMakers.find(
-        (m) => normalizeBrandKey(m.name) === normalizeBrandKey(nameToMatch)
+      currentMakers.find((m) =>
+        // Going by name alone could pick a chain's shop in another city
+        hasMakerLocation(candidate)
+          ? isLikelySameShop(m, candidate)
+          : normalizeBrandKey(m.name) === normalizeBrandKey(nameToMatch)
       )
 
     if (matched) {
@@ -799,17 +814,6 @@ export default function LogScoopModal({
       }
     }
 
-    if (targetMakerName) {
-      const matched = list.find(
-        (m) => m.name.trim().toLowerCase() === targetMakerName.toLowerCase()
-      )
-      if (matched) {
-        setSelectedMakerId(matched.id)
-        setMakerSearchQuery(matched.name)
-        return list
-      }
-    }
-
     return list
   }
 
@@ -888,6 +892,11 @@ export default function LogScoopModal({
   function handlePickMatch(match) {
     if (match.maker) handleSelectExistingMaker(match.maker)
     else handlePickNearbyParlor(match)
+  }
+
+  function handleSwitchBranch({ branch, isSaved }) {
+    if (isSaved) handleSelectExistingMaker(branch)
+    else handlePickNearbyParlor(branch)
   }
 
   async function handleFindCurrentAddress() {
@@ -1466,6 +1475,10 @@ export default function LogScoopModal({
   }
 
   const activeMaker = makers.find((m) => m.id === selectedMakerId)
+  const branchCheck = useBranchCheck({
+    maker: isAtHome ? null : activeMaker,
+    makers,
+  })
   const isHomemadeSelected =
     activeMaker?.name?.trim().toLowerCase() ===
     HOMEMADE_MAKER_NAME.toLowerCase()
@@ -1653,11 +1666,21 @@ export default function LogScoopModal({
             onSelectMaker={handleSelectExistingMaker}
             onSelectCatalogBrand={handleSelectCatalogBrand}
             onStartNewMaker={handleStartNewMakerWithName}
+            footerAddress={activeMakerAddress}
             homemadeHelperText={
               activeMaker && isHomemadeSelected
                 ? 'Homemade is for DIY scoops only; search or add a brand for store-bought pints.'
                 : ''
             }
+          />
+        )}
+
+        {!showNewMaker && (
+          <BranchNotice
+            maker={activeMaker}
+            check={branchCheck}
+            switching={selectingSpotId !== null}
+            onSwitch={handleSwitchBranch}
           />
         )}
 

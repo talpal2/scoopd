@@ -24,6 +24,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react'
+import { rememberMyLocation } from '../lib/myLocation'
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -470,6 +471,7 @@ export default function ParlorDetailModal({
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLocatingUser(false)
+        rememberMyLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude })
         map.setView([pos.coords.latitude, pos.coords.longitude], 13, { animate: true })
       },
       () => {

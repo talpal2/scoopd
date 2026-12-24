@@ -1,27 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { getCurrentCoords } from './myLocation'
 import { findNearbyShops } from './nearbyShops'
 
 const NEARBY_RADIUS_METERS = 3219
 const MAX_NEARBY_SPOTS = 12
-
-export function getCurrentCoords() {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error('Location is not supported by your browser.'))
-      return
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () =>
-        reject(
-          new Error(
-            'We can’t see your location. Turn it on, or search for the parlor by name.'
-          )
-        ),
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
-    )
-  })
-}
 
 /**
  * Finds parlors around the user's current position. Results are kept

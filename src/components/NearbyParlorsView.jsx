@@ -5,6 +5,7 @@ import { MAP_CREDITS } from "../constants/mapCredits";
 import { LocateFixed, MapPin, Plus, Search } from "lucide-react";
 import { findNearbyShops } from "../lib/nearbyShops";
 import { geocodeLocationQuery } from "../lib/parlorSearch";
+import { rememberMyLocation } from "../lib/myLocation";
 
 const DEFAULT_CENTER = { lat: 40.1106, lng: -88.2073, label: "Champaign–Urbana, IL" };
 const RADIUS_OPTIONS = [
@@ -251,6 +252,10 @@ export default function NearbyParlorsView({
 
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          rememberMyLocation({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+          });
           setCenter({
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
