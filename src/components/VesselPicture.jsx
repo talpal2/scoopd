@@ -223,39 +223,49 @@ function Sundae({ flavors, className }) {
   )
 }
 
-// Small cups on a wooden board, one per flavor, best first. More than three get a second board.
-function TastingFlight({ flavors, className }) {
-  const cupWidth = 22
-  const boardHeight = 42
-  const perBoard = flavors.length > 3 ? Math.ceil(flavors.length / 2) : flavors.length
-  const boards = [flavors.slice(0, perBoard), flavors.slice(perBoard)].filter((b) => b.length > 0)
+/** A little cup of ice cream seen from above. */
+function CupFromAbove({ rating, x, y, r }) {
+  const { fill, edge } = getRatingColor(rating)
   return (
-    <Picture height={boards.length * boardHeight + 1} className={className}>
-      {boards.map((cups, row) => (
-        <g key={row} transform={`translate(0 ${row * boardHeight})`}>
-          {cups.map((flavor, idx) => {
-            const x = 35 - (cups.length * cupWidth) / 2 + idx * cupWidth
-            return (
-              <g key={idx}>
-                <Scoop rating={flavor.rating} x={x - 1.6} y={18} scale={0.36} />
-                <path
-                  d={`M${x + 1.5} 17H${x + 20.5}L${x + 18} 33H${x + 4}Z`}
-                  fill={PAPER.fill}
-                  stroke={PAPER.edge}
-                  strokeWidth="1.4"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d={`M${x + 2.8} 22.5H${x + 19.2}L${x + 18.5} 27.5H${x + 3.5}Z`}
-                  fill={PAPER.stripe}
-                />
-              </g>
-            )
-          })}
-          <rect x="1" y="33" width="68" height="8" rx="3" fill={WOOD.fill} stroke={WOOD.edge} strokeWidth="1.5" />
-          <path d="M8 37H30M38 37H61" stroke={WOOD.edge} strokeWidth="1" strokeLinecap="round" />
-        </g>
-      ))}
+    <>
+      <circle cx={x} cy={y} r={r} fill={PAPER.fill} stroke={PAPER.edge} strokeWidth="1.4" />
+      <circle cx={x} cy={y} r={r - 3} fill={fill} stroke={edge} strokeWidth="1.5" />
+      <path
+        d={`M${x - r * 0.38} ${y - r * 0.05}A${r * 0.4} ${r * 0.4} 0 0 1 ${x + r * 0.05} ${y - r * 0.38}`}
+        stroke="#fff"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        opacity="0.75"
+        fill="none"
+      />
+    </>
+  )
+}
+
+// Little cups on a wooden paddle, seen from above: one per flavor, best first. They sit
+// side by side, because a single column looks like a traffic light.
+function TastingFlight({ flavors, className }) {
+  const columns = flavors.length > 1 ? 2 : 1
+  const rows = Math.ceil(flavors.length / columns)
+  const step = 26
+  const half = columns === 2 ? 31 : 18
+  const bottom = 5 + rows * step
+  return (
+    <Picture height={bottom + 20} className={className}>
+      <path
+        d={`M${35 - half} 9Q${35 - half} 1 ${43 - half} 1H${27 + half}Q${35 + half} 1 ${35 + half} 9V${bottom - 5}Q${35 + half} ${bottom + 2} ${28 + half} ${bottom + 2}H41V${bottom + 13}Q41 ${bottom + 19} 35 ${bottom + 19}T29 ${bottom + 13}V${bottom + 2}H${42 - half}Q${35 - half} ${bottom + 2} ${35 - half} ${bottom - 5}Z`}
+        fill={WOOD.fill}
+        stroke={WOOD.edge}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <circle cx="35" cy={bottom + 12.5} r="2" fill={WOOD.edge} />
+      {flavors.map((flavor, idx) => {
+        const row = Math.floor(idx / columns)
+        const aloneInRow = idx === flavors.length - 1 && idx % columns === 0
+        const x = columns === 1 || aloneInRow ? 35 : idx % 2 === 0 ? 21 : 49
+        return <CupFromAbove key={idx} rating={flavor.rating} x={x} y={17 + row * step} r={11.5} />
+      })}
     </Picture>
   )
 }
@@ -314,13 +324,4 @@ export default function VesselPicture({ vessel, flavors, className = '' }) {
   const Drawing = PICTURES[vessel] || WaffleCone
   const shown = Drawing === TastingFlight ? FLIGHT_CUPS_SHOWN : SCOOPS_SHOWN
   return <Drawing flavors={flavors.slice(0, shown)} className={className} />
-}
-
-/** The drawing on a soft tile the size of a small photo. */
-export function VesselTile({ vessel, flavors }) {
-  return (
-    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-orange-100">
-      <VesselPicture vessel={vessel} flavors={flavors} className="h-12 w-12" />
-    </div>
-  )
 }
