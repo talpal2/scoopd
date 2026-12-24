@@ -3,7 +3,9 @@ import { supabase } from '../lib/supabase'
 import { fetchAllByIds, fetchAllRows } from '../lib/fetchAll'
 import {
   getCheckInFlavorEntries,
+  getCheckInStyles,
   getFlavorSummary,
+  getStyleLabel,
   isComboCheckIn,
   splitComboName,
 } from '../lib/flavorBreakdown'
@@ -53,7 +55,7 @@ function buildScoopStackEntries(checkIns) {
         stackId: `${item.id}-single`,
         checkIn: item,
         flavorName: item.flavors?.name || flavorEntries[0]?.name || 'Scoop',
-        baseStyle: item.flavors?.base_style || flavorEntries[0]?.baseStyle || '',
+        baseStyle: getStyleLabel(item),
         rating: Number(item.rating ?? 0),
         isCombo: isComboCheckIn(item),
       })
@@ -478,7 +480,7 @@ export default function ProfileView({
   ).sort()
 
   const availableStyles = Array.from(
-    new Set(userCheckIns.map((c) => c.flavors?.base_style).filter(Boolean))
+    new Set(userCheckIns.flatMap(getCheckInStyles))
   ).sort()
 
   const availableNotes = Array.from(
@@ -543,7 +545,7 @@ export default function ProfileView({
       return false
     }
 
-    if (styleFilter !== 'all' && item.flavors?.base_style !== styleFilter) {
+    if (styleFilter !== 'all' && !getCheckInStyles(item).includes(styleFilter)) {
       return false
     }
 
@@ -595,7 +597,7 @@ export default function ProfileView({
     userCheckIns.filter((c) => (c.vessel || '').toLowerCase().includes('cone')),
     (c) => c.vessel
   )
-  const topStyle = getTopValue(userCheckIns, (c) => c.flavors?.base_style)
+  const topStyle = getTopValue(userCheckIns.flatMap(getCheckInStyles), (style) => style)
 
   const countries = new Set(
     userCheckIns
@@ -1063,7 +1065,7 @@ export default function ProfileView({
                     flavors={flavors}
                     ratedSeparately={ratedSeparately}
                     rating={rating}
-                    baseStyle={item.flavors?.base_style}
+                    baseStyle={getStyleLabel(item)}
                     isCombo={isCombo}
                     canManage={isOwnProfile}
                     deleting={deletingId === item.id}

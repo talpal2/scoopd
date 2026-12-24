@@ -35,8 +35,9 @@ export function RatingPill({ rating, isAverage = false, className = 'bg-blush' }
 /**
  * The flavors of one check-in, from `getFlavorSummary`. Flavors rated separately get a line
  * each; a combo reads as one name. Long lists stop at three until opened, unless `showAll`.
+ * `showStyles` puts each flavor's own style under its name.
  */
-export function FlavorList({ flavors, ratedSeparately, showAll = false }) {
+export function FlavorList({ flavors, ratedSeparately, showAll = false, showStyles = false }) {
   const [opened, setOpened] = useState(false)
 
   if (!ratedSeparately) {
@@ -64,7 +65,12 @@ export function FlavorList({ flavors, ratedSeparately, showAll = false }) {
             key={`${flavor.name}-${idx}`}
             className="flex items-start gap-3 py-2 text-base leading-snug text-ink first:pt-0 last:pb-0"
           >
-            <span className="min-w-0 flex-1 font-semibold break-words">{flavor.name}</span>
+            <span className="min-w-0 flex-1 font-semibold break-words">
+              {flavor.name}
+              {showStyles && flavor.baseStyle && (
+                <span className="block text-[13px] font-normal text-muted">{flavor.baseStyle}</span>
+              )}
+            </span>
             <span className="flex shrink-0 items-center gap-1.5 font-bold tabular-nums">
               <RatingScoop rating={flavor.rating} />
               {formatRating(flavor.rating)}
@@ -88,44 +94,5 @@ export function FlavorList({ flavors, ratedSeparately, showAll = false }) {
         </button>
       )}
     </div>
-  )
-}
-
-/** Stands in for a photo: a cone with one scoop per flavor, up to three, best on top. */
-export function FlavorCone({ flavors, className = '' }) {
-  const scoops = flavors.slice(0, FLAVORS_SHOWN)
-  const height = 62 + scoops.length * 24
-  const rim = height - 48
-
-  return (
-    <svg viewBox={`0 0 70 ${height}`} className={`shrink-0 ${className}`} aria-hidden="true">
-      <path
-        d={`M16 ${rim - 2}L33 ${height - 4}Q35 ${height} 37 ${height - 4}L54 ${rim - 2}Z`}
-        fill="#EDB36A"
-        stroke="#C9822F"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d={`M23 ${rim}L41 ${rim + 32}M35 ${rim}L46 ${rim + 20}M47 ${rim}L29 ${rim + 32}M35 ${rim}L24 ${rim + 20}`}
-        stroke="#C9822F"
-        strokeWidth="1.2"
-      />
-      {scoops
-        .map((flavor, idx) => ({ ...getRatingColor(flavor.rating), fromCone: scoops.length - 1 - idx }))
-        .reverse()
-        .map(({ fill, edge, fromCone }) => {
-          const y = rim - fromCone * 24
-          return (
-            <path
-              key={fromCone}
-              d={`M10 ${y}C8 ${y - 22} 20 ${y - 34} 35 ${y - 34}S62 ${y - 22} 60 ${y}c0 4-5 5-8 2-2 5-8 6-10 1-2 6-10 6-12 0-3 5-9 4-10-1-4 3-10 2-10-2Z`}
-              fill={fill}
-              stroke={edge}
-              strokeWidth="1.8"
-            />
-          )
-        })}
-    </svg>
   )
 }

@@ -1,3 +1,5 @@
+import { getCheckInStyles } from './flavorBreakdown'
+
 export const BADGE_CATEGORIES = [
   'Scoop Volume Milestones',
   "Scoop'd at Home",
@@ -391,7 +393,7 @@ export const BADGE_DEFINITIONS = [
     emoji: '🎨',
     target: 4,
     getCurrent: ({ checkIns }) =>
-      countUnique(checkIns, (c) => normalizeStr(c?.flavors?.base_style)),
+      countUnique(checkIns.flatMap(getCheckInStyles), normalizeStr),
   }),
   makeStandaloneBadge({
     id: 'tasting_note_poet',

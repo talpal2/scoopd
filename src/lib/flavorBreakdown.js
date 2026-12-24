@@ -45,6 +45,25 @@ export function getCheckInFlavorEntries(checkIn) {
     : []
 }
 
+/**
+ * Each style in a check-in once, as picked for that scoop. The flavor's shared record is only a
+ * fallback: another member may have logged the same flavor at that shop in another style.
+ */
+export function getCheckInStyles(checkIn) {
+  const entries = getCheckInFlavorEntries(checkIn)
+  const styles =
+    entries.length > 0
+      ? entries.map((entry) => entry.baseStyle)
+      : [normalizeIceCreamStyle(checkIn?.flavors?.base_style)]
+  return [...new Set(styles.filter(Boolean))]
+}
+
+/** The style as a card shows it: its name, or "Various Styles" when the flavors differ. */
+export function getStyleLabel(checkIn) {
+  const styles = getCheckInStyles(checkIn)
+  return styles.length > 1 ? 'Various Styles' : styles[0] || ''
+}
+
 /** Best rated first. Flavors with the same rating stay in the order they were entered. */
 export function sortFlavorsByRating(flavors) {
   return [...flavors].sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0))
