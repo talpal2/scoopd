@@ -1,7 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { getSignUpErrorMessage } from './lib/signUpError'
-import { fetchAllByIds, fetchAllRows } from './lib/fetchAll'
+import { fetchAllByIds, fetchAllRows, MAX_ROWS_PER_REQUEST } from './lib/fetchAll'
 import AuthScreen, { AuthField } from './components/AuthScreen'
 import ScoopCard from './components/ScoopCard'
 import NotificationsMenu from './components/NotificationsMenu'
@@ -33,7 +33,7 @@ import { Analytics } from '@vercel/analytics/react'
 
 const LogScoopModal = lazy(() => import('./components/LogScoopModal'))
 const EditCheckInModal = lazy(() => import('./components/EditCheckInModal'))
-const FriendsModal = lazy(() => import('./components/FriendsModal'))
+const FriendsView = lazy(() => import('./components/FriendsView'))
 const ProfileView = lazy(() => import('./components/ProfileView'))
 const NearbyParlorsView = lazy(() => import('./components/NearbyParlorsView'))
 const ParlorDetailModal = lazy(() => import('./components/ParlorDetailModal'))
@@ -41,7 +41,7 @@ const ParlorDetailModal = lazy(() => import('./components/ParlorDetailModal'))
 const FEED_PAGE_SIZE = 25
 const PULL_THRESHOLD = 72
 
-const TAB_TITLES = { feed: 'Feed', nearby: 'Nearby', profile: 'Profile' }
+const TAB_TITLES = { feed: 'Feed', nearby: 'Nearby', friends: 'Friends', profile: 'Profile' }
 
 const CHECK_IN_SELECT = `
   *,
@@ -160,8 +160,11 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('feed')
   const [viewedUserId, setViewedUserId] = useState(null)
+  // Where Back goes from someone's profile: 'feed' or 'friends'
+  const [profileBackTab, setProfileBackTab] = useState('feed')
+  // How far down the Feed and Friends were when last left
+  const scrollPlacesRef = useRef({})
   const [showLogModal, setShowLogModal] = useState(false)
-  const [showFriendsModal, setShowFriendsModal] = useState(false)
   const [editingCheckIn, setEditingCheckIn] = useState(null)
   const [selectedCheckInForParlor, setSelectedCheckInForParlor] = useState(null)
   const [openedScoop, setOpenedScoop] = useState(null)
@@ -205,6 +208,7 @@ export default function App() {
 
   const prevBadgesRef = useRef(null)
   const checkInsCountRef = useRef(0)
+  const loadedFeedTabRef = useRef('')
   const badgeContextInFlightRef = useRef(new Map())
   const badgeSyncSigRef = useRef('')
   const badgeSyncInFlightRef = useRef(false)
@@ -236,6 +240,18 @@ export default function App() {
   useEffect(() => {
     checkInsCountRef.current = checkIns.length
   }, [checkIns.length])
+
+  // All tabs share one page scroll, so each change of screen sets it: the Feed and
+  // Friends return to where they were left, everything else starts at the top.
+  useLayoutEffect(() => {
+    window.scrollTo(0, scrollPlacesRef.current[activeTab] || 0)
+  }, [activeTab, viewedUserId])
+
+  const rememberScrollPlace = useCallback(() => {
+    if (activeTab === 'feed' || activeTab === 'friends') {
+      scrollPlacesRef.current[activeTab] = window.scrollY
+    }
+  }, [activeTab])
 
   const handleMarkBadgesSeen = useCallback(
     (keysToMark) => {
@@ -510,6 +526,8 @@ export default function App() {
         setBadgesByCheckInId({})
         setHasMoreCheckIns(true)
         setViewedUserId(null)
+        setProfileBackTab('feed')
+        scrollPlacesRef.current = {}
         setSelectedCheckInForParlor(null)
         setOpenedScoop(null)
         setTourStop(null)
@@ -600,7 +618,14 @@ export default function App() {
           query = query.in('user_id', allowedUserIds)
         }
 
-        const { data, error } = await query.range(offset, offset + FEED_PAGE_SIZE - 1)
+        // Following someone reloads the same feed, so keep as many scoops as were
+        // showing. Otherwise the place left on the Feed could be gone.
+        const pageSize =
+          reset && loadedFeedTabRef.current === feedTab
+            ? Math.min(MAX_ROWS_PER_REQUEST, Math.max(FEED_PAGE_SIZE, checkInsCountRef.current))
+            : FEED_PAGE_SIZE
+
+        const { data, error } = await query.range(offset, offset + pageSize - 1)
 
         if (!error && Array.isArray(data)) {
           setCheckIns((prev) => {
@@ -609,7 +634,8 @@ export default function App() {
             const nextRows = data.filter((row) => !seen.has(row.id))
             return [...prev, ...nextRows]
           })
-          setHasMoreCheckIns(data.length === FEED_PAGE_SIZE)
+          loadedFeedTabRef.current = feedTab
+          setHasMoreCheckIns(data.length === pageSize)
         }
       } finally {
         setLoadingFeed(false)
@@ -695,18 +721,23 @@ export default function App() {
   const handleOpenUserProfile = useCallback(
     (targetUserId) => {
       if (!targetUserId || !session?.user?.id) return
-      setShowFriendsModal(false)
+      rememberScrollPlace()
       setSelectedCheckInForParlor(null)
       setOpenedScoop(null)
       if (targetUserId === session.user.id) {
         setViewedUserId(null)
+        setProfileBackTab('feed')
       } else {
         setViewedUserId(targetUserId)
+        // Going from one profile to another keeps the same way back
+        if (activeTab !== 'profile') {
+          setProfileBackTab(activeTab === 'friends' ? 'friends' : 'feed')
+        }
       }
       setActiveTab('profile')
       window.scrollTo({ top: 0, behavior: 'smooth' })
     },
-    [session?.user?.id]
+    [session?.user?.id, activeTab, rememberScrollPlace]
   )
 
   // Opens one scoop on its own, such as from a notification or a profile. Resolves to whether
@@ -745,6 +776,10 @@ export default function App() {
     [refreshFeedFromTop]
   )
 
+  // Friends stays loaded behind a profile opened from it, so Back returns to the same
+  // search and place
+  const friendsStaysOpen = activeTab === 'profile' && profileBackTab === 'friends'
+
   function openLogScoop() {
     setPrefilledMakerName('')
     setSelectedParlor(null)
@@ -752,9 +787,17 @@ export default function App() {
   }
 
   function openTab(tab) {
+    rememberScrollPlace()
     setViewedUserId(null)
+    setProfileBackTab('feed')
     setStartEditingProfile(false)
     setActiveTab(tab)
+  }
+
+  // Friends opens fresh at the top, unless it is still open behind someone's profile
+  function openFriends() {
+    if (activeTab !== 'friends' && !friendsStaysOpen) scrollPlacesRef.current.friends = 0
+    openTab('friends')
   }
 
   function openProfileEditor() {
@@ -770,6 +813,7 @@ export default function App() {
     } else {
       setShowLogModal(false)
       openTab(screen)
+      scrollPlacesRef.current = {}
     }
     window.scrollTo({ top: 0 })
     setTourStop(index)
@@ -779,6 +823,8 @@ export default function App() {
     setTourStop(null)
     setShowLogModal(false)
     setViewedUserId(null)
+    setProfileBackTab('feed')
+    scrollPlacesRef.current = {}
     setActiveTab('feed')
     window.scrollTo({ top: 0 })
   }, [])
@@ -1122,7 +1168,7 @@ export default function App() {
       label: 'Follow a fellow scooper',
       hint: 'Their scoops fill your Feed',
       done: followingIds.length > 0,
-      onOpen: () => setShowFriendsModal(true),
+      onOpen: openFriends,
     },
   ]
 
@@ -1278,7 +1324,7 @@ export default function App() {
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowFriendsModal(true)}
+                    onClick={openFriends}
                     className="px-4 py-2 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-xs font-bold transition"
                   >
                     Find Friends
@@ -1370,6 +1416,29 @@ export default function App() {
           </Suspense>
         )}
 
+        {(activeTab === 'friends' || friendsStaysOpen) && (
+          <div hidden={activeTab !== 'friends'}>
+            <Suspense
+              fallback={
+                <div className="bg-white rounded-[20px] p-6 text-center text-sm text-muted shadow-xs">
+                  Loading scoopers...
+                </div>
+              }
+            >
+              <FriendsView
+                userId={session.user.id}
+                followingIds={followingIds}
+                onFollowChange={() => {
+                  void fetchFollowing(session.user.id)
+                  void refreshBadgeContext(session.user.id, { forceSync: true })
+                }}
+                onSelectUser={handleOpenUserProfile}
+                refreshKey={refreshKey}
+              />
+            </Suspense>
+          </div>
+        )}
+
         {activeTab === 'profile' && (
           <Suspense
             fallback={
@@ -1393,17 +1462,14 @@ export default function App() {
                 void refreshBadgeContext(session.user.id, { forceSync: true })
               }}
               onSelectUser={handleOpenUserProfile}
-              onBack={() => {
-                setViewedUserId(null)
-                setActiveTab('feed')
-              }}
+              onBack={() => openTab(profileBackTab)}
+              backLabel={profileBackTab === 'friends' ? 'Back to Friends' : 'Back to Feed'}
               onProfileUpdated={(details) => {
                 void fetchProfile(session.user.id)
                 if (details?.hasName) markNameSaved()
               }}
               startEditing={startEditingProfile}
               onEditingClosed={() => setStartEditingProfile(false)}
-              onOpenFriends={() => setShowFriendsModal(true)}
               onRefreshFeed={refreshFeedFromTop}
               onOpenCheckIn={handleOpenCheckIn}
               seenBadgeKeys={seenBadgeKeys}
@@ -1443,8 +1509,8 @@ export default function App() {
             icon={Users}
             label="Friends"
             tour="friends"
-            active={showFriendsModal}
-            onClick={() => setShowFriendsModal(true)}
+            active={activeTab === 'friends'}
+            onClick={openFriends}
           />
           <NavButton
             icon={User}
@@ -1508,21 +1574,6 @@ export default function App() {
             userId={session.user.id}
             onClose={() => setEditingCheckIn(null)}
             onSaved={refreshFeedFromTop}
-          />
-        </Suspense>
-      )}
-
-      {showFriendsModal && (
-        <Suspense fallback={null}>
-          <FriendsModal
-            userId={session.user.id}
-            followingIds={followingIds}
-            onFollowChange={() => {
-              void fetchFollowing(session.user.id)
-              void refreshBadgeContext(session.user.id, { forceSync: true })
-            }}
-            onSelectUser={handleOpenUserProfile}
-            onClose={() => setShowFriendsModal(false)}
           />
         </Suspense>
       )}
