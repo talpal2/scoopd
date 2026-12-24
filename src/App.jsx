@@ -1,7 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { supabase } from './lib/supabase'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { readStoredSession, supabase } from './lib/supabase'
 import { getSignUpErrorMessage } from './lib/signUpError'
 import { fetchAllByIds, fetchAllRows, MAX_ROWS_PER_REQUEST } from './lib/fetchAll'
+import { clearSavedCopies, readSavedCopy, writeSavedCopy } from './lib/savedCopy'
+import { preloadable } from './lib/preloadable'
 import AuthScreen, { AuthField } from './components/AuthScreen'
 import ScoopCard from './components/ScoopCard'
 import NotificationsMenu from './components/NotificationsMenu'
@@ -31,12 +33,29 @@ import {
 } from 'lucide-react'
 import { Analytics } from '@vercel/analytics/react'
 
-const LogScoopModal = lazy(() => import('./components/LogScoopModal'))
-const EditCheckInModal = lazy(() => import('./components/EditCheckInModal'))
-const FriendsView = lazy(() => import('./components/FriendsView'))
-const ProfileView = lazy(() => import('./components/ProfileView'))
-const NearbyParlorsView = lazy(() => import('./components/NearbyParlorsView'))
-const ParlorDetailModal = lazy(() => import('./components/ParlorDetailModal'))
+// These download separately, so the Feed doesn't wait for them. Once it's showing,
+// `preloadScreens` gets them all, so they are ready before they're tapped.
+const ProfileView = preloadable(() => import('./components/ProfileView'))
+const FriendsView = preloadable(() => import('./components/FriendsView'))
+const LogScoopModal = preloadable(() => import('./components/LogScoopModal'))
+const ParlorDetailModal = preloadable(() => import('./components/ParlorDetailModal'))
+const NearbyParlorsView = preloadable(() => import('./components/NearbyParlorsView'))
+const EditCheckInModal = preloadable(() => import('./components/EditCheckInModal'))
+
+async function preloadScreens() {
+  const screens = [
+    ProfileView,
+    FriendsView,
+    LogScoopModal,
+    ParlorDetailModal,
+    NearbyParlorsView,
+    EditCheckInModal,
+  ]
+  for (const screen of screens) {
+    // If one fails, it is tried again when it's opened
+    await screen.preload().catch(() => {})
+  }
+}
 
 const FEED_PAGE_SIZE = 25
 const PULL_THRESHOLD = 72
@@ -155,9 +174,10 @@ function NavButton({ icon: Icon, label, active, tour, onClick }) {
 }
 
 export default function App() {
-  const [session, setSession] = useState(null)
+  const [storedSession] = useState(readStoredSession)
+  const [session, setSession] = useState(storedSession)
   const [profile, setProfile] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!storedSession)
   const [activeTab, setActiveTab] = useState('feed')
   const [viewedUserId, setViewedUserId] = useState(null)
   // Where Back goes from someone's profile: 'feed' or 'friends'
@@ -209,6 +229,8 @@ export default function App() {
   const prevBadgesRef = useRef(null)
   const checkInsCountRef = useRef(0)
   const loadedFeedTabRef = useRef('')
+  const feedTabRef = useRef('following')
+  const feedRequestRef = useRef(0)
   const badgeContextInFlightRef = useRef(new Map())
   const badgeSyncSigRef = useRef('')
   const badgeSyncInFlightRef = useRef(false)
@@ -497,7 +519,10 @@ export default function App() {
       .select('*')
       .eq('id', userId)
       .maybeSingle()
-    if (data) setProfile(data)
+    if (data && hydratedSessionUserRef.current === userId) {
+      setProfile(data)
+      writeSavedCopy(userId, 'profile', data)
+    }
   }, [])
 
   const fetchFollowing = useCallback(async (userId) => {
@@ -508,11 +533,45 @@ export default function App() {
         .eq('follower_id', userId)
         .order('following_id')
     )
+    if (hydratedSessionUserRef.current !== userId) return
     if (data) {
-      setFollowingIds(data.map((row) => row.following_id))
+      const ids = data.map((row) => row.following_id)
+      // Keeping the same list when nothing changed saves loading the Feed again
+      setFollowingIds((prev) => (prev.join() === ids.join() ? prev : ids))
+      writeSavedCopy(userId, 'following', ids)
     }
     setFollowingLoaded(true)
   }, [])
+
+  // Shows a feed tab as it was last time, until the newest scoops arrive
+  const showSavedFeed = useCallback((userId, tab) => {
+    const saved = readSavedCopy(userId, `feed_${tab}`)
+    if (!Array.isArray(saved?.rows)) return
+    loadedFeedTabRef.current = ''
+    setCheckIns(saved.rows)
+    setHasMoreCheckIns(saved.hasMore)
+  }, [])
+
+  const showFeed = useCallback((userId, tab, rows, hasMore) => {
+    if (hydratedSessionUserRef.current !== userId) return
+    // Only the first page is saved, so there is more to load if anything was left out
+    writeSavedCopy(userId, `feed_${tab}`, {
+      rows: rows.slice(0, FEED_PAGE_SIZE),
+      hasMore: hasMore || rows.length > FEED_PAGE_SIZE,
+    })
+    // The other tab may have been opened while this was loading
+    if (feedTabRef.current !== tab) return
+    loadedFeedTabRef.current = tab
+    setCheckIns(rows)
+    setHasMoreCheckIns(hasMore)
+  }, [])
+
+  function openFeedTab(tab) {
+    if (tab === feedTab) return
+    feedTabRef.current = tab
+    setFeedTab(tab)
+    showSavedFeed(session.user.id, tab)
+  }
 
   const hydrateUserSession = useCallback(
     (nextSession) => {
@@ -556,12 +615,28 @@ export default function App() {
       setBadgeContextHydrated(false)
       setSeenBadgeKeys(readSeenBadgeKeys(uid))
       setBadgeNotificationHistory(readBadgeHistory(uid))
+
+      const savedProfile = readSavedCopy(uid, 'profile')
+      if (savedProfile) setProfile(savedProfile)
+      const savedFollowing = readSavedCopy(uid, 'following')
+      if (Array.isArray(savedFollowing)) {
+        // Lets the Feed load right away instead of after this list
+        setFollowingIds(savedFollowing)
+        setFollowingLoaded(true)
+      }
+      showSavedFeed(uid, feedTabRef.current)
+
       void fetchProfile(uid)
       void fetchFollowing(uid)
       void refreshBadgeContext(uid)
     },
-    [fetchProfile, fetchFollowing, refreshBadgeContext]
+    [fetchProfile, fetchFollowing, refreshBadgeContext, showSavedFeed]
   )
+
+  // Before the first paint, so the saved Feed is the first thing on screen
+  useLayoutEffect(() => {
+    if (storedSession) hydrateUserSession(storedSession)
+  }, [storedSession, hydrateUserSession])
 
   useEffect(() => {
     let active = true
@@ -569,9 +644,7 @@ export default function App() {
     supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
       if (!active) return
       setSession(initialSession)
-      if (initialSession) {
-        hydrateUserSession(initialSession)
-      }
+      hydrateUserSession(initialSession)
       setLoading(false)
     })
 
@@ -586,6 +659,8 @@ export default function App() {
         setPasswordUpdateStatus('')
       }
 
+      if (event === 'SIGNED_OUT') clearSavedCopies()
+
       setSession(nextSession)
       hydrateUserSession(nextSession)
     })
@@ -599,6 +674,9 @@ export default function App() {
   const fetchCheckIns = useCallback(
     async ({ reset = true, offset = 0 } = {}) => {
       if (!session?.user?.id) return
+
+      // The Feed can be asked for again before an earlier answer arrives. Only the last one counts.
+      const request = reset ? ++feedRequestRef.current : feedRequestRef.current
 
       if (reset) {
         setLoadingFeed(true)
@@ -627,22 +705,24 @@ export default function App() {
 
         const { data, error } = await query.range(offset, offset + pageSize - 1)
 
-        if (!error && Array.isArray(data)) {
-          setCheckIns((prev) => {
-            if (reset) return data
-            const seen = new Set(prev.map((row) => row.id))
-            const nextRows = data.filter((row) => !seen.has(row.id))
-            return [...prev, ...nextRows]
-          })
-          loadedFeedTabRef.current = feedTab
-          setHasMoreCheckIns(data.length === pageSize)
+        if (!error && Array.isArray(data) && request === feedRequestRef.current) {
+          const hasMore = data.length === pageSize
+          if (reset) {
+            showFeed(session.user.id, feedTab, data, hasMore)
+          } else if (feedTabRef.current === feedTab) {
+            setCheckIns((prev) => {
+              const seen = new Set(prev.map((row) => row.id))
+              return [...prev, ...data.filter((row) => !seen.has(row.id))]
+            })
+            setHasMoreCheckIns(hasMore)
+          }
         }
       } finally {
         setLoadingFeed(false)
         setLoadingMore(false)
       }
     },
-    [session?.user?.id, feedTab, followingIds]
+    [session?.user?.id, feedTab, followingIds, showFeed]
   )
 
   useEffect(() => {
@@ -650,6 +730,14 @@ export default function App() {
     if (feedTab === 'following' && !followingLoaded) return
     void fetchCheckIns({ reset: true, offset: 0 })
   }, [session?.user?.id, feedTab, followingLoaded, fetchCheckIns])
+
+  const feedReady = Boolean(session?.user?.id) && !loadingFeed
+  useEffect(() => {
+    if (!feedReady) return
+    // A moment later, so photos and scrolling go first
+    const timer = window.setTimeout(() => void preloadScreens(), 500)
+    return () => window.clearTimeout(timer)
+  }, [feedReady])
 
   const refreshFeedFromTop = useCallback(() => {
     if (!session?.user?.id) return Promise.resolve()
@@ -671,11 +759,10 @@ export default function App() {
 
     return fetchAllRows(buildQuery, { limit: targetCount }).then(({ data, error }) => {
       if (!error && Array.isArray(data)) {
-        setCheckIns(data)
-        setHasMoreCheckIns(data.length === targetCount)
+        showFeed(session.user.id, feedTab, data, data.length === targetCount)
       }
     })
-  }, [session?.user?.id, feedTab, followingIds, refreshBadgeContext])
+  }, [session?.user?.id, feedTab, followingIds, refreshBadgeContext, showFeed])
 
   const handleGlobalRefresh = useCallback(async () => {
     if (refreshing || !session?.user?.id) return
@@ -741,15 +828,20 @@ export default function App() {
   )
 
   // Opens one scoop on its own, such as from a notification or a profile. Resolves to whether
-  // it opened. Pass `badges` when the scoop may be from someone whose badges aren't loaded here.
-  const handleOpenCheckIn = useCallback(async (checkInId, badges) => {
+  // it opened. Pass `badges` when the scoop may be from someone whose badges aren't loaded here,
+  // and `preview` when most of the scoop is already loaded, to open it before the rest arrives.
+  const handleOpenCheckIn = useCallback(async (checkInId, badges, preview) => {
+    const withBadges = (scoop) => (badges ? { ...scoop, earned_badges: badges } : scoop)
+    if (preview) setOpenedScoop(withBadges(preview))
+
     const { data, error } = await supabase
       .from('check_ins')
       .select(CHECK_IN_SELECT)
       .eq('id', checkInId)
       .maybeSingle()
-    if (error || !data) return false
-    setOpenedScoop(badges ? { ...data, earned_badges: badges } : data)
+    if (error || !data) return Boolean(preview)
+    // Leave it closed if it was closed while loading
+    setOpenedScoop((prev) => (preview && prev?.id !== checkInId ? prev : withBadges(data)))
     return true
   }, [])
 
@@ -1298,7 +1390,7 @@ export default function App() {
                   key={tab.id}
                   type="button"
                   aria-pressed={feedTab === tab.id}
-                  onClick={() => setFeedTab(tab.id)}
+                  onClick={() => openFeedTab(tab.id)}
                   className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
                     feedTab === tab.id ? 'bg-[#4a1530] text-white' : 'text-muted hover:text-ink'
                   }`}
@@ -1331,7 +1423,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFeedTab('all')}
+                    onClick={() => openFeedTab('all')}
                     className="px-4 py-2 rounded-full bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 text-xs font-bold transition"
                   >
                     See Everyone&apos;s Scoops
@@ -1369,9 +1461,9 @@ export default function App() {
                     badgesByCheckInId={badgesByCheckInId}
                     currentUserId={session.user.id}
                     onUpdated={refreshFeedFromTop}
-                    onEdit={(target) => setEditingCheckIn(target)}
+                    onEdit={setEditingCheckIn}
                     onSelectUser={handleOpenUserProfile}
-                    onSelectParlorDetail={(target) => setSelectedCheckInForParlor(target)}
+                    onSelectParlorDetail={setSelectedCheckInForParlor}
                   />
                 ))}
 
@@ -1448,6 +1540,7 @@ export default function App() {
             }
           >
             <ProfileView
+              key={activeProfileId}
               userId={activeProfileId}
               currentUserId={session.user.id}
               profile={isViewingOwnProfile ? profile : null}

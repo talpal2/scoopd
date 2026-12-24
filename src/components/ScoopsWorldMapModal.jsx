@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import { MAP_CREDITS } from '../constants/mapCredits'
 import { getCheckInFlavorEntries, sortFlavorsByRating } from '../lib/flavorBreakdown'
 import { geocodeLocationQuery } from '../lib/parlorSearch'
-import { formatStoreAddress, isCheckInAtHome } from './LogScoopModal'
+import { formatStoreAddress, isCheckInAtHome } from '../lib/checkInPlace'
 import { Loader2, Navigation, RotateCcw, X } from 'lucide-react'
 
 function escapeHtml(value) {

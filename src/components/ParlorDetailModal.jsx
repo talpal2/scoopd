@@ -11,7 +11,7 @@ import {
   HOMEMADE_MAKER_NAME,
   isCheckInAtHome,
   SCOOPD_AT_HOME_LABEL,
-} from './LogScoopModal'
+} from '../lib/checkInPlace'
 import { RatingScoop } from './FlavorDisplay'
 import {
   X,
@@ -250,6 +250,12 @@ export default function ParlorDetailModal({
               latestMaker.lat = nonHomeRowWithCoords.checkin_lat
               latestMaker.lng = nonHomeRowWithCoords.checkin_lng
             }
+          }
+
+          // Everything but the map pin is ready. Finding an address can be slow, so don't wait for it.
+          if (active) {
+            setMakerDetails({ ...latestMaker })
+            setLoading(false)
           }
 
           const addressQuery = [latestMaker.address, latestMaker.city, latestMaker.country]

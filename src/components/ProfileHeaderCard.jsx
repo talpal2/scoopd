@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { compressScoopImage } from '../lib/imageUtils'
+import { compressScoopImage, PHOTO_CACHE_SECONDS } from '../lib/imageUtils'
 import { Camera, Check, UserCheck, UserPlus, X } from 'lucide-react'
 
 const BIO_MAX_LENGTH = 150
@@ -126,7 +126,7 @@ export default function ProfileHeaderCard({
         const filePath = `avatars/${currentUserId}-${Date.now()}.jpg`
         const { error: uploadError } = await supabase.storage
           .from('scoop-photos')
-          .upload(filePath, compressed)
+          .upload(filePath, compressed, { cacheControl: PHOTO_CACHE_SECONDS })
         if (uploadError) throw uploadError
 
         const { data: urlData } = supabase.storage
