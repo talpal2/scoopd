@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAll'
-import { uploadScoopPhoto } from '../lib/imageUtils'
+import { removeUnusedPhoto, uploadScoopPhoto } from '../lib/imageUtils'
 import {
   geocodeLocationQuery,
   reverseGeocodeAddress,
@@ -1197,6 +1197,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         .eq('user_id', userId)
 
       if (updateError) throw updateError
+      if (item.photo_url !== nextPhotoUrl) void removeUnusedPhoto(item.photo_url)
 
       await syncCheckInTags(
         item.id,

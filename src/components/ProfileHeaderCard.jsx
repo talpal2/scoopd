@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { compressScoopImage, PHOTO_CACHE_SECONDS } from '../lib/imageUtils'
+import { compressScoopImage, PHOTO_CACHE_SECONDS, removeUnusedPhoto } from '../lib/imageUtils'
 import { Camera, Check, UserCheck, UserPlus, X } from 'lucide-react'
 
 const BIO_MAX_LENGTH = 150
@@ -146,6 +146,7 @@ export default function ProfileHeaderCard({
         .eq('id', currentUserId)
 
       if (updateError) throw updateError
+      if (profile?.avatar_url !== nextAvatarUrl) void removeUnusedPhoto(profile?.avatar_url)
 
       setAvatarUrl(nextAvatarUrl || '')
       setAvatarFile(null)

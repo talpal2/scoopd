@@ -87,3 +87,29 @@ export async function uploadScoopPhoto(userId, file) {
   await upload(photoPath, photo)
   return supabase.storage.from('scoop-photos').getPublicUrl(photoPath).data.publicUrl
 }
+
+/**
+ * Deletes a photo's file, and its small copy, once nothing uses it. Call it after
+ * the scoop or profile has been deleted or saved without the photo. Members can
+ * only delete their own files. If it fails, a file is left over and nothing breaks.
+ */
+export async function removeUnusedPhoto(photoUrl) {
+  const path = photoUrl?.split('/scoop-photos/')[1]
+  if (!path) return
+
+  try {
+    const [scoops, profiles] = await Promise.all([
+      supabase.from('check_ins').select('id').eq('photo_url', photoUrl).limit(1),
+      supabase.from('profiles').select('id').eq('avatar_url', photoUrl).limit(1),
+    ])
+    // Only when both answers are a clear "nobody uses this"
+    if (scoops.data?.length !== 0 || profiles.data?.length !== 0) return
+
+    const decodedPath = decodeURIComponent(path)
+    await supabase.storage
+      .from('scoop-photos')
+      .remove(Array.from(new Set([decodedPath, getSmallPhotoUrl(decodedPath)])))
+  } catch {
+    // Not worth interrupting anyone for
+  }
+}

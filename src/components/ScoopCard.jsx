@@ -7,6 +7,7 @@ import VesselPicture from './VesselPicture'
 import ScoopReactionButton from './ScoopReactionButton'
 import ScoopReactionsModal from './ScoopReactionsModal'
 import { getCheckInTags } from '../lib/checkinTags'
+import { removeUnusedPhoto } from '../lib/imageUtils'
 import {
   MessageCircle,
   Send,
@@ -311,6 +312,7 @@ function ScoopCard({
         .eq('user_id', currentUserId)
 
       if (!error) {
+        void removeUnusedPhoto(item.photo_url)
         closeExpandedCard()
         onUpdated?.()
       }

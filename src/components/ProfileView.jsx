@@ -13,6 +13,7 @@ import {
 import { computeCheckInBadgeMap } from '../lib/badgeAttribution'
 import { evaluateBadges, getBadgeUnlockKey } from '../lib/badges'
 import { isCheckInAtHome } from '../lib/checkInPlace'
+import { removeUnusedPhoto } from '../lib/imageUtils'
 import BadgesSection from './BadgesSection'
 import EditCheckInModal from './EditCheckInModal'
 import FollowingListModal from './FollowingListModal'
@@ -505,6 +506,7 @@ export default function ProfileView({
         return
       }
 
+      void removeUnusedPhoto(userCheckIns.find((item) => item.id === scoopId)?.photo_url)
       setUserCheckIns((prev) => prev.filter((item) => item.id !== scoopId))
       setBadgeRefreshVersion((v) => v + 1)
       if (typeof onRefreshBadgeContext === 'function') {
