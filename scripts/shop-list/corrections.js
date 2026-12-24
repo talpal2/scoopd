@@ -194,6 +194,7 @@ export const WRONG_LISTINGS = [
   { name: 'Sub Zero Nitrogen Ice Cream', street: '10123 Louetta Rd B400', city: 'Houston', state: 'TX' },
   { name: 'Ice Queen', street: '2402 Bay Area Blvd Ste E', city: 'Houston', state: 'TX' },
   { name: 'Tutti Frutti Frozen Yogurt', street: '7417 FM 1960 Rd E', city: 'Houston', state: 'TX' },
+  { name: "Rita's Italian Ice & Frozen Custard", street: '2802 White Oak Dr', city: 'Houston', state: 'TX' },
   // Not shops: meat markets, a bakery, suppliers and an office
   { name: 'Double Rainbow Gourmet Ice Creams', street: '275 S Van Ness Ave', city: 'San Francisco', state: 'CA' },
   { name: 'La Michoacana Meat Market', street: '1348 N Shepherd Dr', city: 'Houston', state: 'TX' },
