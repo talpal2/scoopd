@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { fetchAllByIds, fetchAllRows } from '../lib/fetchAll'
+import { sortPeople } from '../lib/followLists'
 import { X } from 'lucide-react'
 import { FollowButton, PersonRow } from './PersonRow'
 
 export default function FollowingListModal({
-  targetUserId,
+  people, // null until loaded
+  loadError = '',
   targetLabel = 'Scooper',
   mode = 'following', // 'following' | 'followers'
   currentUserId,
@@ -14,92 +15,22 @@ export default function FollowingListModal({
   onClose,
   onSelectUser,
 }) {
-  const [users, setUsers] = useState([])
-  const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
   const [busyUserId, setBusyUserId] = useState(null)
 
   const isFollowersMode = mode === 'followers'
 
-  useEffect(() => {
-    let active = true
-    if (!targetUserId) return
+  // Someone you unfollow here stays in the list until you close it, in case it was a slip
+  const [changedHere, setChangedHere] = useState([])
+  const listed = people || []
+  const missing = changedHere.filter((person) => !listed.some((p) => p.id === person.id))
+  const users = missing.length > 0 ? sortPeople([...listed, ...missing]) : listed
+  const loading = !people && !loadError
+  const shownError = errorMsg || (people ? '' : loadError)
 
-    setLoading(true)
-    setErrorMsg('')
-
-    async function loadFollowUsers() {
-      const [personColumn, targetColumn] = isFollowersMode
-        ? ['follower_id', 'following_id']
-        : ['following_id', 'follower_id']
-
-      const { data: followRows, error: followErr } = await fetchAllRows(() =>
-        supabase
-          .from('follows')
-          .select(personColumn)
-          .eq(targetColumn, targetUserId)
-          .order(personColumn)
-      )
-
-      if (!active) return
-
-      if (followErr) {
-        setErrorMsg(followErr.message)
-        setUsers([])
-        setLoading(false)
-        return
-      }
-
-      const relatedIds = Array.from(
-        new Set(
-          (followRows || [])
-            .map((row) => row[personColumn])
-            .filter(Boolean)
-        )
-      )
-
-      if (relatedIds.length === 0) {
-        setUsers([])
-        setLoading(false)
-        return
-      }
-
-      const { data: profilesData, error: profErr } = await fetchAllByIds(relatedIds, (ids) =>
-        supabase
-          .from('profiles')
-          .select('id, username, display_name, avatar_url')
-          .in('id', ids)
-          .order('id')
-      )
-
-      if (!active) return
-
-      if (profErr) {
-        setErrorMsg(profErr.message)
-        setUsers([])
-        setLoading(false)
-        return
-      }
-
-      const sorted = (profilesData || []).sort((a, b) => {
-        const nameA = (a.display_name || a.username || '').toLowerCase()
-        const nameB = (b.display_name || b.username || '').toLowerCase()
-        return nameA.localeCompare(nameB)
-      })
-
-      setUsers(sorted)
-      setLoading(false)
-    }
-
-    loadFollowUsers()
-
-    return () => {
-      active = false
-    }
-  }, [targetUserId, isFollowersMode])
-
-  async function handleToggleFollow(e, otherUserId) {
+  async function handleToggleFollow(e, person) {
     e.stopPropagation()
+    const otherUserId = person.id
     if (!currentUserId || !otherUserId || otherUserId === currentUserId || busyUserId) {
       return
     }
@@ -116,6 +47,7 @@ export default function FollowingListModal({
           .eq('follower_id', currentUserId)
           .eq('following_id', otherUserId)
         if (error) throw error
+        setChangedHere((prev) => [...prev.filter((p) => p.id !== otherUserId), person])
       } else {
         const { error } = await supabase
           .from('follows')
@@ -146,7 +78,7 @@ export default function FollowingListModal({
           <div>
             <h3 className="sheet-title">{headingTitle}</h3>
             <p className="mt-0.5 text-[13px] text-muted">
-              {users.length} {users.length === 1 ? 'scooper' : 'scoopers'}
+              {people ? `${users.length} ${users.length === 1 ? 'scooper' : 'scoopers'}` : '\u00a0'}
             </p>
           </div>
           <button
@@ -159,16 +91,16 @@ export default function FollowingListModal({
           </button>
         </div>
 
-        {errorMsg && (
+        {shownError && (
           <div className="notice-error">
-            {errorMsg}
+            {shownError}
           </div>
         )}
 
         <div className="overflow-y-auto flex-1">
           {loading ? (
             <p className="text-sm text-muted py-6 text-center">Loading scoopers...</p>
-          ) : users.length === 0 ? (
+          ) : !people ? null : users.length === 0 ? (
             <p className="text-sm text-muted py-6 text-center">{emptyText}</p>
           ) : (
             <ul className="divide-y divide-line">
@@ -186,7 +118,7 @@ export default function FollowingListModal({
                       isFollowing={followingIds.includes(u.id)}
                       followLabel={isFollowersMode ? 'Follow back' : 'Follow'}
                       disabled={busyUserId === u.id}
-                      onClick={(e) => handleToggleFollow(e, u.id)}
+                      onClick={(e) => handleToggleFollow(e, u)}
                     />
                   )}
                 </PersonRow>
