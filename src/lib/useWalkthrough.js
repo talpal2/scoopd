@@ -92,6 +92,8 @@ export function useWalkthrough(user) {
   const tourSeen = Boolean(state.marks[TOUR_SEEN])
 
   return {
+    // Whether it is known yet if the welcome message should show
+    settled: Boolean(userId) && (!isNewMember || ready),
     showWelcome: ready && !tourSeen,
     showChecklist: ready && tourSeen && !state.marks[CHECKLIST_CLOSED],
     nameSaved: ready && Boolean(state.marks[NAME_SAVED]),

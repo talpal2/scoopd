@@ -8,8 +8,8 @@ import {
 } from '../lib/phoneNotifications'
 
 const DEVICE_HELP = {
-  on: 'This phone or computer gets notifications, even when Scoop’d is closed.',
-  off: 'Turn on to get notified on this phone or computer, even when Scoop’d is closed.',
+  on: 'This device gets notifications, even when Scoop’d is closed.',
+  off: 'Turn on to get notified on this device, even when Scoop’d is closed.',
   blocked:
     'Turned off in your phone or browser settings. Allow notifications for Scoop’d there first.',
   'needs-home-screen':

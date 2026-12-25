@@ -9,6 +9,7 @@ import AuthScreen, { AuthField } from './components/AuthScreen'
 import ScoopCard from './components/ScoopCard'
 import NotificationsMenu from './components/NotificationsMenu'
 import ProfileSettingsMenu from './components/ProfileSettingsMenu'
+import NotificationPrompt from './components/NotificationPrompt'
 import GettingStartedCard from './components/GettingStartedCard'
 import WalkthroughTour, { TOUR_STOPS, WalkthroughWelcome } from './components/WalkthroughTour'
 import { useWalkthrough } from './lib/useWalkthrough'
@@ -193,6 +194,7 @@ export default function App() {
   const [openedScoop, setOpenedScoop] = useState(null)
 
   const {
+    settled: walkthroughSettled,
     showWelcome,
     showChecklist,
     nameSaved,
@@ -202,6 +204,8 @@ export default function App() {
   } = useWalkthrough(session?.user)
   // The tour stop being shown, or null when the tour is closed
   const [tourStop, setTourStop] = useState(null)
+  // New members get the welcome message first, and the notification question at a later open
+  const [welcomedNow, setWelcomedNow] = useState(false)
   const [startEditingProfile, setStartEditingProfile] = useState(false)
 
   const [checkIns, setCheckIns] = useState([])
@@ -1714,12 +1718,26 @@ export default function App() {
         <WalkthroughWelcome
           name={profile?.display_name || ''}
           onStart={() => {
+            setWelcomedNow(true)
             markTourSeen()
             goToTourStop(0)
           }}
-          onSkip={markTourSeen}
+          onSkip={() => {
+            setWelcomedNow(true)
+            markTourSeen()
+          }}
         />
       )}
+
+      {phoneNotifications.shouldAsk &&
+        walkthroughSettled &&
+        !showWelcome &&
+        !welcomedNow &&
+        tourStop === null &&
+        !openedScoop &&
+        !showLogModal &&
+        !editingCheckIn &&
+        !selectedCheckInForParlor && <NotificationPrompt phoneNotifications={phoneNotifications} />}
 
       {tourStop !== null && (
         <WalkthroughTour
