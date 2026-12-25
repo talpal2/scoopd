@@ -43,7 +43,7 @@ const GUIDES = [
     browser: 'Chrome',
     steps: [
       <>
-        Tap <Tap icon={Share}>Share</Tap> at the right of the address bar.
+        Tap <Tap icon={Share}>Share</Tap> to the side of the address bar.
       </>,
       ...IPHONE_LAST_STEPS,
     ],
