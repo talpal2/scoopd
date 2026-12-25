@@ -1,3 +1,4 @@
+import { isAppleTouchDevice, isOnHomeScreen } from './homeScreen'
 import { supabase } from './supabase'
 
 // Notifications that reach a phone or computer while Scoop'd is closed. Each
@@ -45,16 +46,6 @@ export function rememberAsked(userId) {
 
 function isSupported() {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
-}
-
-function isAppleTouchDevice() {
-  // iPads say they are Macs, but Macs have no touch screen
-  return /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-}
-
-function isOnHomeScreen() {
-  return navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches
 }
 
 async function getSubscription() {
