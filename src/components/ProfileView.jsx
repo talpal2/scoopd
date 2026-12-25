@@ -10,8 +10,10 @@ import {
 } from '../lib/savedCopy'
 import {
   getCheckInFlavorEntries,
+  getAverageRating,
   getCheckInStyles,
   getFlavorSummary,
+  getOverallRating,
   getStyleLabel,
   isComboCheckIn,
   splitComboName,
@@ -591,7 +593,7 @@ export default function ProfileView({
       if (!haystack.includes(q)) return false
     }
 
-    if (minRating !== 'all' && Number(item.rating) < Number(minRating)) {
+    if (minRating !== 'all' && getOverallRating(item) < Number(minRating)) {
       return false
     }
 
@@ -627,10 +629,10 @@ export default function ProfileView({
 
   const sortedCheckIns = [...filteredCheckIns].sort((a, b) => {
     if (sortBy === 'highest') {
-      return Number(b.rating) - Number(a.rating)
+      return getOverallRating(b) - getOverallRating(a)
     }
     if (sortBy === 'lowest') {
-      return Number(a.rating) - Number(b.rating)
+      return getOverallRating(a) - getOverallRating(b)
     }
     return new Date(b.created_at) - new Date(a.created_at)
   })
@@ -643,12 +645,7 @@ export default function ProfileView({
         .sort((a, b) => new Date(b.checkIn.created_at) - new Date(a.checkIn.created_at))
     : []
 
-  const avgRating =
-    userCheckIns.length > 0
-      ? (
-          userCheckIns.reduce((sum, item) => sum + Number(item.rating), 0) / userCheckIns.length
-        ).toFixed(2)
-      : '—'
+  const avgRating = getAverageRating(userCheckIns)?.toFixed(2) ?? '—'
 
   const topVessel = getTopValue(userCheckIns, (c) => c.vessel)
   const favoriteConeType = getTopValue(

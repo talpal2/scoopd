@@ -15,7 +15,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 - **Frontend:** React + Vite + Tailwind CSS (v4) + `lucide-react`
 - **Backend / Auth / DB:** Supabase (`@supabase/supabase-js`, email auth/recovery, PostgreSQL with `JSONB` columns like `flavor_breakdown` and `tasting_notes`)
 - **Maps & Search:** Leaflet + CARTO basemap tiles (`VITE_CARTO_API_KEY` optional) + Geoapify primary geocoding with automatic fallback providers (OpenStreetMap / Overpass API / Nominatim)
-- **Hosting & CI:** Vercel (auto-deploys from `main`) + GitHub Actions (Supabase free-tier keep-alive cron every 3 days)
+- **Hosting & CI:** Vercel (auto-deploys from `main`) + GitHub Actions (tests for every pull request, Supabase free-tier keep-alive cron every 3 days)
 
 ---
 
@@ -64,7 +64,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 - **`followLists.js` (`src/lib/followLists.js`)** — Loads who someone follows and who follows them (`loadFollowLists`), with names and pictures, in one step. `ProfileView` loads both with the profile, uses them for the two numbers, and hands them to `FollowingListModal`, which loads nothing itself, so a tap opens the finished list. Your own are saved on the device.
 - **`checkInPlace.js` (`src/lib/checkInPlace.js`)** — `isCheckInAtHome`, `formatStoreAddress`, `SCOOPD_AT_HOME_LABEL` and `HOMEMADE_MAKER_NAME`. Import them from here, not from `LogScoopModal`, or the whole Log form joins the first download.
 - **`fetchAll.js` (`src/lib/fetchAll.js`)** — Loads complete lists from Supabase past its 1,000-rows-per-request limit (`fetchAllRows`), including lists looked up by many ids (`fetchAllByIds`).
-- **`flavorBreakdown_2.js` (`src/lib/flavorBreakdown.js`)** — Normalizes styles (`Hard Scoop` -> `Traditional Scoop`), extracts structured flavor entries (`getCheckInFlavorEntries`), and gives cards everything they show about flavors (`getFlavorSummary`: flavors sorted best rated first, combo or rated separately, overall rating). Cards show a scoop's style with `getStyleLabel` ("Various Styles" when its flavors differ; the pop-out then lists each flavor's own style instead); filters, stats and badges count every style with `getCheckInStyles`. Lists of a scoop's flavors are always shown by rating, not in the order entered (`sortFlavorsByRating`).
+- **`flavorBreakdown_2.js` (`src/lib/flavorBreakdown.js`)** — Normalizes styles (`Hard Scoop` -> `Traditional Scoop`), extracts structured flavor entries (`getCheckInFlavorEntries`), and gives cards everything they show about flavors (`getFlavorSummary`: flavors sorted best rated first, combo or rated separately, overall rating). Average or compare scoops with `getOverallRating` or `getAverageRating`, never the saved `rating`, which is rounded to a half. Cards show a scoop's style with `getStyleLabel` ("Various Styles" when its flavors differ; the pop-out then lists each flavor's own style instead); filters, stats and badges count every style with `getCheckInStyles`. Lists of a scoop's flavors are always shown by rating, not in the order entered (`sortFlavorsByRating`).
 - **`flavorName.js` (`src/lib/flavorName.js`)** — Title Case for flavor names (`toFlavorTitleCase`), used by both `LogScoopModal` and `EditCheckInModal` when the member leaves the flavor box and again on save. It only adds capitals (`PB&J` and `McConnell's` stay as typed), keeps small words lowercase (`Cookies and Cream`), and leaves the name alone if the member changes it back.
 - **`flavorNotes.js` (`src/lib/flavorNotes.js`)** — Suggests tasting notes from flavor names (`suggestTastingNotes`), used by `TastingNotesPicker` in both Log and Edit. The words and their notes are in `src/constants/flavorNotes.js`; add new ones there. Ingredients and flavors take turns, at most `FLAVOR_NOTE_LIMIT` in all, plus Creamy. Names with no known words show `TOP_TASTING_NOTES`. Dairy-Free (`DAIRY_FREE_NOTE`) has its own button and is never suggested or picked automatically, because of allergies.
 - **`makerMatching_3.js` (`src/lib/makerMatching.js`)** — Fuzzy maker suggestions (`findDidYouMeanMakers`, `getSimilarityScore`), street address parsing (`extractStreetAddress`), coordinate/address deduplication (`isSameMakerLocation`), and branch rollup IDs (`getMakerRollupIds`).
@@ -83,9 +83,14 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 ---
 
 ## 4. Other Known Files in the Repository
-- **Config & PWA:** `index.html`, `public/logo.svg`, `public/apple-touch-icon.png`, `public/logo-192.png`, `public/logo-512.png`, `public/manifest.webmanifest`, `public/sw.js`, `vercel.json`, `.github/workflows/keep-alive.yml`, `.github/workflows/update-shop-list.yml`, `scripts/shop-list/`.
+- **Config & PWA:** `index.html`, `public/logo.svg`, `public/apple-touch-icon.png`, `public/logo-192.png`, `public/logo-512.png`, `public/manifest.webmanifest`, `public/sw.js`, `vercel.json`, `.github/workflows/keep-alive.yml`, `.github/workflows/update-shop-list.yml`, `.github/workflows/tests.yml`, `vitest.config.js`, `scripts/shop-list/`.
 - **Constants & Client:** `src/constants/iceCreamOptions.js` (`ICE_CREAM_STYLES`, `VESSELS`, `DAIRY_FREE_NOTE`, `DEFAULT_TASTING_NOTES`), `src/lib/supabase.js`, `src/lib/parlorSearch.js`, `src/lib/iceCreamFilter.js`, `src/lib/placeCache.js`, `src/lib/geoDistance.js`.
 - **Views & Modals:** `src/components/ParlorDetailModal.jsx` (`z-[1200]`), `src/components/FollowingListModal.jsx`, `src/components/FriendsView.jsx`, `src/components/NotificationsMenu.jsx`, `src/components/NearbyParlorsView.jsx`.
+
+- **Tests:** `tests/` has one file per subject: badges, ratings, telling shops apart, flavor names, odd and plain flavors, and the ice cream shop filter. `npm test` runs them all in a few seconds, and GitHub runs them for every pull request (`.github/workflows/tests.yml`). They use made-up data (`tests/makeScoop.js`) and never reach the database.
+  - Run `npm test` before opening a pull request. When you change one of these rules, or add a badge, change or add its test too. A new badge that counts something goes in `COUNTING_BADGES` in `tests/badges.test.js`.
+  - If a test fails, find out whether the app or the test is wrong. Never change a test only to make it pass.
+  - Not covered yet: the screens themselves, and who can see or change what in Supabase.
 
 ---
 
