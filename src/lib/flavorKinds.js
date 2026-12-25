@@ -12,29 +12,45 @@ const PLAIN_VANILLA_WORDS = new Set([
 // ube, taro, red bean, avocado or black sesame, are left out on purpose.
 const ODD_INGREDIENTS = [
   // Oils, vinegars and sauces
-  'olive oil', 'balsamic', 'vinegar', 'soy sauce', 'fish sauce', 'hot sauce', 'sriracha',
-  'gochujang', 'miso', 'mustard', 'ketchup', 'mayo', 'mayonnaise', 'gravy', 'chili crisp',
+  'olive oil', 'balsamic', 'vinegar', 'soy sauce', 'fish sauce', 'hot sauce', 'hot honey',
+  'sriracha', 'tabasco', 'gochujang', 'miso', 'mustard', 'ketchup', 'mayo', 'mayonnaise',
+  'ranch dressing', 'worcestershire', 'bbq', 'barbecue', 'gravy', 'relish', 'hummus',
+  'chili crisp',
   // Cheeses
-  'blue cheese', 'bleu cheese', 'gorgonzola', 'roquefort', 'goat cheese', 'cheddar', 'parmesan',
-  'parmigiano', 'brie', 'feta', 'gouda', 'manchego', 'pecorino', 'mac and cheese',
-  // Vegetables and herbs
-  'corn', 'garlic', 'onion', 'shallot', 'pickle', 'beet', 'beetroot', 'tomato', 'cucumber',
-  'celery', 'asparagus', 'artichoke', 'spinach', 'kale', 'pea', 'mushroom', 'black truffle',
-  'white truffle', 'truffle oil', 'olive', 'rosemary', 'thyme', 'sage', 'dill', 'bay leaf',
+  'blue cheese', 'bleu cheese', 'gorgonzola', 'roquefort', 'stilton', 'goat cheese', 'cheddar',
+  'parmesan', 'parmigiano', 'brie', 'camembert', 'feta', 'gouda', 'gruyere', 'manchego',
+  'pecorino', 'mozzarella', 'halloumi', 'swiss cheese', 'american cheese', 'mac and cheese',
+  'mac n cheese', 'nacho',
+  // Vegetables
+  'corn', 'potato', 'sweet potato', 'yam', 'tater', 'carrot', 'parsnip', 'turnip', 'radish',
+  'squash', 'zucchini', 'eggplant', 'broccoli', 'cauliflower', 'cabbage', 'brussels sprout',
+  'kimchi', 'sauerkraut', 'garlic', 'onion', 'shallot', 'leek', 'chive', 'scallion', 'pickle',
+  'pickled', 'beet', 'beetroot', 'tomato', 'cucumber', 'celery', 'asparagus', 'artichoke',
+  'spinach', 'kale', 'lettuce', 'arugula', 'okra', 'pea', 'edamame', 'chickpea', 'lentil',
+  'mushroom', 'porcini', 'black truffle', 'white truffle', 'truffle oil', 'olive', 'caper',
   'horseradish', 'wasabi', 'seaweed', 'nori',
+  // Herbs and spices
+  'rosemary', 'thyme', 'sage', 'dill', 'bay leaf', 'oregano', 'parsley', 'cilantro', 'tarragon',
+  'fennel', 'curry', 'turmeric', 'cumin', 'coriander', 'paprika', 'sumac', 'zaatar', 'old bay',
+  'pepper', 'peppercorn', 'szechuan', 'sichuan',
   // Spicy
-  'jalapeno', 'habanero', 'chipotle', 'serrano', 'cayenne', 'ghost pepper', 'chili', 'chile',
-  'black pepper', 'pink pepper', 'peppercorn', 'szechuan', 'sichuan',
-  // Meat and fish
-  'bacon', 'ham', 'prosciutto', 'chorizo', 'sausage', 'foie gras', 'bone marrow', 'fried chicken',
-  'turkey', 'lobster', 'crab', 'oyster', 'squid ink', 'caviar', 'anchovy',
+  'jalapeno', 'habanero', 'chipotle', 'serrano', 'cayenne', 'chili', 'chile',
+  // Meat, fish and bugs
+  'bacon', 'ham', 'prosciutto', 'pancetta', 'pepperoni', 'salami', 'chorizo', 'sausage',
+  'hot dog', 'beef', 'steak', 'pork', 'jerky', 'chicken', 'duck', 'turkey', 'liver', 'foie gras',
+  'bone marrow', 'lard', 'lobster', 'crab', 'crawfish', 'shrimp', 'clam', 'oyster', 'salmon',
+  'tuna', 'eel', 'octopus', 'squid', 'squid ink', 'sea urchin', 'caviar', 'anchovy', 'anchovies',
+  'cricket', 'mealworm',
   // Everything else
-  'everything bagel', 'charcoal', 'hay', 'tobacco',
+  'bagel', 'sourdough', 'pumpernickel', 'pizza', 'taco', 'burger', 'french fry', 'french fries',
+  'ramen', 'sushi', 'stuffing', 'smoke', 'smoked', 'charcoal', 'hay', 'pine', 'spruce', 'cedar',
+  'tobacco',
 ]
 
-// Sweets that only sound like one of the above
+// Sweets and everyday flavors that only sound like one of the above
 const NOT_ODD = [
-  'candy corn', 'caramel corn', 'kettle corn', 'corn flake', 'corn syrup',
+  'candy corn', 'caramel corn', 'kettle corn', 'corn flake', 'corn syrup', 'carrot cake',
+  'purple yam', 'dr pepper', 'choco taco',
 ]
 
 function toWords(name) {

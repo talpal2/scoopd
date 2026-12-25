@@ -50,8 +50,7 @@ export default function BadgesSection({
       showGoals ? evaluated.filter((b) => b.category === SECRET_CATEGORY && !b.unlocked) : [],
     [showGoals, evaluated]
   )
-  const showSecrets =
-    lockedSecrets.length > 0 && ['All', SECRET_CATEGORY].includes(selectedCategory)
+  const showSecrets = lockedSecrets.length > 0 && selectedCategory === SECRET_CATEGORY
 
   const filteredBadges = useMemo(() => {
     return unlockedBadges.filter(
