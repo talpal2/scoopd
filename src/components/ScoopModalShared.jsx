@@ -28,6 +28,7 @@ import { searchMakers } from '../lib/shopSearch'
 import { HOMEMADE_MAKER_NAME, SCOOPD_AT_HOME_LABEL, formatStoreAddress, isCheckInAtHome } from '../lib/checkInPlace'
 import { RatingScoop } from './FlavorDisplay'
 import { ReportShopLink } from './ReportModal'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 export { HOMEMADE_MAKER_NAME, SCOOPD_AT_HOME_LABEL, formatStoreAddress, isCheckInAtHome }
 
@@ -166,7 +167,7 @@ export function ModalShell({
   children,
 }) {
   return (
-    <div className="fixed inset-0 z-[1200] isolate bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div ref={leaveSmoothly} className="sheet-backdrop fixed inset-0 z-[1200] isolate bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="relative z-10 bg-white w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl shadow-xl">
         <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3">
           <div className="min-w-0">

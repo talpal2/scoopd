@@ -723,7 +723,7 @@ export default function ProfileView({
       </div>
 
       {profileTab === 'overview' ? (
-        <>
+        <div className="screen-in space-y-3">
           <ProfileHeaderCard
             userId={userId}
             currentUserId={currentUserId}
@@ -913,10 +913,10 @@ export default function ProfileView({
             unseenBadgeKeys={isOwnProfile ? unseenBadgeKeys : []}
             onMarkBadgesSeen={isOwnProfile ? onMarkBadgesSeen : undefined}
           />
-        </>
+        </div>
       ) : (
         /* Past Scoops Tab with Filtering */
-        <section className="space-y-3">
+        <section className="screen-in space-y-3">
           <div className="flex gap-2">
             <div className="relative min-w-0 flex-1">
               <Search className="absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted" />

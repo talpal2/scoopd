@@ -9,6 +9,7 @@ import {
   loadNotificationMarks,
   saveNotificationMarks,
 } from '../lib/notificationMarks'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 // Newest follows, reactions, comments, and tags loaded, each
 const MAX_PER_TYPE = 100
@@ -569,7 +570,7 @@ export default function NotificationsMenu({
       </button>
 
       {open && (
-        <div className="fixed sm:absolute right-2 sm:right-0 mt-2 w-[calc(100vw-1rem)] sm:w-88 max-w-sm z-[1300] rounded-3xl bg-white shadow-xl ring-1 ring-black/5 overflow-hidden">
+        <div ref={leaveSmoothly} className="menu-pop fixed sm:absolute right-2 sm:right-0 mt-2 w-[calc(100vw-1rem)] sm:w-88 max-w-sm z-[1300] rounded-3xl bg-white shadow-xl ring-1 ring-black/5 overflow-hidden">
           <div className="px-4 pt-3.5 pb-2.5 flex items-center justify-between gap-2">
             <span className="text-base font-bold text-ink">
               Notifications{visibleNotifications.length > 0 ? ` (${visibleNotifications.length}${hasMore ? '+' : ''})` : ''}

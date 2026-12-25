@@ -81,3 +81,157 @@
   font-size: 10px;
   border-top-left-radius: 8px;
 }
+
+/*
+ * Movement. Everything here is about a fifth of a second, so the app still feels fast,
+ * and none of it runs when the phone is set to reduce motion. `src/lib/leaveSmoothly.js`
+ * plays the closing half (`data-leaving`).
+ *
+ * - sheet-backdrop: a sheet that slides up from the bottom (it rises a little on a computer)
+ * - dialog-backdrop: a card or question in the middle of the screen
+ * - menu-pop: a small menu that hangs from a button
+ * - screen-in: a tab's content fading in. Only ever fade it: moving it would shift the
+ *   pop-ups that open from inside it.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  @layer base {
+    button {
+      transition: scale 120ms ease-out;
+    }
+    button:active:not(:disabled) {
+      scale: 0.95;
+    }
+    /* Rows as wide as the screen would seem to jump, so they press in less */
+    button.w-full:active:not(:disabled),
+    button.text-left:active:not(:disabled) {
+      scale: 0.98;
+    }
+    /* The Scoop! button is two buttons in one shape, so the whole shape presses in */
+    .press-together:active {
+      scale: 0.93;
+    }
+    .press-together button:active:not(:disabled) {
+      scale: 1;
+    }
+  }
+
+  @layer components {
+    .sheet-backdrop,
+    .dialog-backdrop {
+      animation: dim-in 200ms ease-out backwards;
+    }
+    .sheet-backdrop > * {
+      animation: sheet-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    }
+    .dialog-backdrop > * {
+      animation: dialog-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    }
+    .menu-pop {
+      transform-origin: top right;
+      animation: menu-in 140ms ease-out backwards;
+    }
+
+    [data-leaving] {
+      pointer-events: none;
+      animation: dim-out 180ms ease-in forwards;
+    }
+    .sheet-backdrop[data-leaving] > * {
+      animation: sheet-out 180ms ease-in forwards;
+    }
+    .dialog-backdrop[data-leaving] > * {
+      animation: dialog-out 180ms ease-in forwards;
+    }
+    .menu-pop[data-leaving] {
+      animation: fade-out 110ms ease-in forwards;
+    }
+
+    .screen-in {
+      animation: fade-in 200ms ease-out backwards;
+    }
+    .screen-in-again {
+      animation: fade-in-again 200ms ease-out backwards;
+    }
+    .scoop-bounce {
+      animation: scoop-bounce 320ms ease-out;
+    }
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-in-again {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+/* Only the shade behind a pop-up, so a sheet stays solid while it slides */
+@keyframes dim-in {
+  from {
+    background-color: transparent;
+  }
+}
+@keyframes dim-out {
+  to {
+    background-color: transparent;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+@keyframes scoop-bounce {
+  35% {
+    transform: scale(1.12);
+  }
+  70% {
+    transform: scale(0.97);
+  }
+}
+
+/* On a computer, sheets sit in the middle of the screen, so they rise a little instead */
+@media (min-width: 40rem) {
+  @keyframes sheet-in {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+  }
+  @keyframes sheet-out {
+    to {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+  }
+}

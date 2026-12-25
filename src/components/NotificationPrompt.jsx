@@ -1,9 +1,11 @@
+import { leaveSmoothly } from '../lib/leaveSmoothly'
+
 /** Asks once per device to turn on phone notifications. The phone's own question follows the tap. */
 export default function NotificationPrompt({ phoneNotifications }) {
   const { busy, error, turnOn, stopAsking } = phoneNotifications
 
   return (
-    <div className="fixed inset-0 z-[1300] flex items-end justify-center bg-black/55 sm:items-center sm:p-4">
+    <div ref={leaveSmoothly} className="sheet-backdrop fixed inset-0 z-[1300] flex items-end justify-center bg-black/55 sm:items-center sm:p-4">
       <div
         role="dialog"
         aria-modal="true"

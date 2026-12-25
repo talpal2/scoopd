@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Bell, LogOut, MessageSquare, Pencil, Settings } from 'lucide-react'
 import NotificationSettingsModal from './NotificationSettingsModal'
 import ReportModal from './ReportModal'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 /** The gear on your own profile: edit your profile, phone notifications, send a report or log out. */
 export default function ProfileSettingsMenu({ userId, phoneNotifications, onEditProfile, onLogOut }) {
@@ -33,7 +34,7 @@ export default function ProfileSettingsMenu({ userId, phoneNotifications, onEdit
       </button>
 
       {open && (
-        <div className="absolute right-0 z-30 mt-1 w-56 rounded-2xl bg-white py-1 text-[15px] font-medium text-ink shadow-lg ring-1 ring-black/5">
+        <div ref={leaveSmoothly} className="menu-pop absolute right-0 z-30 mt-1 w-56 rounded-2xl bg-white py-1 text-[15px] font-medium text-ink shadow-lg ring-1 ring-black/5">
           <button
             type="button"
             onClick={() => {

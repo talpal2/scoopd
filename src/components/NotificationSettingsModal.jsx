@@ -6,6 +6,7 @@ import {
   loadNotificationTypes,
   saveNotificationType,
 } from '../lib/phoneNotifications'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 const DEVICE_HELP = {
   on: 'This device gets notifications, even when Scoop’d is closed.',
@@ -32,10 +33,12 @@ function SwitchRow({ label, hint, on, disabled, onToggle }) {
       </span>
       <span
         className={`flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition ${
-          on ? 'justify-end bg-pink-600' : 'justify-start bg-gray-300'
+          on ? 'bg-pink-600' : 'bg-gray-300'
         }`}
       >
-        <span className="h-6 w-6 rounded-full bg-white shadow-xs" />
+        <span
+          className={`h-6 w-6 rounded-full bg-white shadow-xs transition ${on ? 'translate-x-5' : ''}`}
+        />
       </span>
     </button>
   )
@@ -79,7 +82,8 @@ export default function NotificationSettingsModal({ userId, phoneNotifications, 
   return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[1300] flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
+      ref={leaveSmoothly}
+      className="sheet-backdrop fixed inset-0 z-[1300] flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
     >
       <div
         role="dialog"

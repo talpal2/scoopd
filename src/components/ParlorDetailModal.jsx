@@ -26,6 +26,7 @@ import {
   ChevronUp,
 } from 'lucide-react'
 import { rememberMyLocation } from '../lib/myLocation'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -586,7 +587,8 @@ export default function ParlorDetailModal({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[1200] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      ref={leaveSmoothly}
+      className="sheet-backdrop fixed inset-0 z-[1200] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}

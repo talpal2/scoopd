@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import ScooperIcon from './ScooperIcon'
 
 const LONG_PRESS_MS = 450
@@ -16,6 +16,7 @@ export default function ScoopReactionButton({
 }) {
   const pressTimerRef = useRef(null)
   const pressTriggeredRef = useRef(false)
+  const [bouncing, setBouncing] = useState(false)
 
   function clearPressTimer() {
     clearTimeout(pressTimerRef.current)
@@ -55,15 +56,21 @@ export default function ScoopReactionButton({
         clearPressTimer()
         onShowPeople()
       }}
-      className={`inline-flex h-8 shrink-0 items-stretch overflow-hidden rounded-full text-[13px] font-bold select-none transition ${
+      onAnimationEnd={() => setBouncing(false)}
+      className={`press-together inline-flex h-8 shrink-0 items-stretch overflow-hidden rounded-full text-[13px] font-bold select-none transition ${
         hasScooped ? 'bg-pink-600 text-white' : 'bg-pink-100 text-pink-800'
-      }`}
+      } ${bouncing ? 'scoop-bounce' : ''}`}
     >
       <button
         type="button"
         aria-pressed={hasScooped}
         disabled={disabled}
-        onClick={(e) => handleTap(e, onToggle)}
+        onClick={(e) =>
+          handleTap(e, () => {
+            setBouncing(!hasScooped)
+            onToggle()
+          })
+        }
         className={`flex items-center gap-1 pl-2.5 transition ${count > 0 ? 'pr-1.5' : 'pr-3'} ${
           hasScooped ? 'hover:bg-pink-700' : 'hover:bg-pink-200'
         }`}
