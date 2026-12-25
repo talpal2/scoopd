@@ -9,6 +9,7 @@ drop function if exists public.save_push_keys(text, text);
 drop function if exists public.get_push_keys();
 drop function if exists public.save_push_subscription(text, text, text);
 drop table if exists public.push_recent;
+drop table if exists public.push_preferences;
 drop table if exists public.push_subscriptions;
 delete from vault.secrets
   where name in ('push_public_key', 'push_private_key', 'push_caller_secret', 'push_function_url');

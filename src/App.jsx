@@ -1329,6 +1329,7 @@ export default function App() {
           />
           {activeTab === 'profile' && isViewingOwnProfile && (
             <ProfileSettingsMenu
+              userId={session.user.id}
               phoneNotifications={phoneNotifications}
               onEditProfile={openProfileEditor}
               onLogOut={logOut}

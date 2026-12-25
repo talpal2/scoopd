@@ -139,3 +139,26 @@ export function readNotificationTarget(url) {
   const userId = params.get('person')
   return checkInId || userId ? { checkInId, userId } : null
 }
+
+/** The kinds a member can turn off one by one. Ids are columns of public.push_preferences. */
+export const NOTIFICATION_TYPES = [
+  { id: 'comments', label: 'Someone comments on my scoop' },
+  { id: 'reactions', label: 'Someone gives me a Scoop!' },
+  { id: 'tags', label: 'Someone tags me in a scoop' },
+  { id: 'follows', label: 'Someone follows me' },
+]
+
+/** Resolves to `{ comments: true, ... }`, or null if it could not load. Everything starts on. */
+export async function loadNotificationTypes(userId) {
+  const { data, error } = await supabase
+    .from('push_preferences')
+    .select(NOTIFICATION_TYPES.map((type) => type.id).join(', '))
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (error) return null
+  return data || Object.fromEntries(NOTIFICATION_TYPES.map((type) => [type.id, true]))
+}
+
+export async function saveNotificationType(userId, id, wanted) {
+  return supabase.from('push_preferences').upsert({ user_id: userId, [id]: wanted })
+}

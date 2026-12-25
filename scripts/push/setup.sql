@@ -46,6 +46,22 @@ $$;
 revoke all on function public.save_push_subscription(text, text, text) from public, anon;
 grant execute on function public.save_push_subscription(text, text, text) to authenticated;
 
+-- Which kinds each member wants, on all their devices. No row means all of them.
+create table public.push_preferences (
+  user_id uuid primary key default auth.uid() references public.profiles (id) on delete cascade,
+  comments boolean not null default true,
+  tags boolean not null default true,
+  follows boolean not null default true,
+  reactions boolean not null default true
+);
+alter table public.push_preferences enable row level security;
+revoke all on public.push_preferences from anon, authenticated;
+grant select, insert, update on public.push_preferences to authenticated;
+create policy "Manage own notification types" on public.push_preferences
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
 -- When each repeatable event last sent a notification, so tapping Scoop! or
 -- Follow on and off doesn't buzz someone over and over. Nobody reads this directly.
 create table public.push_recent (
@@ -134,6 +150,17 @@ begin
   if recipient is null or recipient = actor
     or not exists (select 1 from public.push_subscriptions s where s.user_id = recipient)
   then
+    return null;
+  end if;
+
+  if exists (
+    select 1 from public.push_preferences p
+    where p.user_id = recipient and not case tg_table_name
+      when 'comments' then p.comments
+      when 'check_in_tags' then p.tags
+      when 'follows' then p.follows
+      else p.reactions end
+  ) then
     return null;
   end if;
 
