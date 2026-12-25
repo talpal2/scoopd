@@ -115,6 +115,20 @@ export function getFlavorSummary(checkIn) {
   }
 }
 
+/**
+ * A check-in's overall rating as its card shows it. The saved `rating` is rounded to a half
+ * when flavors were rated separately, so use this for anything that averages or compares.
+ */
+export function getOverallRating(checkIn) {
+  return getFlavorSummary(checkIn).rating
+}
+
+/** The average of the check-ins' overall ratings, or null when there are none. */
+export function getAverageRating(checkIns) {
+  if (checkIns.length === 0) return null
+  return checkIns.reduce((sum, item) => sum + getOverallRating(item), 0) / checkIns.length
+}
+
 /** One decimal, or two when they matter: "4.5", "4.33". */
 export function formatRating(value) {
   const num = Number(value ?? 0)
