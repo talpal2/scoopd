@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { formatStoreAddress } from '../lib/checkInPlace'
 import { supabase } from '../lib/supabase'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 const SHOP_KINDS = [
   { id: 'closed', label: 'It closed' },
@@ -61,7 +62,8 @@ export default function ReportModal({ shop = null, onClose }) {
         e.stopPropagation()
         if (!sending) onClose()
       }}
-      className="fixed inset-0 z-[1300] flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
+      ref={leaveSmoothly}
+      className="sheet-backdrop fixed inset-0 z-[1300] flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
     >
       <div
         role="dialog"

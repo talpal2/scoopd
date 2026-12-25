@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { sortPeople } from '../lib/followLists'
 import { X } from 'lucide-react'
 import { FollowButton, PersonRow } from './PersonRow'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 export default function FollowingListModal({
   people, // null until loaded
@@ -72,7 +73,7 @@ export default function FollowingListModal({
     : 'Not following anyone yet.'
 
   return (
-    <div className="fixed inset-0 z-[1200] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div ref={leaveSmoothly} className="sheet-backdrop fixed inset-0 z-[1200] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="relative z-10 bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-xl space-y-3.5 max-h-[85vh] flex flex-col">
         <div className="flex items-start justify-between gap-3">
           <div>

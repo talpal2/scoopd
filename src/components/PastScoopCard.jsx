@@ -5,6 +5,7 @@ import { formatRating } from '../lib/flavorBreakdown'
 import { FlavorList, RatingScoop } from './FlavorDisplay'
 import { formatStoreAddress } from '../lib/checkInPlace'
 import VesselPicture from './VesselPicture'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 function ScoopMenu({ deleting, onEdit, onDelete }) {
   const [open, setOpen] = useState(false)
@@ -45,7 +46,7 @@ function ScoopMenu({ deleting, onEdit, onDelete }) {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-1 w-40 rounded-2xl bg-white shadow-lg ring-1 ring-black/5 py-1 z-30 text-sm">
+        <div ref={leaveSmoothly} className="menu-pop absolute right-0 mt-1 w-40 rounded-2xl bg-white shadow-lg ring-1 ring-black/5 py-1 z-30 text-sm">
           {!confirmingDelete ? (
             <>
               <button

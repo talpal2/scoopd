@@ -1,4 +1,5 @@
 import { AlertTriangle, X } from 'lucide-react'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 export default function ConfirmModal({
   title = 'Are you sure?',
@@ -12,7 +13,8 @@ export default function ConfirmModal({
   return (
     <div
       onClick={onCancel}
-      className="fixed inset-0 z-[1300] bg-black/50 flex items-center justify-center p-4"
+      ref={leaveSmoothly}
+      className="dialog-backdrop fixed inset-0 z-[1300] bg-black/50 flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}

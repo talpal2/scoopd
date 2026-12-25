@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 // Each stop points at the element with the matching data-tour attribute.
 // App.jsx opens the right screen for a stop, using `screen`.
@@ -107,7 +108,7 @@ export function WalkthroughWelcome({ name, onStart, onSkip }) {
   const dialogRef = useTourKeys(onSkip)
 
   return (
-    <div className="fixed inset-0 z-[1400] bg-black/55 flex items-end sm:items-center justify-center sm:p-4">
+    <div ref={leaveSmoothly} className="sheet-backdrop fixed inset-0 z-[1400] bg-black/55 flex items-end sm:items-center justify-center sm:p-4">
       <div
         ref={dialogRef}
         role="dialog"
