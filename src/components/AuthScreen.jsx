@@ -5,7 +5,7 @@ export default function AuthScreen({ title, subtitle, children }) {
       <div className="mx-auto w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
           <img
-            src="/apple-touch-icon.png"
+            src="/favicon.svg"
             alt=""
             className="mb-5 h-24 w-24 rounded-full object-cover shadow-xs"
           />
