@@ -18,6 +18,7 @@ import {
   MapPin,
   Sparkles,
 } from 'lucide-react'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 function formatScoopDate(value) {
   if (!value) return ''
@@ -599,7 +600,7 @@ function ScoopCard({
         </button>
 
         {isOpen && (
-          <div className="absolute right-0 mt-1 w-40 rounded-2xl bg-white shadow-lg ring-1 ring-black/5 py-1 z-30 text-sm">
+          <div ref={leaveSmoothly} className="menu-pop absolute right-0 mt-1 w-40 rounded-2xl bg-white shadow-lg ring-1 ring-black/5 py-1 z-30 text-sm">
             {!confirmingDelete ? (
               <>
                 <button
@@ -710,7 +711,8 @@ function ScoopCard({
       {showExpandedCard && (
         <div
           onClick={closeExpandedCard}
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto"
+          ref={leaveSmoothly}
+          className="dialog-backdrop fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -795,7 +797,8 @@ function ScoopCard({
       {showPhotoLightbox && item.photo_url && (
         <div
           onClick={() => setShowPhotoLightbox(false)}
-          className="fixed inset-0 z-[60] bg-black/90 flex flex-col items-center justify-center p-4"
+          ref={leaveSmoothly}
+          className="dialog-backdrop fixed inset-0 z-[60] bg-black/90 flex flex-col items-center justify-center p-4"
         >
           <button
             type="button"

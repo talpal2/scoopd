@@ -7,6 +7,7 @@ import { geocodeLocationQuery } from '../lib/parlorSearch'
 import { formatStoreAddress, isCheckInAtHome } from '../lib/checkInPlace'
 import { Loader2, Navigation, RotateCcw, X } from 'lucide-react'
 import { rememberMyLocation } from '../lib/myLocation'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -358,7 +359,7 @@ export default function ScoopsWorldMapModal({ title, scoops, countriesList, onCl
   }, [pinnedScoops, topCountryInfo, selectedCountry, applyDefaultMapView])
 
   return (
-    <div className="fixed inset-0 z-[1200] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div ref={leaveSmoothly} className="sheet-backdrop fixed inset-0 z-[1200] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="relative z-10 bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-xl space-y-3.5">
         <div className="flex items-start justify-between gap-3">
           <div>

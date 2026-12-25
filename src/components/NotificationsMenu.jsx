@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, UserPlus, MessageCircle, Tag, CheckCheck, Trash2 } from 'lucide-react'
+import { Bell, BellRing, X, UserPlus, MessageCircle, Tag, CheckCheck, Trash2 } from 'lucide-react'
 import ScooperIcon from './ScooperIcon'
 import { supabase } from '../lib/supabase'
 import { fetchAllByIds } from '../lib/fetchAll'
@@ -9,6 +9,7 @@ import {
   loadNotificationMarks,
   saveNotificationMarks,
 } from '../lib/notificationMarks'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 // Newest follows, reactions, comments, and tags loaded, each
 const MAX_PER_TYPE = 100
@@ -163,6 +164,7 @@ export default function NotificationsMenu({
   userId,
   refreshKey = 0,
   badgeUnlocks = [],
+  phoneNotifications,
   onSelectUser,
   onOpenCheckIn,
   onOpenBadges,
@@ -189,6 +191,8 @@ export default function NotificationsMenu({
   const { readIds, clearedIds, readAt, clearedAt } = marks
   const marksRef = useRef(marks)
   const [savedBadges, setSavedBadges] = useState([])
+  const promptStorageKey = `scoopd_phone_notifications_prompt_${userId}`
+  const [promptClosed, setPromptClosed] = useState(() => Boolean(readTimeFromStorage(promptStorageKey)))
   const loadingRef = useRef(false)
   const reloadWantedRef = useRef(false)
 
@@ -467,6 +471,13 @@ export default function NotificationsMenu({
     [visibleNotifications, isRead]
   )
 
+  const canTurnOnPhone = ['off', 'needs-home-screen'].includes(phoneNotifications.status)
+
+  function closePrompt() {
+    setPromptClosed(true)
+    writeTimeToStorage(promptStorageKey, new Date().toISOString())
+  }
+
   function toggleOpen() {
     setOpenError('')
     if (!open) void loadSocialNotifications()
@@ -559,7 +570,7 @@ export default function NotificationsMenu({
       </button>
 
       {open && (
-        <div className="fixed sm:absolute right-2 sm:right-0 mt-2 w-[calc(100vw-1rem)] sm:w-88 max-w-sm z-[1300] rounded-3xl bg-white shadow-xl ring-1 ring-black/5 overflow-hidden">
+        <div ref={leaveSmoothly} className="menu-pop fixed sm:absolute right-2 sm:right-0 mt-2 w-[calc(100vw-1rem)] sm:w-88 max-w-sm z-[1300] rounded-3xl bg-white shadow-xl ring-1 ring-black/5 overflow-hidden">
           <div className="px-4 pt-3.5 pb-2.5 flex items-center justify-between gap-2">
             <span className="text-base font-bold text-ink">
               Notifications{visibleNotifications.length > 0 ? ` (${visibleNotifications.length}${hasMore ? '+' : ''})` : ''}
@@ -590,6 +601,44 @@ export default function NotificationsMenu({
             <p role="alert" className="px-4 py-2 text-[13px] text-red-700 bg-red-50">
               {openError}
             </p>
+          )}
+
+          {canTurnOnPhone && !promptClosed && (
+            <div className="mx-3 mb-3 flex items-start gap-2.5 rounded-2xl bg-blush px-3 py-3">
+              <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-pink-600" strokeWidth={1.8} />
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] font-semibold leading-snug text-ink">
+                  Get these even when Scoop&apos;d is closed
+                </p>
+                {phoneNotifications.status === 'needs-home-screen' ? (
+                  <p className="mt-0.5 text-[13px] leading-snug text-muted">
+                    On iPhone, add Scoop&apos;d to your Home Screen and open it from there first.
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={phoneNotifications.turnOn}
+                    disabled={phoneNotifications.busy}
+                    className="btn-text mt-1"
+                  >
+                    {phoneNotifications.busy ? 'Turning on...' : 'Turn on notifications'}
+                  </button>
+                )}
+                {phoneNotifications.error && (
+                  <p role="alert" className="mt-1 text-[13px] text-red-700">
+                    {phoneNotifications.error}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Don't show this again"
+                onClick={closePrompt}
+                className="-mr-1 -mt-1 rounded-full p-1.5 text-muted hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           )}
 
           <div className="max-h-96 overflow-y-auto divide-y divide-line text-sm">

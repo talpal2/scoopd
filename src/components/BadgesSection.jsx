@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { LockKeyhole, Sparkles } from 'lucide-react'
 import {
   BADGE_CATEGORIES,
   evaluateBadges,
+  getBadgesWithinReach,
   getBadgeUnlockKey,
+  SECRET_CATEGORY,
 } from '../lib/badges'
 
 export default function BadgesSection({
@@ -12,6 +14,7 @@ export default function BadgesSection({
   reactionsGivenCount = 0,
   commentsGivenCount = 0,
   refreshVersion = 0,
+  showGoals = false,
   unseenBadgeKeys = [],
   onMarkBadgesSeen,
 }) {
@@ -36,6 +39,18 @@ export default function BadgesSection({
     () => new Set(Array.isArray(unseenBadgeKeys) ? unseenBadgeKeys : []),
     [unseenBadgeKeys]
   )
+
+  const withinReach = useMemo(
+    () => (showGoals ? getBadgesWithinReach(evaluated) : []),
+    [showGoals, evaluated]
+  )
+
+  const lockedSecrets = useMemo(
+    () =>
+      showGoals ? evaluated.filter((b) => b.category === SECRET_CATEGORY && !b.unlocked) : [],
+    [showGoals, evaluated]
+  )
+  const showSecrets = lockedSecrets.length > 0 && selectedCategory === SECRET_CATEGORY
 
   const filteredBadges = useMemo(() => {
     return unlockedBadges.filter(
@@ -66,6 +81,36 @@ export default function BadgesSection({
         </span>
       </div>
 
+      {withinReach.length > 0 && (
+        <div className="rounded-2xl bg-blush p-3">
+          <h4 className="text-[15px] font-semibold text-ink">Within reach</h4>
+          <ul className="mt-2 space-y-3">
+            {withinReach.map((goal) => (
+              <li key={goal.id} className="flex items-start gap-2.5">
+                <span className="shrink-0 text-xl leading-6" aria-hidden="true">
+                  {goal.emoji}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="text-[15px] font-semibold text-ink">{goal.name}</p>
+                    <span className="shrink-0 text-xs font-semibold tabular-nums text-ink">
+                      {goal.progress} / {goal.target}
+                    </span>
+                  </div>
+                  <p className="text-[13px] leading-snug text-muted">{goal.description}</p>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white">
+                    <div
+                      className="h-full rounded-full bg-pink-500 transition-all duration-300"
+                      style={{ width: `${Math.round((goal.progress / goal.target) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Category Filter Pills */}
       <div className="flex gap-1.5 overflow-x-auto pb-1">
         {['All', ...BADGE_CATEGORIES].map((cat) => {
@@ -87,7 +132,7 @@ export default function BadgesSection({
         })}
       </div>
 
-      {filteredBadges.length === 0 ? (
+      {filteredBadges.length === 0 && showSecrets ? null : filteredBadges.length === 0 ? (
         <p className="py-4 text-center text-sm text-muted">
           {unlockedBadges.length === 0
             ? 'No badges unlocked yet—log scoops, flavors, and photos to discover them!'
@@ -169,6 +214,25 @@ export default function BadgesSection({
               </div>
             )
           })}
+        </div>
+      )}
+
+      {showSecrets && (
+        <div>
+          <div className="grid grid-cols-3 gap-2">
+            {lockedSecrets.map((badge) => (
+              <div
+                key={badge.id}
+                className="flex items-center justify-center gap-1.5 rounded-2xl border border-dashed border-gray-300 py-2.5 text-muted"
+              >
+                <LockKeyhole className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="text-[15px] font-semibold" aria-label="Secret badge">
+                  ???
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-[13px] text-muted">Secret badges. Keep scooping to find them.</p>
         </div>
       )}
     </div>

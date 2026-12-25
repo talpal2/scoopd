@@ -9,9 +9,12 @@ import AuthScreen, { AuthField } from './components/AuthScreen'
 import ScoopCard from './components/ScoopCard'
 import NotificationsMenu from './components/NotificationsMenu'
 import ProfileSettingsMenu from './components/ProfileSettingsMenu'
+import NotificationPrompt from './components/NotificationPrompt'
 import GettingStartedCard from './components/GettingStartedCard'
 import WalkthroughTour, { TOUR_STOPS, WalkthroughWelcome } from './components/WalkthroughTour'
 import { useWalkthrough } from './lib/useWalkthrough'
+import { pausePhoneNotifications, readNotificationTarget } from './lib/phoneNotifications'
+import { usePhoneNotifications } from './lib/usePhoneNotifications'
 import {
   detectNewBadgeUnlocks,
   evaluateBadges,
@@ -88,6 +91,7 @@ const CHECK_IN_SELECT = `
 
 const OWN_BADGE_CHECK_IN_SELECT = `
   *,
+  check_in_tags (tagged_user_id),
   flavors (
     name,
     base_style,
@@ -191,6 +195,7 @@ export default function App() {
   const [openedScoop, setOpenedScoop] = useState(null)
 
   const {
+    settled: walkthroughSettled,
     showWelcome,
     showChecklist,
     nameSaved,
@@ -200,6 +205,8 @@ export default function App() {
   } = useWalkthrough(session?.user)
   // The tour stop being shown, or null when the tour is closed
   const [tourStop, setTourStop] = useState(null)
+  // New members get the welcome message first, and the notification question at a later open
+  const [welcomedNow, setWelcomedNow] = useState(false)
   const [startEditingProfile, setStartEditingProfile] = useState(false)
 
   const [checkIns, setCheckIns] = useState([])
@@ -849,6 +856,36 @@ export default function App() {
     return true
   }, [])
 
+  const phoneNotifications = usePhoneNotifications(session?.user?.id)
+
+  async function logOut() {
+    // While still logged in, because removing this device needs the login
+    await pausePhoneNotifications()
+    await supabase.auth.signOut()
+  }
+
+  // Opens what a tapped notification is about: from the address when the tap
+  // started the app, or from public/sw.js when the app was already open.
+  useEffect(() => {
+    if (!session?.user?.id) return
+
+    function openTarget(url) {
+      const target = readNotificationTarget(url)
+      if (target?.checkInId) void handleOpenCheckIn(target.checkInId)
+      else if (target?.userId) handleOpenUserProfile(target.userId)
+      return Boolean(target)
+    }
+    function handleMessage(event) {
+      if (event.data?.type === 'open-notification') openTarget(event.data.url)
+    }
+
+    if (openTarget(window.location.href)) {
+      window.history.replaceState(null, '', window.location.pathname)
+    }
+    navigator.serviceWorker?.addEventListener('message', handleMessage)
+    return () => navigator.serviceWorker?.removeEventListener('message', handleMessage)
+  }, [session?.user?.id, handleOpenCheckIn, handleOpenUserProfile])
+
   const refreshOpenedScoop = useCallback(
     async (checkInId) => {
       void refreshFeedFromTop()
@@ -1033,7 +1070,7 @@ export default function App() {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-cream">
         <img
-          src="/apple-touch-icon.png"
+          src="/logo.svg"
           alt="Loading Scoop'd!"
           className="h-24 w-24 rounded-full object-cover shadow-xs motion-safe:animate-pulse"
         />
@@ -1278,26 +1315,34 @@ export default function App() {
           title="Go to Feed"
         >
           <img
-            src="/apple-touch-icon.png"
+            src="/logo.svg"
             alt="Scoop'd!"
             className="w-9 h-9 rounded-full object-cover"
           />
         </button>
-        <h1 className="ml-2.5 flex-1 text-xl font-bold text-ink">{TAB_TITLES[activeTab]}</h1>
+        <h1
+          key={activeTab}
+          className="screen-in ml-2.5 flex-1 text-xl font-bold text-ink"
+        >
+          {TAB_TITLES[activeTab]}
+        </h1>
         <div className="flex items-center">
           <NotificationsMenu
             key={session.user.id}
             userId={session.user.id}
             refreshKey={refreshKey}
             badgeUnlocks={badgeNotificationHistory}
+            phoneNotifications={phoneNotifications}
             onSelectUser={handleOpenUserProfile}
             onOpenCheckIn={handleOpenCheckIn}
             onOpenBadges={() => handleOpenUserProfile(session.user.id)}
           />
           {activeTab === 'profile' && isViewingOwnProfile && (
             <ProfileSettingsMenu
+              userId={session.user.id}
+              phoneNotifications={phoneNotifications}
               onEditProfile={openProfileEditor}
-              onLogOut={() => supabase.auth.signOut()}
+              onLogOut={logOut}
             />
           )}
         </div>
@@ -1384,7 +1429,7 @@ export default function App() {
         )}
 
         {activeTab === 'feed' && (
-          <div className="space-y-3">
+          <div className="screen-in space-y-3">
             <div className="flex gap-1">
               {[
                 { id: 'following', label: 'Following' },
@@ -1404,116 +1449,121 @@ export default function App() {
               ))}
             </div>
 
-            {showChecklist && tourStop === null && badgeContextHydrated && followingLoaded && profile && (
-              <GettingStartedCard
-                items={gettingStartedItems}
-                onClose={closeChecklist}
-              />
-            )}
+            {/* Two names for the same fade, so it plays again on each switch without redrawing the cards */}
+            <div className={`space-y-3 ${feedTab === 'all' ? 'screen-in-again' : 'screen-in'}`}>
+              {showChecklist && tourStop === null && badgeContextHydrated && followingLoaded && profile && (
+                <GettingStartedCard
+                  items={gettingStartedItems}
+                  onClose={closeChecklist}
+                />
+              )}
 
-            {followsNobody && (
-              <div className="bg-white rounded-[20px] p-6 text-center shadow-xs">
-                <p className="text-lg font-bold text-gray-900">Follow friends to fill your feed 🍦</p>
-                <p className="text-sm text-gray-500 mt-1">
-                  You&apos;re not following anyone yet. Scoops from people you follow will show up here.
-                </p>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={openFriends}
-                    className="px-4 py-2 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-xs font-bold transition"
-                  >
-                    Find Friends
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openFeedTab('all')}
-                    className="px-4 py-2 rounded-full bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 text-xs font-bold transition"
-                  >
-                    See Everyone&apos;s Scoops
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {(loadingFeed || waitingForFollowing) && checkIns.length === 0 ? (
-              <div className="bg-white rounded-[20px] p-6 text-center text-sm text-muted shadow-xs flex items-center justify-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin text-pink-500" />
-                <span>Loading scoops...</span>
-              </div>
-            ) : checkIns.length === 0 ? (
-              !followsNobody && (
+              {followsNobody && (
                 <div className="bg-white rounded-[20px] p-6 text-center shadow-xs">
-                  <p className="text-lg font-bold text-gray-900">
-                    {feedTab === 'following'
-                      ? 'No scoops from your circle yet'
-                      : `Ready for your first scoop, ${profile?.display_name || 'Scooper'}? 🍦`}
-                  </p>
+                  <p className="text-lg font-bold text-gray-900">Follow friends to fill your feed 🍦</p>
                   <p className="text-sm text-gray-500 mt-1">
-                    {feedTab === 'following'
-                      ? 'Tap Friends below to follow people, or switch to Everyone.'
-                      : 'Tap the + below to pick a shop and rate your first flavor.'}
+                    You&apos;re not following anyone yet. Scoops from people you follow will show up here.
                   </p>
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={openFriends}
+                      className="px-4 py-2 rounded-full bg-pink-500 hover:bg-pink-600 text-white text-xs font-bold transition"
+                    >
+                      Find Friends
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openFeedTab('all')}
+                      className="px-4 py-2 rounded-full bg-white border border-pink-200 hover:bg-pink-50 text-pink-700 text-xs font-bold transition"
+                    >
+                      See Everyone&apos;s Scoops
+                    </button>
+                  </div>
                 </div>
-              )
-            ) : (
-              <>
-                {checkIns.map((item) => (
-                  <ScoopCard
-                    key={item.id}
-                    item={item}
-                    badgesByCheckInId={badgesByCheckInId}
-                    currentUserId={session.user.id}
-                    onUpdated={refreshFeedFromTop}
-                    onEdit={setEditingCheckIn}
-                    onSelectUser={handleOpenUserProfile}
-                    onSelectParlorDetail={setSelectedCheckInForParlor}
-                  />
-                ))}
+              )}
 
-                {hasMoreCheckIns && (
-                  <button
-                    type="button"
-                    disabled={loadingMore}
-                    onClick={() => fetchCheckIns({ reset: false, offset: checkIns.length })}
-                    className="w-full py-3 rounded-full bg-white hover:bg-blush text-berry font-semibold text-sm shadow-xs transition flex items-center justify-center gap-1.5 disabled:opacity-50"
-                  >
-                    {loadingMore ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Loading more scoops...</span>
-                      </>
-                    ) : (
-                      <span>Load More Scoops</span>
-                    )}
-                  </button>
-                )}
-              </>
-            )}
+              {(loadingFeed || waitingForFollowing) && checkIns.length === 0 ? (
+                <div className="bg-white rounded-[20px] p-6 text-center text-sm text-muted shadow-xs flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-pink-500" />
+                  <span>Loading scoops...</span>
+                </div>
+              ) : checkIns.length === 0 ? (
+                !followsNobody && (
+                  <div className="bg-white rounded-[20px] p-6 text-center shadow-xs">
+                    <p className="text-lg font-bold text-gray-900">
+                      {feedTab === 'following'
+                        ? 'No scoops from your circle yet'
+                        : `Ready for your first scoop, ${profile?.display_name || 'Scooper'}? 🍦`}
+                    </p>
+                    <p className="text-sm text-gray-500 mt-1">
+                      {feedTab === 'following'
+                        ? 'Tap Friends below to follow people, or switch to Everyone.'
+                        : 'Tap the + below to pick a shop and rate your first flavor.'}
+                    </p>
+                  </div>
+                )
+              ) : (
+                <>
+                  {checkIns.map((item) => (
+                    <ScoopCard
+                      key={item.id}
+                      item={item}
+                      badgesByCheckInId={badgesByCheckInId}
+                      currentUserId={session.user.id}
+                      onUpdated={refreshFeedFromTop}
+                      onEdit={setEditingCheckIn}
+                      onSelectUser={handleOpenUserProfile}
+                      onSelectParlorDetail={setSelectedCheckInForParlor}
+                    />
+                  ))}
+
+                  {hasMoreCheckIns && (
+                    <button
+                      type="button"
+                      disabled={loadingMore}
+                      onClick={() => fetchCheckIns({ reset: false, offset: checkIns.length })}
+                      className="w-full py-3 rounded-full bg-white hover:bg-blush text-berry font-semibold text-sm shadow-xs transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      {loadingMore ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Loading more scoops...</span>
+                        </>
+                      ) : (
+                        <span>Load More Scoops</span>
+                      )}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         )}
 
         {activeTab === 'nearby' && (
-          <Suspense
-            fallback={
-              <div className="bg-white rounded-[20px] p-6 text-center text-sm text-muted shadow-xs">
-                Loading the map of nearby shops...
-              </div>
-            }
-          >
-            <NearbyParlorsView
-              refreshKey={refreshKey}
-              onSelectParlor={(parlor) => {
-                setPrefilledMakerName(parlor.name)
-                setSelectedParlor(parlor)
-                setShowLogModal(true)
-              }}
-            />
-          </Suspense>
+          <div className="screen-in">
+            <Suspense
+              fallback={
+                <div className="bg-white rounded-[20px] p-6 text-center text-sm text-muted shadow-xs">
+                  Loading the map of nearby shops...
+                </div>
+              }
+            >
+              <NearbyParlorsView
+                refreshKey={refreshKey}
+                onSelectParlor={(parlor) => {
+                  setPrefilledMakerName(parlor.name)
+                  setSelectedParlor(parlor)
+                  setShowLogModal(true)
+                }}
+              />
+            </Suspense>
+          </div>
         )}
 
         {(activeTab === 'friends' || friendsStaysOpen) && (
-          <div hidden={activeTab !== 'friends'}>
+          <div hidden={activeTab !== 'friends'} className="screen-in">
             <Suspense
               fallback={
                 <div className="bg-white rounded-[20px] p-6 text-center text-sm text-muted shadow-xs">
@@ -1536,45 +1586,47 @@ export default function App() {
         )}
 
         {activeTab === 'profile' && (
-          <Suspense
-            fallback={
-              <div className="bg-white rounded-[20px] p-6 text-center text-sm text-muted shadow-xs">
-                Loading profile...
-              </div>
-            }
-          >
-            <ProfileView
-              key={activeProfileId}
-              userId={activeProfileId}
-              currentUserId={session.user.id}
-              profile={isViewingOwnProfile ? profile : null}
-              checkIns={checkIns}
-              ownCheckIns={isViewingOwnProfile ? myCheckIns : undefined}
-              reactionsGivenCount={isViewingOwnProfile ? myReactionsGivenCount : undefined}
-              commentsGivenCount={isViewingOwnProfile ? myCommentsGivenCount : undefined}
-              onRefreshBadgeContext={() => refreshBadgeContext(session.user.id)}
-              followingIds={followingIds}
-              onFollowChange={() => {
-                void fetchFollowing(session.user.id)
-                void refreshBadgeContext(session.user.id, { forceSync: true })
-              }}
-              onSelectUser={handleOpenUserProfile}
-              onBack={() => openTab(profileBackTab)}
-              backLabel={profileBackTab === 'friends' ? 'Back to Friends' : 'Back to Feed'}
-              onProfileUpdated={(details) => {
-                void fetchProfile(session.user.id)
-                if (details?.hasName) markNameSaved()
-              }}
-              startEditing={startEditingProfile}
-              onEditingClosed={() => setStartEditingProfile(false)}
-              onRefreshFeed={refreshFeedFromTop}
-              onOpenCheckIn={handleOpenCheckIn}
-              seenBadgeKeys={seenBadgeKeys}
-              onBadgesUnlocked={handleBadgesUnlocked}
-              onMarkBadgesSeen={handleMarkBadgesSeen}
-              refreshKey={refreshKey}
-            />
-          </Suspense>
+          <div key={activeProfileId} className="screen-in">
+            <Suspense
+              fallback={
+                <div className="bg-white rounded-[20px] p-6 text-center text-sm text-muted shadow-xs">
+                  Loading profile...
+                </div>
+              }
+            >
+              <ProfileView
+                key={activeProfileId}
+                userId={activeProfileId}
+                currentUserId={session.user.id}
+                profile={isViewingOwnProfile ? profile : null}
+                checkIns={checkIns}
+                ownCheckIns={isViewingOwnProfile ? myCheckIns : undefined}
+                reactionsGivenCount={isViewingOwnProfile ? myReactionsGivenCount : undefined}
+                commentsGivenCount={isViewingOwnProfile ? myCommentsGivenCount : undefined}
+                onRefreshBadgeContext={() => refreshBadgeContext(session.user.id)}
+                followingIds={followingIds}
+                onFollowChange={() => {
+                  void fetchFollowing(session.user.id)
+                  void refreshBadgeContext(session.user.id, { forceSync: true })
+                }}
+                onSelectUser={handleOpenUserProfile}
+                onBack={() => openTab(profileBackTab)}
+                backLabel={profileBackTab === 'friends' ? 'Back to Friends' : 'Back to Feed'}
+                onProfileUpdated={(details) => {
+                  void fetchProfile(session.user.id)
+                  if (details?.hasName) markNameSaved()
+                }}
+                startEditing={startEditingProfile}
+                onEditingClosed={() => setStartEditingProfile(false)}
+                onRefreshFeed={refreshFeedFromTop}
+                onOpenCheckIn={handleOpenCheckIn}
+                seenBadgeKeys={seenBadgeKeys}
+                onBadgesUnlocked={handleBadgesUnlocked}
+                onMarkBadgesSeen={handleMarkBadgesSeen}
+                refreshKey={refreshKey}
+              />
+            </Suspense>
+          </div>
         )}
       </main>
 
@@ -1679,12 +1731,26 @@ export default function App() {
         <WalkthroughWelcome
           name={profile?.display_name || ''}
           onStart={() => {
+            setWelcomedNow(true)
             markTourSeen()
             goToTourStop(0)
           }}
-          onSkip={markTourSeen}
+          onSkip={() => {
+            setWelcomedNow(true)
+            markTourSeen()
+          }}
         />
       )}
+
+      {phoneNotifications.shouldAsk &&
+        walkthroughSettled &&
+        !showWelcome &&
+        !welcomedNow &&
+        tourStop === null &&
+        !openedScoop &&
+        !showLogModal &&
+        !editingCheckIn &&
+        !selectedCheckInForParlor && <NotificationPrompt phoneNotifications={phoneNotifications} />}
 
       {tourStop !== null && (
         <WalkthroughTour

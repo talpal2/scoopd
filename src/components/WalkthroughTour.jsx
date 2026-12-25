@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 // Each stop points at the element with the matching data-tour attribute.
 // App.jsx opens the right screen for a stop, using `screen`.
@@ -107,7 +108,7 @@ export function WalkthroughWelcome({ name, onStart, onSkip }) {
   const dialogRef = useTourKeys(onSkip)
 
   return (
-    <div className="fixed inset-0 z-[1400] bg-black/55 flex items-end sm:items-center justify-center sm:p-4">
+    <div ref={leaveSmoothly} className="sheet-backdrop fixed inset-0 z-[1400] bg-black/55 flex items-end sm:items-center justify-center sm:p-4">
       <div
         ref={dialogRef}
         role="dialog"
@@ -116,7 +117,7 @@ export function WalkthroughWelcome({ name, onStart, onSkip }) {
         className="bg-white w-full max-w-lg sm:max-w-sm rounded-t-3xl sm:rounded-3xl shadow-xl px-6 pt-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center"
       >
         <img
-          src="/apple-touch-icon.png"
+          src="/logo.svg"
           alt=""
           className="w-20 h-20 mx-auto mb-3 rounded-full object-cover"
         />

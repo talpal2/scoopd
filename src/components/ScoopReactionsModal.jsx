@@ -4,6 +4,7 @@ import { fetchAllByIds, fetchAllRows } from '../lib/fetchAll'
 import { X, Loader2 } from 'lucide-react'
 import { PersonRow } from './PersonRow'
 import ScooperIcon from './ScooperIcon'
+import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 export default function ScoopReactionsModal({
   checkInId,
@@ -95,7 +96,8 @@ export default function ScoopReactionsModal({
 
   return (
     <div
-      className="fixed inset-0 z-[1300] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      ref={leaveSmoothly}
+      className="sheet-backdrop fixed inset-0 z-[1300] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={(e) => {
         e.stopPropagation()
         onClose()

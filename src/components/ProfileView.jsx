@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAll'
-import { readOpenedProfile, readSavedCopy, rememberOpenedProfile } from '../lib/savedCopy'
+import { loadFollowLists } from '../lib/followLists'
+import {
+  readOpenedProfile,
+  readSavedCopy,
+  rememberOpenedProfile,
+  writeSavedCopy,
+} from '../lib/savedCopy'
 import {
   getCheckInFlavorEntries,
+  getAverageRating,
   getCheckInStyles,
   getFlavorSummary,
+  getOverallRating,
   getStyleLabel,
   isComboCheckIn,
   splitComboName,
@@ -130,9 +138,12 @@ export default function ProfileView({
       null
   )
   const [loadingProfile, setLoadingProfile] = useState(!viewedProfile)
-  // Null until known, so a number never shows as 0 and then jumps
-  const [theirFollowingCount, setTheirFollowingCount] = useState(lastSeen?.followingCount ?? null)
-  const [followersCount, setFollowersCount] = useState(lastSeen?.followersCount ?? null)
+  // Loaded with the profile, so Following and Followers open with the people already there.
+  // Null until known, so a number never shows as 0 and then jumps.
+  const [followLists, setFollowLists] = useState(
+    () => lastSeen?.followLists || (isOwnProfile && readSavedCopy(userId, 'follow_lists')) || null
+  )
+  const [followListsError, setFollowListsError] = useState('')
   const [followModalMode, setFollowModalMode] = useState(null) // null | 'following' | 'followers'
   const [reactionsTarget, setReactionsTarget] = useState(null)
   const [localReactionsGivenCount, setLocalReactionsGivenCount] = useState(
@@ -170,6 +181,7 @@ export default function ProfileView({
 
   const loadSeqRef = useRef(0)
   const followSeqRef = useRef(0)
+  const followListsLoadingRef = useRef(false)
   const socialSeqRef = useRef(0)
   const profileSeqRef = useRef(0)
   const ownCheckInsRef = useRef(ownCheckIns)
@@ -184,8 +196,7 @@ export default function ProfileView({
     rememberOpenedProfile(userId, {
       profile: viewedProfile,
       checkIns: userCheckIns,
-      followingCount: theirFollowingCount,
-      followersCount,
+      followLists,
       reactionsGivenCount: localReactionsGivenCount,
       commentsGivenCount: localCommentsGivenCount,
     })
@@ -194,43 +205,40 @@ export default function ProfileView({
     scoopsLoaded,
     viewedProfile,
     userCheckIns,
-    theirFollowingCount,
-    followersCount,
+    followLists,
     localReactionsGivenCount,
     localCommentsGivenCount,
   ])
 
-  const loadFollowCounts = useCallback(async () => {
+  const loadFollows = useCallback(async () => {
     if (!userId) return
     const seq = ++followSeqRef.current
+    followListsLoadingRef.current = true
+    setFollowListsError('')
     try {
-      const [followingRes, followersRes] = await Promise.all([
-        supabase
-          .from('follows')
-          .select('following_id', { count: 'exact', head: true })
-          .eq('follower_id', userId),
-        supabase
-          .from('follows')
-          .select('follower_id', { count: 'exact', head: true })
-          .eq('following_id', userId),
-      ])
-
+      const lists = await loadFollowLists(userId)
       if (seq !== followSeqRef.current) return
-
-      if (typeof followingRes.count === 'number') {
-        setTheirFollowingCount(followingRes.count)
+      setFollowLists(lists)
+      if (isOwnProfile) writeSavedCopy(userId, 'follow_lists', lists)
+    } catch (err) {
+      // Keep what is showing on transient errors
+      if (seq === followSeqRef.current) {
+        setFollowListsError(err?.message || 'Could not load this list.')
       }
-      if (typeof followersRes.count === 'number') {
-        setFollowersCount(followersRes.count)
-      }
-    } catch {
-      // Keep existing counts on transient errors
+    } finally {
+      if (seq === followSeqRef.current) followListsLoadingRef.current = false
     }
-  }, [userId])
+  }, [userId, isOwnProfile])
+
+  // Shows the people already known at once, and checks for changes behind them
+  function openFollowList(mode) {
+    setFollowModalMode(mode)
+    if (!followListsLoadingRef.current) void loadFollows()
+  }
 
   useEffect(() => {
-    void loadFollowCounts()
-  }, [loadFollowCounts])
+    void loadFollows()
+  }, [loadFollows])
 
   const loadViewedProfile = useCallback(async () => {
     if (profile && isOwnProfile) {
@@ -336,10 +344,11 @@ export default function ProfileView({
             .from('check_ins')
             .select(`
               *,
+              check_in_tags (tagged_user_id),
               flavors (
                 name,
                 base_style,
-                makers (name, address, type, city, country, lat, lng)
+                makers (id, parent_maker_id, name, address, type, city, country, lat, lng)
               )
             `)
             .eq('user_id', userId)
@@ -415,10 +424,10 @@ export default function ProfileView({
   useEffect(() => {
     if (!refreshKey) return
     void loadViewedProfile()
-    void loadFollowCounts()
+    void loadFollows()
     void loadSocialCounts()
     void loadAllUserCheckIns()
-  }, [refreshKey, loadViewedProfile, loadFollowCounts, loadSocialCounts, loadAllUserCheckIns])
+  }, [refreshKey, loadViewedProfile, loadFollows, loadSocialCounts, loadAllUserCheckIns])
 
 
   // Preserve prop reference compatibility without triggering hydration loops
@@ -426,7 +435,9 @@ export default function ProfileView({
     if (!checkIns) return
   }, [checkIns])
 
-  const shownFollowingCount = isOwnProfile ? followingCountRef.current : theirFollowingCount
+  const shownFollowingCount = isOwnProfile
+    ? followingCountRef.current
+    : followLists?.following.length ?? null
   const effectiveFollowingCount = shownFollowingCount ?? 0
   const effectiveReactionsGivenCount =
     isOwnProfile && typeof propReactionsGivenCount === 'number'
@@ -582,7 +593,7 @@ export default function ProfileView({
       if (!haystack.includes(q)) return false
     }
 
-    if (minRating !== 'all' && Number(item.rating) < Number(minRating)) {
+    if (minRating !== 'all' && getOverallRating(item) < Number(minRating)) {
       return false
     }
 
@@ -618,10 +629,10 @@ export default function ProfileView({
 
   const sortedCheckIns = [...filteredCheckIns].sort((a, b) => {
     if (sortBy === 'highest') {
-      return Number(b.rating) - Number(a.rating)
+      return getOverallRating(b) - getOverallRating(a)
     }
     if (sortBy === 'lowest') {
-      return Number(a.rating) - Number(b.rating)
+      return getOverallRating(a) - getOverallRating(b)
     }
     return new Date(b.created_at) - new Date(a.created_at)
   })
@@ -634,12 +645,7 @@ export default function ProfileView({
         .sort((a, b) => new Date(b.checkIn.created_at) - new Date(a.checkIn.created_at))
     : []
 
-  const avgRating =
-    userCheckIns.length > 0
-      ? (
-          userCheckIns.reduce((sum, item) => sum + Number(item.rating), 0) / userCheckIns.length
-        ).toFixed(2)
-      : '—'
+  const avgRating = getAverageRating(userCheckIns)?.toFixed(2) ?? '—'
 
   const topVessel = getTopValue(userCheckIns, (c) => c.vessel)
   const favoriteConeType = getTopValue(
@@ -717,7 +723,7 @@ export default function ProfileView({
       </div>
 
       {profileTab === 'overview' ? (
-        <>
+        <div className="screen-in space-y-3">
           <ProfileHeaderCard
             userId={userId}
             currentUserId={currentUserId}
@@ -725,7 +731,7 @@ export default function ProfileView({
             isOwnProfile={isOwnProfile}
             followingIds={followingIds}
             onFollowChange={() => {
-              void loadFollowCounts()
+              void loadFollows()
               setBadgeRefreshVersion((v) => v + 1)
               if (onFollowChange) onFollowChange()
             }}
@@ -743,12 +749,12 @@ export default function ProfileView({
                 {
                   label: 'Following',
                   value: shownFollowingCount,
-                  onOpen: () => setFollowModalMode('following'),
+                  onOpen: () => openFollowList('following'),
                 },
                 {
                   label: 'Followers',
-                  value: followersCount,
-                  onOpen: () => setFollowModalMode('followers'),
+                  value: followLists?.followers.length ?? null,
+                  onOpen: () => openFollowList('followers'),
                 },
               ].map(({ label, value, onOpen }) => {
                 const Tag = onOpen ? 'button' : 'div'
@@ -903,13 +909,14 @@ export default function ProfileView({
             reactionsGivenCount={effectiveReactionsGivenCount}
             commentsGivenCount={effectiveCommentsGivenCount}
             refreshVersion={badgeRefreshVersion}
+            showGoals={isOwnProfile && scoopsLoaded}
             unseenBadgeKeys={isOwnProfile ? unseenBadgeKeys : []}
             onMarkBadgesSeen={isOwnProfile ? onMarkBadgesSeen : undefined}
           />
-        </>
+        </div>
       ) : (
         /* Past Scoops Tab with Filtering */
-        <section className="space-y-3">
+        <section className="screen-in space-y-3">
           <div className="flex gap-2">
             <div className="relative min-w-0 flex-1">
               <Search className="absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted" />
@@ -1133,7 +1140,7 @@ export default function ProfileView({
                         onMutated={() => {
                           void loadAllUserCheckIns()
                           void loadSocialCounts()
-                          void loadFollowCounts()
+                          void loadFollows()
                           if (onRefreshFeed) {
                             onRefreshFeed()
                           }
@@ -1155,13 +1162,14 @@ export default function ProfileView({
 
       {followModalMode && (
         <FollowingListModal
-          targetUserId={userId}
+          people={followLists?.[followModalMode]}
+          loadError={followListsError}
           targetLabel={activeName}
           mode={followModalMode}
           currentUserId={currentUserId}
           followingIds={followingIds}
           onFollowChange={() => {
-            void loadFollowCounts()
+            void loadFollows()
             if (onFollowChange) onFollowChange()
           }}
           onClose={() => setFollowModalMode(null)}
