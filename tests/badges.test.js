@@ -6,7 +6,9 @@ import {
   BADGE_DEFINITIONS,
   detectNewBadgeUnlocks,
   evaluateBadges,
+  getBadgesWithinReach,
   getBadgeUnlockKey,
+  SECRET_CATEGORY,
 } from '../src/lib/badges'
 import { makeScoop } from './makeScoop'
 
@@ -38,10 +40,10 @@ const COUNTING_BADGES = [
   ['cup_track', [5, 10, 25, 50], (n) => ({ checkIns: makeScoops(n, () => ({ vessel: 'Cup' })) })],
   [
     'sugar_cone_purist',
-    [10],
+    [5],
     (n) => ({ checkIns: makeScoops(n, () => ({ vessel: 'Sugar Cone' })) }),
   ],
-  ['cake_cone_purist', [10], (n) => ({ checkIns: makeScoops(n, () => ({ vessel: 'Cake Cone' })) })],
+  ['cake_cone_purist', [5], (n) => ({ checkIns: makeScoops(n, () => ({ vessel: 'Cake Cone' })) })],
   ['dont_tell_mom', [5], (n) => ({ checkIns: makeScoops(n, () => ({ vessel: 'Pint' })) })],
   [
     'unique_flavors_track',
@@ -74,7 +76,7 @@ const COUNTING_BADGES = [
   ],
   [
     'city_explorer_track',
-    [10, 50],
+    [3, 10, 25, 50],
     (n) => ({ checkIns: makeScoops(n, (i) => ({ shop: { id: i, city: `City ${i}` } })) }),
   ],
   ['parlor_regular', [5], (n) => ({ checkIns: makeScoops(n, () => ({ shop: { id: 'same' } })) })],
@@ -82,6 +84,37 @@ const COUNTING_BADGES = [
   ['social_circle_track', [3, 10], (n) => ({ followingCount: n })],
   ['hype_scooper', [25], (n) => ({ reactionsGivenCount: n })],
   ['flavor_conversationalist', [15], (n) => ({ commentsGivenCount: n })],
+  [
+    'better_together',
+    [5],
+    (n) => ({ checkIns: makeScoops(n, () => ({ check_in_tags: [{ tagged_user_id: 'friend' }] })) }),
+  ],
+  [
+    'frequent_flyer',
+    [3],
+    (n) => ({ checkIns: makeScoops(n, () => ({ vessel: 'Tasting Flight' })) }),
+  ],
+  ['sundae_best', [3], (n) => ({ checkIns: makeScoops(n, () => ({ vessel: 'Sundae' })) })],
+  [
+    'counts_as_lunch',
+    [3],
+    (n) => ({ checkIns: makeScoops(n, () => ({ vessel: 'Ice Cream Sandwich' })) }),
+  ],
+  [
+    'plain_and_proud',
+    [5],
+    (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'French Vanilla' })) }),
+  ],
+  ['odd_flavor', [1], (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'Sweet Corn' })) })],
+  ['creature_of_habit', [5], (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'Mint' })) })],
+  [
+    'four_seasons',
+    [4],
+    (n) => ({
+      checkIns: makeScoops(n, (i) => ({ created_at: new Date(2026, i * 3, 9).toISOString() })),
+    }),
+  ],
+  ['double_dip', [2], (n) => ({ checkIns: makeScoops(n, (i) => ({ shop: { id: `shop-${i}` } })) })],
   [
     'scoop_photography_track',
     [5, 10, 25, 50],
@@ -120,7 +153,7 @@ describe('badges that count things', () => {
   it('shows progress toward the next level', () => {
     expect(getBadge('cup_track', COUNTING_BADGES[3][2](7))).toMatchObject({
       name: 'Kiddie Cup',
-      nextTierName: 'Teenage Cup',
+      nextTierName: 'Cup and Coming',
       progress: 7,
       target: 10,
       barPercent: 40,
@@ -192,6 +225,21 @@ describe('badges with their own rule', () => {
     ).toBe(true)
   })
 
+  it('Brrr-ave is for December, January and February', () => {
+    const earned = Array.from({ length: 12 }, (_, month) => month).filter((month) =>
+      hasBadge('winter_scoop', [makeScoop({ created_at: new Date(2026, month, 9).toISOString() })])
+    )
+    expect(earned).toEqual([0, 1, 11])
+  })
+
+  it('Double Dip needs two different shops on the same day', () => {
+    const visit = (id, day, details) =>
+      makeScoop({ shop: { id }, created_at: at(day, 14), ...details })
+    expect(hasBadge('double_dip', [visit('a', 16), visit('a', 16)])).toBe(false)
+    expect(hasBadge('double_dip', [visit('a', 16), visit('b', 17)])).toBe(false)
+    expect(hasBadge('double_dip', [visit('a', 16), visit('b', 16, { is_at_home: true })])).toBe(false)
+  })
+
   it('Perfect Harmony needs a combo rated 4.5 or higher', () => {
     expect(hasBadge('perfect_harmony', [makeScoop({ flavor: 'Mint + Fudge', rating: 4 })])).toBe(false)
     expect(hasBadge('perfect_harmony', [makeScoop({ flavor: 'Mint', rating: 5 })])).toBe(false)
@@ -213,6 +261,22 @@ describe('badges with their own rule', () => {
     expect(hasBadge('weekend_indulgence', onDays(19, 20))).toBe(true)
     expect(hasBadge('weekend_indulgence', onDays(13, 19))).toBe(false)
     expect(hasBadge('weekend_indulgence', onDays(18, 19))).toBe(false)
+  })
+})
+
+describe('badges within reach', () => {
+  it('picks different kinds, closest first, and never gives away a secret', () => {
+    const badges = evaluateBadges({ checkIns: makeScoops(9, () => ({ vessel: 'Cup' })) })
+    const goals = getBadgesWithinReach(badges)
+    const categoryOf = (goal) => badges.find((badge) => badge.id === goal.id).category
+    expect(goals[0]).toMatchObject({ name: 'Sundae Regular', progress: 9, target: 10 })
+    expect(new Set(goals.map(categoryOf)).size).toBe(3)
+
+    const everything = getBadgesWithinReach(evaluateBadges({}), 100)
+    expect(everything.map((goal) => goal.id)).not.toContain('no_skip_critic')
+    for (const badge of BADGE_DEFINITIONS.filter((b) => b.category === SECRET_CATEGORY)) {
+      expect(everything.map((goal) => goal.id)).not.toContain(badge.id)
+    }
   })
 })
 

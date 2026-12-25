@@ -91,6 +91,7 @@ const CHECK_IN_SELECT = `
 
 const OWN_BADGE_CHECK_IN_SELECT = `
   *,
+  check_in_tags (tagged_user_id),
   flavors (
     name,
     base_style,
