@@ -14,6 +14,7 @@ import {
 } from '../lib/checkInPlace'
 import { RatingScoop } from './FlavorDisplay'
 import { ReportShopLink } from './ReportModal'
+import ShopMapLinks from './ShopMapLinks'
 import {
   X,
   MapPin,
@@ -695,6 +696,10 @@ export default function ParlorDetailModal({
             <div className="relative z-0 overflow-hidden rounded-2xl">
               <div ref={mapContainerRef} className="h-48 w-full" />
             </div>
+
+            {hasCoords && (
+              <ShopMapLinks shop={{ ...makerDetails, street: makerDetails.address }} />
+            )}
 
             {branchLocations.length > 1 && (
               <div className="flex flex-wrap gap-1.5">

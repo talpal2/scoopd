@@ -7,6 +7,9 @@ import { findNearbyShops } from "../lib/nearbyShops";
 import { geocodeLocationQuery } from "../lib/parlorSearch";
 import { getDistanceUnits } from "../lib/distanceUnits";
 import { rememberMyLocation } from "../lib/myLocation";
+import { getMapAppFor } from "../lib/shopMaps";
+import ShopMapLinks from "./ShopMapLinks";
+import MapAppPicker from "./MapAppPicker";
 import { ReportShopLink } from "./ReportModal";
 
 const DEFAULT_CENTER = { lat: 40.1106, lng: -88.2073, label: "Champaign–Urbana, IL" };
@@ -36,6 +39,35 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
+/** What a map pin says when tapped, with its own links to the person's map app. */
+function createPopup(lines, spot, onAskForApp) {
+  const popup = document.createElement("div");
+  popup.innerHTML = lines;
+  const links = document.createElement("div");
+  links.style.cssText = "display:flex;gap:16px;padding-top:8px;font-weight:700";
+  for (const [kind, label] of [["directions", "Directions"], ["page", "See on Maps"]]) {
+    const link = document.createElement("a");
+    link.textContent = label;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.href = "#";
+    link.style.color = "#be185d";
+    link.addEventListener("click", (event) => {
+      // Looked up on tap, so changing the map app doesn't redraw the map
+      const app = getMapAppFor(kind);
+      if (app) {
+        link.href = app[kind](spot);
+      } else {
+        event.preventDefault();
+        onAskForApp({ shop: spot, kind });
+      }
+    });
+    links.append(link);
+  }
+  popup.append(links);
+  return popup;
+}
+
 export default function NearbyParlorsView({
   onSelectParlor,
   initialCenter = null,
@@ -46,6 +78,8 @@ export default function NearbyParlorsView({
   const markersLayerRef = useRef(null);
   const searchControllerRef = useRef(null);
   const autoCenteredOnMountRef = useRef(false);
+  // The shop the person tapped, as opposed to the first one, which starts selected
+  const tappedSpotIdRef = useRef(null);
 
   const [center, setCenter] = useState(initialCenter || DEFAULT_CENTER);
   // Waits for the phone's location, so no lookup is spent on the default city
@@ -61,6 +95,8 @@ export default function NearbyParlorsView({
   const [geocoding, setGeocoding] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  // What a map pin should open ({ shop, kind }), while asking which map app to use
+  const [pickingAppFor, setPickingAppFor] = useState(null);
 
   const visibleSpots = useMemo(() => {
     // Typing only narrows what's already loaded, so it never needs a lookup
@@ -107,6 +143,13 @@ export default function NearbyParlorsView({
     };
   }, []);
 
+  // Apart from drawing the pins, so tapping a shop doesn't move the map back
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || typeof center?.lat !== "number" || typeof center?.lng !== "number") return;
+    map.setView([center.lat, center.lng], map.getZoom() || 13, { animate: true });
+  }, [center]);
+
   useEffect(() => {
     const map = mapInstanceRef.current;
     const markersLayer = markersLayerRef.current;
@@ -115,8 +158,6 @@ export default function NearbyParlorsView({
     markersLayer.clearLayers();
 
     if (typeof center?.lat === "number" && typeof center?.lng === "number") {
-      map.setView([center.lat, center.lng], map.getZoom() || 13, { animate: true });
-
       L.circleMarker([center.lat, center.lng], {
         radius: 7,
         color: "#1d4ed8",
@@ -154,16 +195,18 @@ export default function NearbyParlorsView({
         .filter(Boolean)
         .join("");
 
-      marker.bindPopup(popupLines);
+      marker.bindPopup(createPopup(popupLines, spot, setPickingAppFor));
       marker.on("click", () => {
+        tappedSpotIdRef.current = spot.id;
         setSelectedSpotId(spot.id);
       });
 
-      if (isSelected) {
+      marker.addTo(markersLayer);
+
+      // Only opens once the pin is on the map
+      if (isSelected && tappedSpotIdRef.current === spot.id) {
         marker.openPopup();
       }
-
-      marker.addTo(markersLayer);
     });
   }, [center, visibleSpots, selectedSpotId]);
 
@@ -330,6 +373,7 @@ export default function NearbyParlorsView({
 
   // From the list, bring the map back into view so the picked spot can be seen
   const handlePickFromList = (spotId) => {
+    tappedSpotIdRef.current = spotId;
     setSelectedSpotId(spotId);
     mapContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
@@ -522,11 +566,20 @@ export default function NearbyParlorsView({
                 {scooperText && (
                   <p className="mt-2 text-[13px] font-semibold text-berry">{scooperText}</p>
                 )}
-                {isSelected && <ReportShopLink shop={spot} />}
+                {isSelected && (
+                  <div className="mt-2.5 space-y-1">
+                    <ShopMapLinks shop={spot} />
+                    <ReportShopLink shop={spot} />
+                  </div>
+                )}
               </li>
             );
           })}
         </ul>
+      )}
+
+      {pickingAppFor && (
+        <MapAppPicker {...pickingAppFor} onClose={() => setPickingAppFor(null)} />
       )}
     </section>
   );
