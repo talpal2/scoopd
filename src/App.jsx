@@ -1341,7 +1341,6 @@ export default function App() {
             <ProfileSettingsMenu
               userId={session.user.id}
               phoneNotifications={phoneNotifications}
-              onEditProfile={openProfileEditor}
               onLogOut={logOut}
             />
           )}
