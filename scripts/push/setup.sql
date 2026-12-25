@@ -119,6 +119,7 @@ declare
   scoop_id uuid;
   flavor text;
   actor_name text;
+  body text;
   message jsonb;
   event_key text;
   function_url text;
@@ -175,17 +176,17 @@ begin
     into actor_name from public.profiles p where p.id = actor;
   actor_name := coalesce(actor_name, 'Someone');
 
-  message := case tg_table_name
-    when 'comments' then jsonb_build_object(
-      'title', actor_name || ' commented on ' || coalesce(flavor, 'your scoop'),
-      'body', left(trim(to_jsonb(new) ->> 'body'), 200))
-    when 'check_in_tags' then jsonb_build_object(
-      'title', actor_name || ' tagged you in their scoop', 'body', coalesce(flavor, ''))
-    when 'follows' then jsonb_build_object(
-      'title', actor_name || ' started following you', 'body', 'Tap to see their profile')
-    else jsonb_build_object(
-      'title', actor_name || ' gave you a Scoop!', 'body', coalesce(flavor, ''))
-  end || jsonb_build_object(
+  -- Only the name goes in the title, because phones cut long titles short
+  body := case tg_table_name
+    when 'comments' then 'Commented on ' || coalesce(flavor, 'your scoop')
+      || ': "' || left(trim(to_jsonb(new) ->> 'body'), 200) || '"'
+    when 'check_in_tags' then 'Tagged you in their scoop' || coalesce(' of ' || flavor, '')
+    when 'follows' then 'Started following you'
+    else 'Gave a Scoop! to ' || coalesce(flavor, 'your scoop')
+  end;
+  message := jsonb_build_object(
+    'title', actor_name,
+    'body', body,
     'tag', event_key,
     'url', case when scoop_id is null then '/?person=' || actor else '/?scoop=' || scoop_id end
   );
