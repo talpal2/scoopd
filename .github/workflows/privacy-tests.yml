@@ -1,0 +1,58 @@
+name: Privacy
+
+# Made-up members of the practice database try things they shouldn't, like editing
+# each other's scoops. Runs for every pull request, once it's on main, and every
+# other day, because the rules live in Supabase and can change without a pull
+# request. The regular runs also help keep the practice database from pausing.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '30 15 */2 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The runs share the same made-up members, so only one at a time
+concurrency:
+  group: privacy-tests
+  queue: max
+
+env:
+  PRACTICE_KEY: ${{ secrets.PRACTICE_KEY }}
+  PRACTICE_TESTER_PASSWORD: ${{ secrets.PRACTICE_TESTER_PASSWORD }}
+
+jobs:
+  # Separate, so a sleeping database shows as this failing and the privacy tests
+  # as skipped, never as a privacy problem
+  ready:
+    name: Practice database is awake
+    # Pull requests from copies of this repository can't use the secrets
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node tests/privacy/checkReady.js
+
+  privacy:
+    name: Privacy tests
+    needs: ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:privacy

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, LogOut, MessageSquare, Pencil, Settings } from 'lucide-react'
+import { Bell, LogOut, MessageSquare, Settings } from 'lucide-react'
 import NotificationSettingsModal from './NotificationSettingsModal'
 import ReportModal from './ReportModal'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
 
-/** The gear on your own profile: edit your profile, phone notifications, send a report or log out. */
-export default function ProfileSettingsMenu({ userId, phoneNotifications, onEditProfile, onLogOut }) {
+/** The gear on your own profile: phone notifications, send a report or log out. */
+export default function ProfileSettingsMenu({ userId, phoneNotifications, onLogOut }) {
   const { status } = phoneNotifications
   const [open, setOpen] = useState(false)
   const [reporting, setReporting] = useState(false)
@@ -35,17 +35,6 @@ export default function ProfileSettingsMenu({ userId, phoneNotifications, onEdit
 
       {open && (
         <div ref={leaveSmoothly} className="menu-pop absolute right-0 z-30 mt-1 w-56 rounded-2xl bg-white py-1 text-[15px] font-medium text-ink shadow-lg ring-1 ring-black/5">
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false)
-              onEditProfile()
-            }}
-            className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left hover:bg-cream"
-          >
-            <Pencil className="h-4 w-4 text-muted" />
-            Edit profile
-          </button>
           {status && status !== 'unavailable' && (
             <button
               type="button"

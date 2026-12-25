@@ -1341,7 +1341,6 @@ export default function App() {
             <ProfileSettingsMenu
               userId={session.user.id}
               phoneNotifications={phoneNotifications}
-              onEditProfile={openProfileEditor}
               onLogOut={logOut}
             />
           )}
@@ -1618,6 +1617,7 @@ export default function App() {
                 }}
                 startEditing={startEditingProfile}
                 onEditingClosed={() => setStartEditingProfile(false)}
+                onShowTour={() => goToTourStop(0)}
                 onRefreshFeed={refreshFeedFromTop}
                 onOpenCheckIn={handleOpenCheckIn}
                 seenBadgeKeys={seenBadgeKeys}

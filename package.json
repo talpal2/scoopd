@@ -8,7 +8,8 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:privacy": "node --env-file-if-exists=.env.privacy tests/privacy/checkReady.js && node --env-file-if-exists=.env.privacy node_modules/vitest/vitest.mjs run --config vitest.privacy.config.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

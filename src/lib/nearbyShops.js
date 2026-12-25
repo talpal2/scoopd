@@ -80,7 +80,13 @@ function joinShops(mapShops, loggedShops) {
     const onMap = mapShops.find((shop) => isSameShop(shop, logged))
     shops.push(
       onMap
-        ? { ...logged, category: onMap.category, openingHours: onMap.openingHours }
+        ? {
+            ...logged,
+            category: onMap.category,
+            openingHours: onMap.openingHours,
+            // Saved shops have no state, which directions need to find the right town
+            region: onMap.region,
+          }
         : logged
     )
   }
