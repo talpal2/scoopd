@@ -169,12 +169,27 @@ describe('what counts toward a badge', () => {
 })
 
 describe('badges with their own rule', () => {
-  it('No-Skip Critic needs both a 5.0 and a 1.0 or 1.5', () => {
+  it('No-Skip Critic needs a 5.0 and a 1.0 or lower', () => {
     const rated = (...ratings) => ratings.map((rating) => makeScoop({ rating }))
-    expect(hasBadge('no_skip_critic', rated(5, 4.5))).toBe(false)
+    expect(hasBadge('no_skip_critic', rated(5, 1.5))).toBe(false)
     expect(hasBadge('no_skip_critic', rated(4.5, 1))).toBe(false)
     expect(hasBadge('no_skip_critic', rated(5, 1))).toBe(true)
-    expect(hasBadge('no_skip_critic', rated(1.5, 5))).toBe(true)
+    expect(hasBadge('no_skip_critic', rated(0, 5))).toBe(true)
+  })
+
+  it('No-Skip Critic needs them on different scoops, but counts flavors rated separately', () => {
+    const both = makeScoop({ separately: { Mint: 5, Fudge: 1 } })
+    expect(getBadge('no_skip_critic', { checkIns: [both] })).toMatchObject({
+      unlocked: false,
+      progress: 1,
+    })
+    expect(hasBadge('no_skip_critic', [both, makeScoop({ rating: 5 })])).toBe(true)
+    expect(
+      hasBadge('no_skip_critic', [
+        makeScoop({ separately: { Mint: 5, Fudge: 3 } }),
+        makeScoop({ separately: { Mint: 1, Fudge: 3 } }),
+      ])
+    ).toBe(true)
   })
 
   it('Perfect Harmony needs a combo rated 4.5 or higher', () => {

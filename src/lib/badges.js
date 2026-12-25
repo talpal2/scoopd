@@ -1,4 +1,4 @@
-import { getCheckInStyles } from './flavorBreakdown'
+import { getCheckInStyles, getFlavorSummary } from './flavorBreakdown'
 
 export const BADGE_CATEGORIES = [
   'Scoop Volume Milestones',
@@ -407,20 +407,20 @@ export const BADGE_DEFINITIONS = [
   {
     id: 'no_skip_critic',
     name: 'No-Skip Critic',
-    description: 'Rate a full 5.0 and leave a 1.0 / 1.5 hot take',
+    description: 'Rate one scoop 5.0 and a different scoop 1.0 or lower',
     category: 'Flavor & Combo Creativity',
     emoji: '⚖️',
     isTiered: false,
     target: 2,
     totalTiers: 1,
     evaluate: ({ checkIns }) => {
-      const hasFive = checkIns.some((c) => Number(c?.rating) === 5)
-      const hasHotTake = checkIns.some((c) => {
-        const r = Number(c?.rating)
-        return r === 1 || r === 1.5
-      })
-      const doneCount = (hasFive ? 1 : 0) + (hasHotTake ? 1 : 0)
-      const unlocked = hasFive && hasHotTake
+      const hasRating = (checkIn, matches) =>
+        getFlavorSummary(checkIn).flavors.some((flavor) => matches(flavor.rating))
+      const loved = checkIns.filter((c) => hasRating(c, (rating) => rating === 5))
+      const disliked = checkIns.filter((c) => hasRating(c, (rating) => rating <= 1))
+      // Two flavors in one scoop don't count, so it takes two different scoops
+      const unlocked = loved.some((c) => disliked.some((other) => other !== c))
+      const doneCount = unlocked ? 2 : loved.length + disliked.length > 0 ? 1 : 0
       return {
         unlocked,
         isMaxTier: unlocked,

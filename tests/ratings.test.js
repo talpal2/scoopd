@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sanitizeRating } from '../src/components/ScoopModalShared'
-import { formatRating, getFlavorSummary } from '../src/lib/flavorBreakdown'
+import { formatRating, getAverageRating, getFlavorSummary } from '../src/lib/flavorBreakdown'
 import { makeScoop } from './makeScoop'
 
 describe('the overall rating on a card', () => {
@@ -30,6 +30,23 @@ describe('the overall rating on a card', () => {
       makeScoop({ separately: { Mint: 3, Fudge: 5, Vanilla: 3 } })
     )
     expect(flavors.map((flavor) => flavor.name)).toEqual(['Fudge', 'Mint', 'Vanilla'])
+  })
+})
+
+describe('the Average on a profile', () => {
+  it('uses the exact rating of each scoop, like the cards do', () => {
+    const separately = makeScoop({ rating: 4.5, separately: { Mint: 4.5, Fudge: 4 } })
+    expect(getAverageRating([separately])).toBe(4.25)
+    expect(getAverageRating([separately, makeScoop({ rating: 3.75 })])).toBe(4)
+  })
+
+  it('counts a scoop with several flavors as one scoop', () => {
+    const flight = makeScoop({ separately: { Mint: 5, Fudge: 5, Vanilla: 5 } })
+    expect(getAverageRating([flight, makeScoop({ rating: 3 })])).toBe(4)
+  })
+
+  it('is empty before the first scoop', () => {
+    expect(getAverageRating([])).toBeNull()
   })
 })
 
