@@ -83,7 +83,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 ---
 
 ## 4. Other Known Files in the Repository
-- **Config & PWA:** `index.html`, `public/favicon.svg`, `public/apple-touch-icon.png`, `public/logo-192.png`, `public/logo-512.png`, `public/manifest.webmanifest`, `vercel.json`, `.github/workflows/keep-alive.yml`, `.github/workflows/update-shop-list.yml`, `scripts/shop-list/`.
+- **Config & PWA:** `index.html`, `public/logo.svg`, `public/apple-touch-icon.png`, `public/logo-192.png`, `public/logo-512.png`, `public/manifest.webmanifest`, `vercel.json`, `.github/workflows/keep-alive.yml`, `.github/workflows/update-shop-list.yml`, `scripts/shop-list/`.
 - **Constants & Client:** `src/constants/iceCreamOptions.js` (`ICE_CREAM_STYLES`, `VESSELS`, `DAIRY_FREE_NOTE`, `DEFAULT_TASTING_NOTES`), `src/lib/supabase.js`, `src/lib/parlorSearch.js`, `src/lib/iceCreamFilter.js`, `src/lib/placeCache.js`, `src/lib/geoDistance.js`.
 - **Views & Modals:** `src/components/ParlorDetailModal.jsx` (`z-[1200]`), `src/components/FollowingListModal.jsx`, `src/components/FriendsView.jsx`, `src/components/NotificationsMenu.jsx`, `src/components/NearbyParlorsView.jsx`.
 
@@ -191,9 +191,9 @@ git status -s
 ## Key Repository Structure
 
 * `index.html` — Entry HTML with PWA meta tags, `manifest.webmanifest` link, and `/apple-touch-icon.png`
-* `public/favicon.svg` — The app logo, a white scoop on pink: the browser tab, top bar, login, loading and welcome screens. The other logo files are the same drawing, so change them all together
+* `public/logo.svg` — The app logo, a white scoop on pink: the browser tab, top bar, login, loading and welcome screens. The other logo files are the same drawing, so change them all together
 * `public/apple-touch-icon.png` — The logo for the iPhone Home Screen (square; the phone rounds the corners)
-* `public/logo-192.png`, `public/logo-512.png` — The logo for Android, listed in the manifest. Android notices a new logo only when the file names change, so give a new logo new names
+* `public/logo-192.png`, `public/logo-512.png` — The logo for Android, listed in the manifest. Android and browser tabs notice a new logo only when the file names change, so give a new logo new names
 * `public/manifest.webmanifest` — Web app manifest (`standalone` mode, pink theme)
 * `vercel.json` — SPA fallback rewrite (everything except `/assets/` goes to `/index.html`) so client routes never 404 on refresh, and the rule that lets phones keep `/assets/` files
 * `.github/workflows/keep-alive.yml` — Scheduled workflow (every 3 days) pinging Supabase REST API using repo secrets so the free-tier database stays active
