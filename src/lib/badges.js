@@ -1,4 +1,8 @@
 import { getCheckInStyles } from './flavorBreakdown'
+import { getFlavorNames, isOddFlavor, isPlainVanilla } from './flavorKinds'
+
+// Shown as "???" until they are earned
+export const SECRET_CATEGORY = 'Secret Scoops'
 
 export const BADGE_CATEGORIES = [
   'Scoop Volume Milestones',
@@ -6,8 +10,9 @@ export const BADGE_CATEGORIES = [
   'Vessel & Cone Badges',
   'Flavor & Combo Creativity',
   'Travel, Cities & Countries',
+  'Seasons & Outings',
   'Social & Community Badges',
-  'Secret Scoops',
+  SECRET_CATEGORY,
   'Photos',
 ]
 
@@ -172,10 +177,48 @@ function maxVisitsToSameMaker(checkIns) {
   return max
 }
 
-function makeTieredBadge({ id, category, getCurrent, tiers }) {
+// Winter is 0, spring 1, summer 2 and fall 3. December counts with January and February.
+const getSeason = (date) => Math.floor(((date.getMonth() + 1) % 12) / 3)
+const WINTER = 0
+
+function countSeasons(checkIns) {
+  const seasons = checkIns.map(getLocalHourAndDay).filter(Boolean).map(({ date }) => getSeason(date))
+  return new Set(seasons).size
+}
+
+function maxShopsInOneDay(checkIns) {
+  const shopsByDay = new Map()
+  for (const item of checkIns) {
+    const info = getLocalHourAndDay(item)
+    const maker = item?.flavors?.makers
+    // Two branches of a chain are two shops here, so this doesn't use getMakerGroupKey
+    const shop = maker?.id || normalizeStr(maker?.name)
+    if (!info || !shop || isAtHomeCheckIn(item)) continue
+
+    const day = info.date.toDateString()
+    if (!shopsByDay.has(day)) shopsByDay.set(day, new Set())
+    shopsByDay.get(day).add(shop)
+  }
+  return Math.max(0, ...[...shopsByDay.values()].map((shops) => shops.size))
+}
+
+function maxTimesSameFlavor(checkIns) {
+  const counts = new Map()
+  for (const name of checkIns.flatMap(getFlavorNames)) {
+    counts.set(name, (counts.get(name) || 0) + 1)
+  }
+  return Math.max(0, ...counts.values())
+}
+
+function hasTaggedFriends(checkIn) {
+  return Array.isArray(checkIn?.check_in_tags) && checkIn.check_in_tags.length > 0
+}
+
+function makeTieredBadge({ id, category, getCurrent, tiers, canSuggest }) {
   return {
     id,
     category,
+    canSuggest,
     isTiered: true,
     tiers,
     totalTiers: tiers.length,
@@ -219,6 +262,7 @@ function makeTieredBadge({ id, category, getCurrent, tiers }) {
         emoji: activeTier.emoji,
         nextTierName: nextTier ? nextTier.name : null,
         nextTierTarget: nextTier ? nextTier.target : null,
+        nextTier,
         rawProgress,
         progress: Math.min(rawProgress, goalTarget),
         target: goalTarget,
@@ -228,13 +272,23 @@ function makeTieredBadge({ id, category, getCurrent, tiers }) {
   }
 }
 
-function makeStandaloneBadge({ id, name, description, category, emoji, target, getCurrent }) {
+function makeStandaloneBadge({
+  id,
+  name,
+  description,
+  category,
+  emoji,
+  target,
+  getCurrent,
+  canSuggest,
+}) {
   return {
     id,
     name,
     description,
     category,
     emoji,
+    canSuggest,
     isTiered: false,
     target,
     totalTiers: 1,
@@ -317,10 +371,10 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ checkIns }) =>
       countByPredicate(checkIns, (c) => getVesselText(c).includes('waffle')),
     tiers: [
-      { name: 'Waffle Casual', description: 'Log 5 scoops in a waffle cone', emoji: '🧇', target: 5 },
-      { name: 'Waffle Pro', description: 'Log 10 scoops in a waffle cone', emoji: '🧇', target: 10 },
-      { name: 'Waffle All-Star', description: 'Log 25 scoops in a waffle cone', emoji: '🧇', target: 25 },
-      { name: 'Waffle Connoisseur', description: 'Log 50 scoops in a waffle cone', emoji: '🧇', target: 50 },
+      { name: 'Just Waffling', description: 'Log 5 scoops in a waffle cone', emoji: '🧇', target: 5 },
+      { name: 'Waffle Lot of Cones', description: 'Log 10 scoops in a waffle cone', emoji: '🍦', target: 10 },
+      { name: 'Awfully Waffley', description: 'Log 25 scoops in a waffle cone', emoji: '🌟', target: 25 },
+      { name: 'Waffle Royalty', description: 'Log 50 scoops in a waffle cone', emoji: '👑', target: 50 },
     ],
   }),
   makeTieredBadge({
@@ -329,29 +383,29 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ checkIns }) =>
       countByPredicate(checkIns, (c) => getVesselText(c).includes('cup')),
     tiers: [
-      { name: 'Kiddie Cup', description: 'Log 5 scoops in a cup', emoji: '👶', target: 5 },
-      { name: 'Teenage Cup', description: 'Log 10 scoops in a cup', emoji: '👦', target: 10 },
-      { name: 'Adult Cup', description: 'Log 25 scoops in a cup', emoji: '👨', target: 25 },
-      { name: 'Grandfather Cup', description: 'Log 50 scoops in a cup', emoji: '👴', target: 50 },
+      { name: 'Kiddie Cup', description: 'Log 5 scoops in a cup', emoji: '🥤', target: 5 },
+      { name: 'Cup and Coming', description: 'Log 10 scoops in a cup', emoji: '📈', target: 10 },
+      { name: 'My Cup Runneth Over', description: 'Log 25 scoops in a cup', emoji: '🌊', target: 25 },
+      { name: 'World Cup', description: 'Log 50 scoops in a cup', emoji: '🏆', target: 50 },
     ],
   }),
   makeStandaloneBadge({
     id: 'sugar_cone_purist',
-    name: 'Sugar Cone Purist',
-    description: 'Log 10 scoops in a sugar cone',
+    name: 'Sugar, Sugar',
+    description: 'Log 5 scoops in a sugar cone',
     category: 'Vessel & Cone Badges',
     emoji: '🍬',
-    target: 10,
+    target: 5,
     getCurrent: ({ checkIns }) =>
       countByPredicate(checkIns, (c) => getVesselText(c).includes('sugar')),
   }),
   makeStandaloneBadge({
     id: 'cake_cone_purist',
-    name: 'Cake Cone Purist',
-    description: 'Log 10 scoops in a cake cone',
+    name: 'Piece of Cake',
+    description: 'Log 5 scoops in a cake cone',
     category: 'Vessel & Cone Badges',
     emoji: '🎂',
-    target: 10,
+    target: 5,
     getCurrent: ({ checkIns }) =>
       countByPredicate(checkIns, (c) => getVesselText(c).includes('cake')),
   }),
@@ -364,6 +418,36 @@ export const BADGE_DEFINITIONS = [
     target: 5,
     getCurrent: ({ checkIns }) =>
       countByPredicate(checkIns, (c) => getVesselText(c).includes('pint')),
+  }),
+  makeStandaloneBadge({
+    id: 'frequent_flyer',
+    name: 'Frequent Flyer',
+    description: 'Log 3 tasting flights',
+    category: 'Vessel & Cone Badges',
+    emoji: '✈️',
+    target: 3,
+    getCurrent: ({ checkIns }) =>
+      countByPredicate(checkIns, (c) => getVesselText(c).includes('flight')),
+  }),
+  makeStandaloneBadge({
+    id: 'sundae_best',
+    name: 'Sundae Best',
+    description: 'Log 3 sundaes',
+    category: 'Vessel & Cone Badges',
+    emoji: '🎩',
+    target: 3,
+    getCurrent: ({ checkIns }) =>
+      countByPredicate(checkIns, (c) => getVesselText(c).includes('sundae')),
+  }),
+  makeStandaloneBadge({
+    id: 'counts_as_lunch',
+    name: 'That Counts as Lunch',
+    description: 'Log 3 ice cream sandwiches',
+    category: 'Vessel & Cone Badges',
+    emoji: '🥪',
+    target: 3,
+    getCurrent: ({ checkIns }) =>
+      countByPredicate(checkIns, (c) => getVesselText(c).includes('sandwich')),
   }),
 
   makeTieredBadge({
@@ -406,6 +490,8 @@ export const BADGE_DEFINITIONS = [
   }),
   {
     id: 'no_skip_critic',
+    // Suggesting it would nudge people to rate a scoop lower than they mean
+    canSuggest: () => false,
     name: 'No-Skip Critic',
     description: 'Rate a full 5.0 and leave a 1.0 / 1.5 hot take',
     category: 'Flavor & Combo Creativity',
@@ -435,9 +521,40 @@ export const BADGE_DEFINITIONS = [
       }
     },
   },
+  makeStandaloneBadge({
+    id: 'plain_and_proud',
+    name: 'Plain and Proud',
+    description: 'Log plain vanilla 5 times',
+    category: 'Flavor & Combo Creativity',
+    emoji: '🍦',
+    target: 5,
+    getCurrent: ({ checkIns }) =>
+      countByPredicate(checkIns, (c) => getFlavorNames(c).some(isPlainVanilla)),
+  }),
+  makeStandaloneBadge({
+    id: 'odd_flavor',
+    name: "Wait, That's a Flavor?",
+    description: 'Log something odd, like olive oil, corn or blue cheese',
+    category: 'Flavor & Combo Creativity',
+    emoji: '🌶️',
+    target: 1,
+    getCurrent: ({ checkIns }) =>
+      countByPredicate(checkIns, (c) => getFlavorNames(c).some(isOddFlavor)),
+  }),
+  makeStandaloneBadge({
+    id: 'creature_of_habit',
+    name: 'Creature of Habit',
+    description: 'Log the same flavor 5 times',
+    category: 'Flavor & Combo Creativity',
+    emoji: '🔁',
+    target: 5,
+    getCurrent: ({ checkIns }) => maxTimesSameFlavor(checkIns),
+  }),
 
   makeTieredBadge({
     id: 'country_explorer_track',
+    // Another country is rarely within reach
+    canSuggest: () => false,
     category: 'Travel, Cities & Countries',
     getCurrent: ({ checkIns }) =>
       countUnique(
@@ -458,13 +575,15 @@ export const BADGE_DEFINITIONS = [
         (c) => normalizeStr(c?.flavors?.makers?.city)
       ),
     tiers: [
+      { name: 'Out of Towner', description: 'Log scoops in 3 different cities', emoji: '🧳', target: 3 },
       { name: 'City Hopper', description: 'Log scoops in 10 different cities', emoji: '🏙️', target: 10 },
+      { name: 'Cone Voyage', description: 'Log scoops in 25 different cities', emoji: '🛳️', target: 25 },
       { name: 'Rocky Road Warrior', description: 'Log scoops in 50 different cities', emoji: '🗺️', target: 50 },
     ],
   }),
   makeStandaloneBadge({
     id: 'parlor_regular',
-    name: 'Shop Regular',
+    name: 'The Usual, Please',
     description: 'Visit the same shop or brand 5+ times',
     category: 'Travel, Cities & Countries',
     emoji: '🏪',
@@ -479,6 +598,39 @@ export const BADGE_DEFINITIONS = [
     emoji: '🔎',
     target: 10,
     getCurrent: ({ checkIns }) => countUnique(checkIns, getMakerGroupKey),
+  }),
+
+  makeStandaloneBadge({
+    id: 'winter_scoop',
+    name: 'Brrr-ave',
+    description: 'Log a scoop in December, January or February',
+    category: 'Seasons & Outings',
+    emoji: '🥶',
+    target: 1,
+    getCurrent: ({ checkIns }) =>
+      countByPredicate(checkIns, (c) => {
+        const info = getLocalHourAndDay(c)
+        return info ? getSeason(info.date) === WINTER : false
+      }),
+    canSuggest: () => getSeason(new Date()) === WINTER,
+  }),
+  makeStandaloneBadge({
+    id: 'four_seasons',
+    name: 'Four Seasons',
+    description: 'Log a scoop in winter, spring, summer and fall',
+    category: 'Seasons & Outings',
+    emoji: '📅',
+    target: 4,
+    getCurrent: ({ checkIns }) => countSeasons(checkIns),
+  }),
+  makeStandaloneBadge({
+    id: 'double_dip',
+    name: 'Double Dip',
+    description: 'Visit two shops in one day',
+    category: 'Seasons & Outings',
+    emoji: '🏃',
+    target: 2,
+    getCurrent: ({ checkIns }) => maxShopsInOneDay(checkIns),
   }),
 
   makeTieredBadge({
@@ -508,12 +660,21 @@ export const BADGE_DEFINITIONS = [
     target: 15,
     getCurrent: ({ commentsGivenCount }) => commentsGivenCount || 0,
   }),
+  makeStandaloneBadge({
+    id: 'better_together',
+    name: 'Better Together',
+    description: 'Tag friends in 5 scoops',
+    category: 'Social & Community Badges',
+    emoji: '🍨',
+    target: 5,
+    getCurrent: ({ checkIns }) => countByPredicate(checkIns, hasTaggedFriends),
+  }),
 
   makeStandaloneBadge({
     id: 'late_night_craving',
     name: 'Late Night Craving',
     description: 'Log a scoop after 9:00 PM local time',
-    category: 'Secret Scoops',
+    category: SECRET_CATEGORY,
     emoji: '🌙',
     target: 1,
     getCurrent: ({ checkIns }) =>
@@ -526,7 +687,7 @@ export const BADGE_DEFINITIONS = [
     id: 'morning_brain_freeze',
     name: 'Morning Brain Freeze',
     description: 'Log a scoop before 11:00 AM',
-    category: 'Secret Scoops',
+    category: SECRET_CATEGORY,
     emoji: '🌅',
     target: 1,
     getCurrent: ({ checkIns }) =>
@@ -539,7 +700,7 @@ export const BADGE_DEFINITIONS = [
     id: 'weekend_indulgence',
     name: 'Weekend Indulgence',
     description: 'Log scoops on both Saturday and Sunday in the same weekend',
-    category: 'Secret Scoops',
+    category: SECRET_CATEGORY,
     emoji: '🗓️',
     isTiered: false,
     target: 1,
@@ -564,7 +725,7 @@ export const BADGE_DEFINITIONS = [
     id: 'lunch_dessert',
     name: 'Lunch Dessert',
     description: 'Log a scoop between 11:00 AM and 4:00 PM local time',
-    category: 'Secret Scoops',
+    category: SECRET_CATEGORY,
     emoji: '☀️',
     target: 1,
     getCurrent: ({ checkIns }) =>
@@ -577,7 +738,7 @@ export const BADGE_DEFINITIONS = [
     id: 'perfect_harmony',
     name: 'Perfect Harmony',
     description: 'Log a combo scoop rated 4.5 or higher',
-    category: 'Secret Scoops',
+    category: SECRET_CATEGORY,
     emoji: '🎶',
     target: 1,
     getCurrent: ({ checkIns }) =>
@@ -612,6 +773,39 @@ export function evaluateBadges(context) {
       ...result,
     }
   })
+}
+
+/**
+ * The badges (or next levels) a member is closest to, at most one from each category so they
+ * aren't all alike. Takes what `evaluateBadges` returns. Secret badges are never included.
+ */
+export function getBadgesWithinReach(badges = [], limit = 3) {
+  const closeness = ({ progress, target }) =>
+    // One more scoop is all it takes, even though the progress is still 0
+    target === 1 ? 0.5 : progress / target
+
+  const candidates = badges
+    .filter((badge) => !badge.isMaxTier && badge.category !== SECRET_CATEGORY)
+    .filter((badge) => badge.canSuggest?.() ?? true)
+    .sort((a, b) => closeness(b) - closeness(a) || a.target - b.target)
+
+  const categories = new Set()
+  const picked = []
+  for (const badge of candidates) {
+    if (picked.length === limit) break
+    if (categories.has(badge.category)) continue
+    categories.add(badge.category)
+    const { name, description, emoji } = (badge.unlocked && badge.nextTier) || badge
+    picked.push({
+      id: badge.id,
+      name,
+      description,
+      emoji,
+      progress: badge.progress,
+      target: badge.target,
+    })
+  }
+  return picked
 }
 
 export function getBadgeUnlockKey(badge) {

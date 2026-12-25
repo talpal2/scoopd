@@ -342,10 +342,11 @@ export default function ProfileView({
             .from('check_ins')
             .select(`
               *,
+              check_in_tags (tagged_user_id),
               flavors (
                 name,
                 base_style,
-                makers (name, address, type, city, country, lat, lng)
+                makers (id, parent_maker_id, name, address, type, city, country, lat, lng)
               )
             `)
             .eq('user_id', userId)
@@ -911,6 +912,7 @@ export default function ProfileView({
             reactionsGivenCount={effectiveReactionsGivenCount}
             commentsGivenCount={effectiveCommentsGivenCount}
             refreshVersion={badgeRefreshVersion}
+            showGoals={isOwnProfile && scoopsLoaded}
             unseenBadgeKeys={isOwnProfile ? unseenBadgeKeys : []}
             onMarkBadgesSeen={isOwnProfile ? onMarkBadgesSeen : undefined}
           />
