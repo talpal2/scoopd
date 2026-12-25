@@ -15,7 +15,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 - **Frontend:** React + Vite + Tailwind CSS (v4) + `lucide-react`
 - **Backend / Auth / DB:** Supabase (`@supabase/supabase-js`, email auth/recovery, PostgreSQL with `JSONB` columns like `flavor_breakdown` and `tasting_notes`)
 - **Maps & Search:** Leaflet + CARTO basemap tiles (`VITE_CARTO_API_KEY` optional) + Geoapify primary geocoding with automatic fallback providers (OpenStreetMap / Overpass API / Nominatim)
-- **Hosting & CI:** Vercel (auto-deploys from `main`) + GitHub Actions (tests for every pull request, Supabase free-tier keep-alive cron every 3 days)
+- **Hosting & CI:** Vercel (auto-deploys from `main`) + GitHub Actions (tests and privacy tests for every pull request, Supabase free-tier keep-alive cron every 3 days)
 
 ---
 
@@ -86,14 +86,19 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 ---
 
 ## 4. Other Known Files in the Repository
-- **Config & PWA:** `index.html`, `public/logo.svg`, `public/apple-touch-icon.png`, `public/logo-192.png`, `public/logo-512.png`, `public/manifest.webmanifest`, `public/sw.js`, `vercel.json`, `.github/workflows/keep-alive.yml`, `.github/workflows/update-shop-list.yml`, `.github/workflows/tests.yml`, `vitest.config.js`, `scripts/shop-list/`.
+- **Config & PWA:** `index.html`, `public/logo.svg`, `public/apple-touch-icon.png`, `public/logo-192.png`, `public/logo-512.png`, `public/manifest.webmanifest`, `public/sw.js`, `vercel.json`, `.github/workflows/keep-alive.yml`, `.github/workflows/update-shop-list.yml`, `.github/workflows/tests.yml`, `.github/workflows/privacy-tests.yml`, `vitest.config.js`, `vitest.privacy.config.js`, `scripts/privacy/`, `scripts/shop-list/`.
 - **Constants & Client:** `src/constants/iceCreamOptions.js` (`ICE_CREAM_STYLES`, `VESSELS`, `DAIRY_FREE_NOTE`, `DEFAULT_TASTING_NOTES`), `src/lib/supabase.js`, `src/lib/parlorSearch.js`, `src/lib/iceCreamFilter.js`, `src/lib/placeCache.js`, `src/lib/geoDistance.js`.
 - **Views & Modals:** `src/components/ParlorDetailModal.jsx` (`z-[1200]`), `src/components/FollowingListModal.jsx`, `src/components/FriendsView.jsx`, `src/components/NotificationsMenu.jsx`, `src/components/NearbyParlorsView.jsx`.
 
 - **Tests:** `tests/` has one file per subject: badges, ratings, telling shops apart, flavor names, odd and plain flavors, Home Screen directions, and the ice cream shop filter. `npm test` runs them all in a few seconds, and GitHub runs them for every pull request (`.github/workflows/tests.yml`). They use made-up data (`tests/makeScoop.js`) and never reach the database.
   - Run `npm test` before opening a pull request. When you change one of these rules, or add a badge, change or add its test too. A new badge that counts something goes in `COUNTING_BADGES` in `tests/badges.test.js`.
   - If a test fails, find out whether the app or the test is wrong. Never change a test only to make it pass.
-  - Not covered yet: the screens themselves, and who can see or change what in Supabase.
+  - Not covered yet: the screens themselves.
+- **Privacy tests:** `tests/privacy/` logs in to the practice database as three made-up members (`privacy_ava`, `privacy_ben`, `privacy_cleo`) who try to do what they shouldn't, such as editing each other's scoops or reading reports. GitHub runs them for every pull request and every other day (`.github/workflows/privacy-tests.yml`). On a computer, put `PRACTICE_KEY` and `PRACTICE_TESTER_PASSWORD` in `.env.privacy` (never committed) and run `npm run test:privacy`. They can't reach the live database.
+  - "Practice database is awake" failing, with the privacy tests skipped, is not a privacy problem: nothing was checked, usually because Supabase paused the practice database.
+  - The rules live in Supabase, not in this repository. Change them on practice first, run the privacy tests, then make the same change on live after the user says yes. Then run `scripts/privacy/fingerprint.sql` on both: the same code means live has the rules that were tested.
+  - A new table, database function or kind of photo needs its own privacy test, and a new table goes in the "Without logging in" list. Check that the owner can do it as well as that others can't, and look at what is saved, because a blocked change often gives no error.
+  - This repository is public: never describe an unfixed weakness here or in a pull request.
 
 ---
 
