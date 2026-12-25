@@ -23,6 +23,26 @@ function setWanted(userId, wanted) {
   }
 }
 
+const askedKey = (userId) => `scoopd_phone_notifications_asked_${userId}`
+
+/** Whether this member already answered NotificationPrompt, or used the switch, on this device. */
+export function wasAsked(userId) {
+  try {
+    return Boolean(window.localStorage.getItem(askedKey(userId)))
+  } catch {
+    // Storage is off, so the answer couldn't be remembered. Better not to ask at every open.
+    return true
+  }
+}
+
+export function rememberAsked(userId) {
+  try {
+    window.localStorage.setItem(askedKey(userId), new Date().toISOString())
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 function isSupported() {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
 }
