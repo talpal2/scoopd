@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import HomeScreenGuide from './HomeScreenGuide'
+import { isOnHomeScreen } from '../lib/homeScreen'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 // Each stop points at the element with the matching data-tour attribute.
-// App.jsx opens the right screen for a stop, using `screen`.
+// App.jsx opens the right screen for a stop, using `screen`. A stop without a
+// target sits in the middle of the screen and shows its `Content`.
 export const TOUR_STOPS = [
   {
     target: 'edit-profile',
@@ -35,6 +38,17 @@ export const TOUR_STOPS = [
     title: 'Ice cream is better with friends',
     body: 'Find fellow scoopers here. Their scoops show up in your Feed.',
   },
+  // Left out for anyone who already opened Scoop'd from their Home Screen
+  ...(isOnHomeScreen()
+    ? []
+    : [
+        {
+          screen: 'feed',
+          title: "Keep Scoop'd! one lick away",
+          body: 'Add it to your Home Screen and it opens like any other app.',
+          Content: HomeScreenGuide,
+        },
+      ]),
 ]
 
 const HOLE_PADDING = 6
@@ -165,9 +179,10 @@ export default function WalkthroughTour({ stopIndex, onNext, onSkip }) {
   let bubbleStyle = {
     left: SCREEN_MARGIN,
     right: SCREEN_MARGIN,
-    bottom: 100,
     maxWidth: BUBBLE_MAX_WIDTH,
-    margin: '0 auto',
+    ...(stop.target
+      ? { bottom: 100, margin: '0 auto' }
+      : { top: 0, bottom: 0, height: 'fit-content', maxHeight: '90%', margin: 'auto' }),
   }
   let arrowStyle = null
 
@@ -219,7 +234,7 @@ export default function WalkthroughTour({ stopIndex, onNext, onSkip }) {
         </>
       )}
 
-      <div className="fixed bg-white rounded-[20px] shadow-xl px-4 pt-3.5 pb-3" style={bubbleStyle}>
+      <div className="fixed touch-pan-y overflow-y-auto bg-white rounded-[20px] shadow-xl px-4 pt-3.5 pb-3" style={bubbleStyle}>
         <p className="text-[13px] text-muted">
           {stopIndex + 1} of {TOUR_STOPS.length}
         </p>
@@ -229,6 +244,7 @@ export default function WalkthroughTour({ stopIndex, onNext, onSkip }) {
         <p id="walkthrough-stop-body" className="text-[15px] text-ink mt-0.5 leading-snug">
           {stop.body}
         </p>
+        {stop.Content && <stop.Content />}
         <div className="mt-3 flex items-center justify-between">
           {isLast ? (
             <span />

@@ -122,6 +122,7 @@ export default function ProfileView({
   refreshKey = 0,
   startEditing = false,
   onEditingClosed,
+  onShowTour,
 }) {
   const isOwnProfile = !currentUserId || userId === currentUserId
 
@@ -913,6 +914,14 @@ export default function ProfileView({
             unseenBadgeKeys={isOwnProfile ? unseenBadgeKeys : []}
             onMarkBadgesSeen={isOwnProfile ? onMarkBadgesSeen : undefined}
           />
+
+          {isOwnProfile && onShowTour && (
+            <div className="text-center">
+              <button type="button" onClick={onShowTour} className="btn-text px-3 py-2">
+                Show Tour
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         /* Past Scoops Tab with Filtering */
