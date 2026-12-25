@@ -14,7 +14,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(message.title || "Something new in Scoop'd!", {
       body: message.body || '',
       tag: message.tag,
-      icon: '/icon-192.png',
+      icon: '/logo-192.png',
       data: { url: message.url || '/' },
     })
   )

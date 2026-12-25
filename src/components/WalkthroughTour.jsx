@@ -116,7 +116,7 @@ export function WalkthroughWelcome({ name, onStart, onSkip }) {
         className="bg-white w-full max-w-lg sm:max-w-sm rounded-t-3xl sm:rounded-3xl shadow-xl px-6 pt-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center"
       >
         <img
-          src="/apple-touch-icon.png"
+          src="/logo.svg"
           alt=""
           className="w-20 h-20 mx-auto mb-3 rounded-full object-cover"
         />
