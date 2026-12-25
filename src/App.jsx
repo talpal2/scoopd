@@ -12,6 +12,8 @@ import ProfileSettingsMenu from './components/ProfileSettingsMenu'
 import GettingStartedCard from './components/GettingStartedCard'
 import WalkthroughTour, { TOUR_STOPS, WalkthroughWelcome } from './components/WalkthroughTour'
 import { useWalkthrough } from './lib/useWalkthrough'
+import { pausePhoneNotifications, readNotificationTarget } from './lib/phoneNotifications'
+import { usePhoneNotifications } from './lib/usePhoneNotifications'
 import {
   detectNewBadgeUnlocks,
   evaluateBadges,
@@ -849,6 +851,36 @@ export default function App() {
     return true
   }, [])
 
+  const phoneNotifications = usePhoneNotifications(session?.user?.id)
+
+  async function logOut() {
+    // While still logged in, because removing this device needs the login
+    await pausePhoneNotifications()
+    await supabase.auth.signOut()
+  }
+
+  // Opens what a tapped notification is about: from the address when the tap
+  // started the app, or from public/sw.js when the app was already open.
+  useEffect(() => {
+    if (!session?.user?.id) return
+
+    function openTarget(url) {
+      const target = readNotificationTarget(url)
+      if (target?.checkInId) void handleOpenCheckIn(target.checkInId)
+      else if (target?.userId) handleOpenUserProfile(target.userId)
+      return Boolean(target)
+    }
+    function handleMessage(event) {
+      if (event.data?.type === 'open-notification') openTarget(event.data.url)
+    }
+
+    if (openTarget(window.location.href)) {
+      window.history.replaceState(null, '', window.location.pathname)
+    }
+    navigator.serviceWorker?.addEventListener('message', handleMessage)
+    return () => navigator.serviceWorker?.removeEventListener('message', handleMessage)
+  }, [session?.user?.id, handleOpenCheckIn, handleOpenUserProfile])
+
   const refreshOpenedScoop = useCallback(
     async (checkInId) => {
       void refreshFeedFromTop()
@@ -1290,14 +1322,17 @@ export default function App() {
             userId={session.user.id}
             refreshKey={refreshKey}
             badgeUnlocks={badgeNotificationHistory}
+            phoneNotifications={phoneNotifications}
             onSelectUser={handleOpenUserProfile}
             onOpenCheckIn={handleOpenCheckIn}
             onOpenBadges={() => handleOpenUserProfile(session.user.id)}
           />
           {activeTab === 'profile' && isViewingOwnProfile && (
             <ProfileSettingsMenu
+              userId={session.user.id}
+              phoneNotifications={phoneNotifications}
               onEditProfile={openProfileEditor}
-              onLogOut={() => supabase.auth.signOut()}
+              onLogOut={logOut}
             />
           )}
         </div>

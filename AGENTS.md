@@ -40,7 +40,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 - **`ScoopReactionButton.jsx` / `ScooperIcon.jsx` (`src/components/`)** — The one `Scoop!` button (tap to toggle, long-press or tap the count to see who) and its scooper icon, used by `ScoopCard` and `PastScoopSocialRow`.
 - **`AuthScreen.jsx` (`src/components/AuthScreen.jsx`)** — The look of the login, sign-up and password screens: the page with the logo (`AuthScreen`) and a labeled text box (`AuthField`). The state and the Supabase calls stay in `App.jsx`.
 - **`PersonRow.jsx` (`src/components/PersonRow.jsx`)** — One person in a list (`PersonRow`) and the Follow button (`FollowButton`), used by `FriendsView`, `FollowingListModal` and `ScoopReactionsModal`.
-- **`ProfileSettingsMenu.jsx` (`src/components/ProfileSettingsMenu.jsx`)** — The gear on your own profile: Edit profile and Log out.
+- **`ProfileSettingsMenu.jsx` (`src/components/ProfileSettingsMenu.jsx`)** — The gear on your own profile: Edit profile, Notifications (`NotificationSettingsModal.jsx`: this device on or off, and a switch for each type), Report a bug or idea, and Log out.
 - **`ScoopModalShared_4.jsx` (`src/components/ScoopModalShared.jsx`)** — Shared modal shell and field controls (`ModalShell`, `MakerToolbar`, `AtHomeMakerControls`, `AcquisitionChannelControls`, `NearbyParlorsPicker`, `MakerCombobox`, `NewMakerForm`, `RatingSlider`, `TastingNotesPicker`, `FriendTagPicker`, `PhotoUploadRow`) plus `deriveAcquisitionChannel` and `sanitizeRating`; passes on `formatStoreAddress` and `isCheckInAtHome` from `checkInPlace.js`.
 - **`LogScoopModal_4.jsx` (`src/components/LogScoopModal.jsx`)** — Check-in creation modal for multi-flavor entries, At Home / acquisition channels, catalog/maker creation, mutual tags, and photo uploads.
 - **`EditCheckInModal_4.jsx` (`src/components/EditCheckInModal.jsx`)** — Check-in editing modal preserving original `created_at` while updating flavor rows, combo vs individual ratings, maker/At Home channel, coordinates, tags, notes, and photos.
@@ -83,7 +83,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 ---
 
 ## 4. Other Known Files in the Repository
-- **Config & PWA:** `index.html`, `public/logo.svg`, `public/apple-touch-icon.png`, `public/logo-192.png`, `public/logo-512.png`, `public/manifest.webmanifest`, `vercel.json`, `.github/workflows/keep-alive.yml`, `.github/workflows/update-shop-list.yml`, `scripts/shop-list/`.
+- **Config & PWA:** `index.html`, `public/logo.svg`, `public/apple-touch-icon.png`, `public/logo-192.png`, `public/logo-512.png`, `public/manifest.webmanifest`, `public/sw.js`, `vercel.json`, `.github/workflows/keep-alive.yml`, `.github/workflows/update-shop-list.yml`, `scripts/shop-list/`.
 - **Constants & Client:** `src/constants/iceCreamOptions.js` (`ICE_CREAM_STYLES`, `VESSELS`, `DAIRY_FREE_NOTE`, `DEFAULT_TASTING_NOTES`), `src/lib/supabase.js`, `src/lib/parlorSearch.js`, `src/lib/iceCreamFilter.js`, `src/lib/placeCache.js`, `src/lib/geoDistance.js`.
 - **Views & Modals:** `src/components/ParlorDetailModal.jsx` (`z-[1200]`), `src/components/FollowingListModal.jsx`, `src/components/FriendsView.jsx`, `src/components/NotificationsMenu.jsx`, `src/components/NearbyParlorsView.jsx`.
 
@@ -194,7 +194,8 @@ git status -s
 * `public/logo.svg` — The app logo, a white scoop on pink: the browser tab, top bar, login, loading and welcome screens. The other logo files are the same drawing, so change them all together
 * `public/apple-touch-icon.png` — The logo for the iPhone Home Screen (square; the phone rounds the corners)
 * `public/logo-192.png`, `public/logo-512.png` — The logo for Android, listed in the manifest. Android and browser tabs notice a new logo only when the file names change, so give a new logo new names
-* `public/manifest.webmanifest` — Web app manifest (`standalone` mode, pink theme)
+* `public/manifest.webmanifest` — Web app manifest (`standalone` mode, pink theme). iPhones only allow notifications in `standalone` mode, so keep it
+* `public/sw.js` — Service worker, only for phone notifications: shows them and opens the right scoop or profile on tap. It saves nothing offline. It uses `/logo-192.png`, so a renamed logo needs changing here too
 * `vercel.json` — SPA fallback rewrite (everything except `/assets/` goes to `/index.html`) so client routes never 404 on refresh, and the rule that lets phones keep `/assets/` files
 * `.github/workflows/keep-alive.yml` — Scheduled workflow (every 3 days) pinging Supabase REST API using repo secrets so the free-tier database stays active
 * `src/lib/supabase.js` — Initialized Supabase client (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`)
@@ -215,6 +216,8 @@ git status -s
 * `src/components/FriendsView.jsx` — The Friends page: search and follow/unfollow other scoopers
 * `src/components/NotificationsMenu.jsx` — Top-bar notifications dropdown. Loads the newest 100 each of follows, reactions, comments, and tags (`check_in_tags` rows naming you, from Log or Edit), plus badge history; the unread number covers all of them (`99+` max). Reloads on open, on pull-to-refresh, on returning to the app, and every minute while visible (no Supabase Realtime). Clear and Mark read store a point in time for social items and ids for badges, in `localStorage` and in `public.notification_marks` so devices match. If that table can't be reached, the device's own memory is used
 * `src/lib/notificationMarks.js` — Loads and saves `public.notification_marks` (read/cleared marks and badge notifications; private to each member). A database trigger keeps the latest times, so a device that is behind can't undo another
+* `src/lib/phoneNotifications.js`, `src/lib/usePhoneNotifications.js` — Notifications that arrive while the app is closed, turned on per device from the bell or the settings gear. iPhones need the Home Screen version. Logging out stops them on that device until the next login
+* `scripts/push/` and `supabase/functions/send-push/` — The sending side. Database triggers on `comments`, `check_in_tags`, `follows` and `reactions` call the function, which sends to every row the member has in `public.push_subscriptions`. A repeated follow or Scoop! sends at most once a day. Badges don't send one. Each member's choice of types is in `public.push_preferences` and covers all their devices; to add a type, add its column, the check in `send_push_notification()` and a line in `NOTIFICATION_TYPES`. Keys live in the Supabase Vault, never in this public repository. If you change the bell's wording, change `scripts/push/setup.sql` too
 * `src/components/ProfileHeaderCard.jsx` — Profile header card with bio, `Go-to:` order, the counts row passed in by `ProfileView`, avatar upload, and follow/edit controls
 * `src/components/BadgesSection.jsx` — Tiered and unlocked award badges section with single-line unlocked counter pill, category filter pills, and unseen badge indicators
 * `src/components/ProfileView.jsx` — User stats, profile settings, Scoop'd Stack (expanding multi-flavor check-ins into individual entries), award badges, and filterable/sortable past scoops history with dates
