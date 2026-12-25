@@ -1033,7 +1033,7 @@ export default function App() {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-cream">
         <img
-          src="/apple-touch-icon.png"
+          src="/logo.svg"
           alt="Loading Scoop'd!"
           className="h-24 w-24 rounded-full object-cover shadow-xs motion-safe:animate-pulse"
         />
@@ -1278,7 +1278,7 @@ export default function App() {
           title="Go to Feed"
         >
           <img
-            src="/apple-touch-icon.png"
+            src="/logo.svg"
             alt="Scoop'd!"
             className="w-9 h-9 rounded-full object-cover"
           />
