@@ -1217,8 +1217,7 @@ export default function App() {
                 className="field h-12 bg-white shadow-xs"
               />
               <p className="mt-1.5 text-[13px] leading-snug text-muted">
-                There&apos;s a badge for that day. Other members can&apos;t see your birthday, but a
-                badge you earn that day shows on the scoop.
+                Other members can&apos;t see your birthday
               </p>
             </div>
           )}
