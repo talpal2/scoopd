@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VESSELS } from '../src/constants/iceCreamOptions'
 import { computeCheckInBadgeMap } from '../src/lib/badgeAttribution'
 import {
@@ -266,6 +266,10 @@ describe('badges with their own rule', () => {
 })
 
 describe('badges within reach', () => {
+  // A day with no holiday coming up
+  beforeEach(() => vi.useFakeTimers({ now: new Date(2027, 5, 1) }))
+  afterEach(() => vi.useRealTimers())
+
   it('picks different kinds, closest first, and never gives away a secret', () => {
     const badges = evaluateBadges({ checkIns: makeScoops(9, () => ({ vessel: 'Cup' })) })
     const goals = getBadgesWithinReach(badges)

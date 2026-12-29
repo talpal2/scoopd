@@ -1,8 +1,11 @@
 import { getCheckInStyles, getFlavorSummary } from './flavorBreakdown'
 import { getFlavorNames, isOddFlavor, isPlainVanilla } from './flavorKinds'
+import { HOLIDAYS, isHolidaySoon } from './holidays'
 
 // Shown as "???" until they are earned
 export const SECRET_CATEGORY = 'Secret Scoops'
+
+const HOLIDAY_CATEGORY = 'Holidays'
 
 export const BADGE_CATEGORIES = [
   'Scoop Volume Milestones',
@@ -11,6 +14,7 @@ export const BADGE_CATEGORIES = [
   'Flavor & Combo Creativity',
   'Travel, Cities & Countries',
   'Seasons & Outings',
+  HOLIDAY_CATEGORY,
   'Social & Community Badges',
   SECRET_CATEGORY,
   'Photos',
@@ -633,6 +637,23 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ checkIns }) => maxShopsInOneDay(checkIns),
   }),
 
+  ...HOLIDAYS.map((holiday) =>
+    makeStandaloneBadge({
+      id: holiday.id,
+      name: holiday.name,
+      description: holiday.description,
+      category: HOLIDAY_CATEGORY,
+      emoji: holiday.emoji,
+      target: 1,
+      getCurrent: ({ checkIns }) =>
+        countByPredicate(checkIns, (c) => {
+          const info = getLocalHourAndDay(c)
+          return info ? holiday.isOnDay(info.date) : false
+        }),
+      canSuggest: () => isHolidaySoon(holiday),
+    })
+  ),
+
   makeTieredBadge({
     id: 'social_circle_track',
     category: 'Social & Community Badges',
@@ -827,9 +848,12 @@ export function evaluateBadges(context) {
  * aren't all alike. Takes what `evaluateBadges` returns. Secret badges are never included.
  */
 export function getBadgesWithinReach(badges = [], limit = 3) {
-  const closeness = ({ progress, target }) =>
+  const closeness = ({ category, progress, target }) => {
+    // A holiday is only suggested the week before, so it goes first while there's time
+    if (category === HOLIDAY_CATEGORY) return 1
     // One more scoop is all it takes, even though the progress is still 0
-    target === 1 ? 0.5 : progress / target
+    return target === 1 ? 0.5 : progress / target
+  }
 
   const candidates = badges
     .filter((badge) => !badge.isMaxTier && badge.category !== SECRET_CATEGORY)
