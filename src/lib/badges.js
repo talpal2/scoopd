@@ -1,6 +1,7 @@
+import { BIRTHDAY_BADGE_ID, isBirthdayOn } from './birthday'
 import { getCheckInStyles, getFlavorSummary } from './flavorBreakdown'
 import { getFlavorNames, isOddFlavor, isPlainVanilla } from './flavorKinds'
-import { HOLIDAYS, isHolidaySoon } from './holidays'
+import { HOLIDAYS, isSoon } from './holidays'
 
 // Shown as "???" until they are earned
 export const SECRET_CATEGORY = 'Secret Scoops'
@@ -637,6 +638,20 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ checkIns }) => maxShopsInOneDay(checkIns),
   }),
 
+  makeStandaloneBadge({
+    id: BIRTHDAY_BADGE_ID,
+    name: "Happy Scoop'day!",
+    description: 'Log a scoop on your birthday',
+    category: HOLIDAY_CATEGORY,
+    emoji: '🎂',
+    target: 1,
+    getCurrent: ({ checkIns, birthday }) =>
+      countByPredicate(checkIns, (c) => {
+        const info = getLocalHourAndDay(c)
+        return info ? isBirthdayOn(info.date, birthday) : false
+      }),
+    canSuggest: ({ birthday }) => isSoon((date) => isBirthdayOn(date, birthday)),
+  }),
   ...HOLIDAYS.map((holiday) =>
     makeStandaloneBadge({
       id: holiday.id,
@@ -650,7 +665,7 @@ export const BADGE_DEFINITIONS = [
           const info = getLocalHourAndDay(c)
           return info ? holiday.isOnDay(info.date) : false
         }),
-      canSuggest: () => isHolidaySoon(holiday),
+      canSuggest: () => isSoon(holiday.isOnDay),
     })
   ),
 
@@ -832,6 +847,8 @@ export function evaluateBadges(context) {
     followingCount: Number(context?.followingCount || 0),
     reactionsGivenCount: Number(context?.reactionsGivenCount || 0),
     commentsGivenCount: Number(context?.commentsGivenCount || 0),
+    // Only known for your own badges
+    birthday: context?.birthday || null,
   }
 
   return BADGE_DEFINITIONS.map((badge) => {
@@ -839,6 +856,7 @@ export function evaluateBadges(context) {
     return {
       ...badge,
       ...result,
+      isSuggested: badge.canSuggest?.(safeCtx) ?? true,
     }
   })
 }
@@ -857,7 +875,7 @@ export function getBadgesWithinReach(badges = [], limit = 3) {
 
   const candidates = badges
     .filter((badge) => !badge.isMaxTier && badge.category !== SECRET_CATEGORY)
-    .filter((badge) => badge.canSuggest?.() ?? true)
+    .filter((badge) => badge.isSuggested)
     .sort((a, b) => closeness(b) - closeness(a) || a.target - b.target)
 
   const categories = new Set()

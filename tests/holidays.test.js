@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { evaluateBadges, getBadgesWithinReach } from '../src/lib/badges'
+import { computeCheckInBadgeMap } from '../src/lib/badgeAttribution'
+import { isBirthdayOn, parseBirthday } from '../src/lib/birthday'
 import { HOLIDAYS } from '../src/lib/holidays'
 import { makeScoop } from './makeScoop'
 
@@ -62,5 +64,49 @@ describe('holiday badges', () => {
     expect(suggestOn(2027, 0, 2)).not.toBe('New Year, New Scoop')
     expect(suggestOn(2027, 9, 23)).not.toBe('I Scream')
     expect(suggestOn(2027, 9, 24)).toBe('I Scream')
+  })
+})
+
+describe('birthday badge', () => {
+  afterEach(() => vi.useRealTimers())
+
+  const scoop = makeScoop({ created_at: new Date(2027, 6, 14, 20).toISOString() })
+  const isEarned = (birthday) =>
+    evaluateBadges({ checkIns: [scoop], birthday }).find((badge) => badge.id === 'birthday').unlocked
+
+  it('is earned only by a scoop on your birthday', () => {
+    expect(isEarned('07-14')).toBe(true)
+    expect(isEarned('07-15')).toBe(false)
+    expect(isEarned(null)).toBe(false)
+  })
+
+  it('goes on the birthday scoop', () => {
+    const ids = (birthday) =>
+      (computeCheckInBadgeMap([scoop], birthday).get(scoop.id) || []).map((badge) => badge.id)
+    expect(ids('07-14')).toContain('birthday')
+    expect(ids(null)).not.toContain('birthday')
+  })
+
+  it('is suggested only in the week before, once a birthday is saved', () => {
+    const isSuggested = (birthday, ...date) => {
+      vi.useFakeTimers({ now: new Date(...date) })
+      return getBadgesWithinReach(evaluateBadges({ birthday })).some((b) => b.id === 'birthday')
+    }
+    expect(isSuggested('06-08', 2027, 5, 1)).toBe(true)
+    expect(isSuggested('06-09', 2027, 5, 1)).toBe(false)
+    expect(isSuggested(null, 2027, 5, 1)).toBe(false)
+  })
+
+  it('counts a February 29 birthday on February 28 when there is no leap day', () => {
+    expect(isBirthdayOn(new Date(2027, 1, 28), '02-29')).toBe(true)
+    expect(isBirthdayOn(new Date(2028, 1, 28), '02-29')).toBe(false)
+    expect(isBirthdayOn(new Date(2028, 1, 29), '02-29')).toBe(true)
+  })
+
+  it('ignores days that are not real', () => {
+    expect(parseBirthday('07-14')).toEqual({ month: 7, day: 14 })
+    for (const value of ['02-30', '13-01', '00-10', '7-4', '', null]) {
+      expect(parseBirthday(value)).toBeNull()
+    }
   })
 })

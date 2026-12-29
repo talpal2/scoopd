@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { LockKeyhole, Sparkles } from 'lucide-react'
+import AddBirthday from './AddBirthday'
 import {
   BADGE_CATEGORIES,
   evaluateBadges,
@@ -9,10 +10,12 @@ import {
 } from '../lib/badges'
 
 export default function BadgesSection({
+  userId,
   checkIns = [],
   followingCount = 0,
   reactionsGivenCount = 0,
   commentsGivenCount = 0,
+  birthday = null,
   refreshVersion = 0,
   showGoals = false,
   unseenBadgeKeys = [],
@@ -28,8 +31,9 @@ export default function BadgesSection({
       followingCount,
       reactionsGivenCount,
       commentsGivenCount,
+      birthday,
     })
-  }, [checkIns, followingCount, reactionsGivenCount, commentsGivenCount, refreshVersion])
+  }, [checkIns, followingCount, reactionsGivenCount, commentsGivenCount, birthday, refreshVersion])
 
   const unlockedBadges = useMemo(
     () => evaluated.filter((b) => b.unlocked),
@@ -112,6 +116,8 @@ export default function BadgesSection({
           </ul>
         </div>
       )}
+
+      {showGoals && !birthday && <AddBirthday userId={userId} />}
 
       {/* Category Filter Pills */}
       <div className="flex gap-1.5 overflow-x-auto pb-1">

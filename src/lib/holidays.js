@@ -118,7 +118,7 @@ export const HOLIDAYS = [
   },
   {
     id: 'holiday_thanksgiving',
-    name: 'Room for Seconds',
+    name: 'Second Stomach',
     description: 'Log a scoop on Thanksgiving, the fourth Thursday in November',
     emoji: '🦃',
     isOnDay: isNth(4, 4, 11),
@@ -139,7 +139,7 @@ export const HOLIDAYS = [
   },
 ]
 
-/** Whether a holiday is today or within the next week. */
-export function isHolidaySoon(holiday, today = new Date()) {
-  return [0, 1, 2, 3, 4, 5, 6, 7].some((days) => holiday.isOnDay(addDays(today, days)))
+/** Whether a day that `isOnDay` looks for is today or within the next week. */
+export function isSoon(isOnDay, today = new Date()) {
+  return [0, 1, 2, 3, 4, 5, 6, 7].some((days) => isOnDay(addDays(today, days)))
 }
