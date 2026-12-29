@@ -808,6 +808,20 @@ export function getBadgesWithinReach(badges = [], limit = 3) {
   return picked
 }
 
+/** What a badge says at the level someone earned, or null if the badge no longer exists. */
+export function getBadgeAtLevel(badgeId, level) {
+  const badge = BADGE_DEFINITIONS.find(({ id }) => id === badgeId)
+  const wording = badge?.isTiered ? badge.tiers[Number(level) - 1] : badge
+  if (!wording) return null
+  return {
+    name: wording.name,
+    description: wording.description,
+    emoji: wording.emoji,
+    isTiered: badge.isTiered,
+    totalTiers: badge.totalTiers,
+  }
+}
+
 export function getBadgeUnlockKey(badge) {
   if (!badge) return ''
   return badge.isTiered

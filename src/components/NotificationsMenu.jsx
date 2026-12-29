@@ -100,9 +100,6 @@ function toSavedBadge(id, entry) {
     id: entry.id,
     name: entry.name || entry.title,
     emoji: entry.emoji,
-    isTiered: entry.isTiered,
-    tierLevel: entry.tierLevel,
-    totalTiers: entry.totalTiers,
     unlockedAt: entry.unlockedAt,
   }
 }
@@ -436,17 +433,11 @@ export default function NotificationsMenu({
   const badgeNotifications = useMemo(() => {
     return Array.from(badgesById, ([id, entry], idx) => {
       const title = entry?.name || entry?.title || 'Badge'
-      const tierLabel =
-        entry?.isTiered && entry?.tierLevel
-          ? ` (Tier ${entry.tierLevel}/${entry.totalTiers || entry.tierLevel})`
-          : typeof entry?.tier === 'number' && entry.tier > 0
-            ? ` (Tier ${entry.tier})`
-            : ''
       return {
         id,
         type: 'badge',
         emoji: entry?.emoji || '🏅',
-        text: `Unlocked badge: ${title}${tierLabel}`,
+        text: `Unlocked badge: ${title}`,
         createdAt: entry?.unlockedAt || new Date().toISOString(),
         order: idx,
       }

@@ -15,6 +15,7 @@ import {
   Trash2,
   MoreHorizontal,
   X,
+  ChevronDown,
   MapPin,
   Sparkles,
 } from 'lucide-react'
@@ -103,6 +104,7 @@ function ScoopCard({
   const [showPhotoLightbox, setShowPhotoLightbox] = useState(false)
   const [showExpandedCard, setShowExpandedCard] = useState(popoutOnly)
   const [showAllExpandedBadges, setShowAllExpandedBadges] = useState(false)
+  const [showBadgeDetails, setShowBadgeDetails] = useState(false) // On the Feed card itself
   const [expandedBadgeKey, setExpandedBadgeKey] = useState(null) // Badge whose details are open in the pop-out
   const [commentText, setCommentText] = useState('')
   const [postingComment, setPostingComment] = useState(false)
@@ -675,7 +677,8 @@ function ScoopCard({
           {earnedBadges.length > 0 && (
             <button
               type="button"
-              onClick={openExpandedCard}
+              onClick={() => setShowBadgeDetails((prev) => !prev)}
+              aria-expanded={showBadgeDetails}
               title="View badge details"
               className="flex max-w-full items-center gap-2 text-left text-sm text-muted"
             >
@@ -699,7 +702,26 @@ function ScoopCard({
                     : `${earnedBadges.length} badges`}
                 </span>
               </span>
+              <ChevronDown
+                aria-hidden="true"
+                className={`h-4 w-4 shrink-0 transition-transform ${
+                  showBadgeDetails ? 'rotate-180' : ''
+                }`}
+              />
             </button>
+          )}
+          {earnedBadges.length > 0 && showBadgeDetails && (
+            <ul className="space-y-2.5 rounded-xl bg-amber-50 px-3 py-2.5 text-sm leading-snug text-ink">
+              {earnedBadges.map((badge) => (
+                <li key={badge.key || badge.id} className="flex items-start gap-2">
+                  <span aria-hidden="true">{badge.emoji || '🏅'}</span>
+                  <span className="min-w-0">
+                    <span className="block font-semibold">{badge.name}</span>
+                    <span className="block text-muted">{badge.description || badge.category}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
 
           {renderActionBar()}
