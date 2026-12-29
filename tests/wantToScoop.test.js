@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildWant,
   describeWant,
+  describeWants,
   findWant,
   getNewInEdit,
   getScoopedWants,
@@ -36,6 +37,14 @@ describe('the Want to Scoop list', () => {
   it('says a flavor with its shop', () => {
     expect(describeWant(lavender)).toBe('Honey Lavender at The Imaginary Scoop')
     expect(describeWant(shopWant)).toBe('The Imaginary Scoop')
+  })
+
+  it('says what was just added, with or without the shop', () => {
+    expect(describeWants([shopWant])).toBe('The Imaginary Scoop')
+    expect(describeWants([lavender])).toBe('Honey Lavender at The Imaginary Scoop')
+    expect(describeWants([lavender, mint])).toBe('2 flavors at The Imaginary Scoop')
+    expect(describeWants([shopWant, lavender])).toBe('The Imaginary Scoop and Honey Lavender')
+    expect(describeWants(wants)).toBe('The Imaginary Scoop and 2 flavors')
   })
 
   it('saves a brand without a place', () => {

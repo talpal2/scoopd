@@ -120,3 +120,12 @@ export function getNewInEdit(before, { shop, flavorNames, visitedShop }) {
 export function describeWant(want) {
   return want.flavor_name ? `${want.flavor_name} at ${want.shop_name}` : want.shop_name
 }
+
+/** Things just added at one shop: "2 flavors at Salt & Straw", or "Salt & Straw and 2 flavors". */
+export function describeWants(wants) {
+  if (wants.length === 1) return describeWant(wants[0])
+  const flavors = wants.filter((want) => want.flavor_name)
+  const shopName = wants[0].shop_name
+  if (flavors.length === wants.length) return `${flavors.length} flavors at ${shopName}`
+  return `${shopName} and ${flavors.length === 1 ? flavors[0].flavor_name : `${flavors.length} flavors`}`
+}

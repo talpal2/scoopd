@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { fetchAllRows } from './fetchAll'
 import { readSavedCopy, writeSavedCopy } from './savedCopy'
 import { supabase } from './supabase'
-import { buildWant, describeWant, findWant, getScoopedWants } from './wantToScoop'
+import { buildWant, describeWant, describeWants, findWant, getScoopedWants } from './wantToScoop'
 
 const COPY_NAME = 'want_to_scoop'
 const FAILED = 'That didn’t work. Check your connection and try again.'
@@ -110,7 +110,10 @@ export function useWantToScoopList(userId) {
     [insert]
   )
 
-  /** Adds flavors at a shop, or the shop itself without any. True if they're on the list. */
+  /**
+   * Adds flavors at a shop, or the shop itself without any. A null among the names is the
+   * shop itself, to save it along with flavors. True if they're on the list.
+   */
   const add = useCallback(
     async (shop, flavorNames = [], fromUserId = null) => {
       const names = flavorNames.length > 0 ? flavorNames : [null]
@@ -120,9 +123,7 @@ export function useWantToScoopList(userId) {
       if (rows.length === 0) return true
       const added = await insert(rows)
       if (!added) return false
-      const what =
-        added.length === 1 ? describeWant(added[0]) : `${added.length} flavors at ${shop.name}`
-      say(`${what} ${added.length === 1 ? 'is' : 'are'} on your Want to Scoop list`, () =>
+      say(`${describeWants(added)} ${added.length === 1 ? 'is' : 'are'} on your Want to Scoop list`, () =>
         drop(added)
       )
       return true

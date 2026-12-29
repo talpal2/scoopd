@@ -142,7 +142,8 @@ export default function WantToScoopAdd({ shop, distanceLabel = '', onClose, onAd
         type="button"
         aria-pressed={Boolean(shopWant)}
         disabled={saving}
-        onClick={() => (shopWant ? remove(shopWant) : save([]))}
+        // Flavors picked below are saved along with the shop
+        onClick={() => (shopWant ? remove(shopWant) : save([null, ...toSave]))}
         className="btn-soft w-full"
       >
         <Bookmark className="h-5 w-5" fill={shopWant ? 'currentColor' : 'none'} />
