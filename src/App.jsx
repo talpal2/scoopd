@@ -7,6 +7,7 @@ import { clearSavedCopies, readSavedCopy, writeSavedCopy } from './lib/savedCopy
 import { preloadable } from './lib/preloadable'
 import AuthScreen, { AuthField } from './components/AuthScreen'
 import ScoopCard from './components/ScoopCard'
+import NewBadgesBanner from './components/NewBadgesBanner'
 import NotificationsMenu from './components/NotificationsMenu'
 import ProfileSettingsMenu from './components/ProfileSettingsMenu'
 import PullToRefresh from './components/PullToRefresh'
@@ -33,8 +34,6 @@ import {
   MapPin,
   User,
   Loader2,
-  Award,
-  X,
 } from 'lucide-react'
 import { Analytics } from '@vercel/analytics/react'
 
@@ -229,6 +228,7 @@ export default function App() {
   const [badgeContextHydrated, setBadgeContextHydrated] = useState(false)
   const [seenBadgeKeys, setSeenBadgeKeys] = useState([])
   const [badgeBannerQueue, setBadgeBannerQueue] = useState([])
+  const [badgesToShow, setBadgesToShow] = useState(null) // Scrolls your profile to Award Badges
   const [badgeNotificationHistory, setBadgeNotificationHistory] = useState([])
 
   const prevBadgesRef = useRef(null)
@@ -323,8 +323,6 @@ export default function App() {
     },
     [session?.user?.id]
   )
-
-  const activeBadgeBanner = badgeBannerQueue[0] || null
 
   const refreshBadgeContext = useCallback(async (userId, { forceSync = false } = {}) => {
     if (!userId) return
@@ -780,6 +778,18 @@ export default function App() {
     [session?.user?.id, activeTab, rememberScrollPlace]
   )
 
+  function closeBadgeBanner() {
+    handleMarkBadgesSeen(badgeBannerQueue.map(getBadgeUnlockKey))
+    setBadgeBannerQueue([])
+  }
+
+  // Opens your profile at Award Badges, with the badges from the pop-up marked "New"
+  function openMyBadges() {
+    handleOpenUserProfile(session.user.id)
+    setBadgesToShow({ newKeys: badgeBannerQueue.map(getBadgeUnlockKey) })
+    closeBadgeBanner()
+  }
+
   // Opens one scoop on its own, such as from a notification or a profile. Resolves to whether
   // it opened. Pass `badges` when the scoop may be from someone whose badges aren't loaded here,
   // and `preview` when most of the scoop is already loaded, to open it before the rest arrives.
@@ -866,6 +876,7 @@ export default function App() {
     setViewedUserId(null)
     setProfileBackTab('feed')
     setStartEditingProfile(false)
+    setBadgesToShow(null)
     setActiveTab(tab)
   }
 
@@ -1282,7 +1293,7 @@ export default function App() {
             phoneNotifications={phoneNotifications}
             onSelectUser={handleOpenUserProfile}
             onOpenCheckIn={handleOpenCheckIn}
-            onOpenBadges={() => handleOpenUserProfile(session.user.id)}
+            onOpenBadges={openMyBadges}
           />
           {activeTab === 'profile' && isViewingOwnProfile && (
             <ProfileSettingsMenu
@@ -1297,57 +1308,11 @@ export default function App() {
       <PullToRefresh onRefresh={handleGlobalRefresh} />
 
       <main className="max-w-lg mx-auto px-3 pt-1 pb-4 space-y-3">
-        {activeBadgeBanner && (
-          <div className="rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 via-pink-50 to-white p-3.5 shadow-sm flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-white border border-amber-200 flex items-center justify-center text-xl shrink-0">
-                {activeBadgeBanner.emoji || '🏅'}
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-extrabold uppercase tracking-wide text-pink-600 flex items-center gap-1">
-                  <Award className="w-3 h-3" />
-                  <span>
-                    New Badge Unlocked
-                    {badgeBannerQueue.length > 1 ? ` (${badgeBannerQueue.length} more)` : ''}
-                  </span>
-                </p>
-                <p className="text-xs font-extrabold text-gray-900 truncate">
-                  {activeBadgeBanner.name}
-                </p>
-                <p className="text-[11px] text-gray-600 truncate">
-                  {activeBadgeBanner.description}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  const key = getBadgeUnlockKey(activeBadgeBanner)
-                  handleMarkBadgesSeen([key])
-                  setBadgeBannerQueue((prev) => prev.slice(1))
-                  handleOpenUserProfile(session.user.id)
-                }}
-                className="px-2.5 py-1.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white text-[11px] font-bold transition"
-              >
-                View
-              </button>
-              <button
-                type="button"
-                aria-label="Dismiss badge notification"
-                onClick={() => {
-                  const key = getBadgeUnlockKey(activeBadgeBanner)
-                  handleMarkBadgesSeen([key])
-                  setBadgeBannerQueue((prev) => prev.slice(1))
-                }}
-                className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-white/80"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
+        <NewBadgesBanner
+          badges={badgeBannerQueue}
+          onOpen={openMyBadges}
+          onClose={closeBadgeBanner}
+        />
 
         {activeTab === 'feed' && (
           <div className="screen-in space-y-3">
@@ -1545,6 +1510,8 @@ export default function App() {
                 seenBadgeKeys={seenBadgeKeys}
                 onBadgesUnlocked={handleBadgesUnlocked}
                 onMarkBadgesSeen={handleMarkBadgesSeen}
+                badgesToShow={isViewingOwnProfile ? badgesToShow : null}
+                onBadgesShown={() => setBadgesToShow(null)}
                 refreshKey={refreshKey}
               />
             </Suspense>
