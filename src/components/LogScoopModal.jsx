@@ -30,6 +30,7 @@ import {
   resolveCatalogBrandToMaker,
 } from '../lib/brandMatching'
 import { addTypedNote } from '../lib/tastingNotes'
+import { useWantToScoop } from '../lib/useWantToScoop'
 import {
   ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
@@ -77,6 +78,7 @@ export default function LogScoopModal({
   onClose,
   onSaved,
 }) {
+  const { removeScooped } = useWantToScoop()
   const initialAtHome = Boolean(selectedParlor?.is_at_home)
 
   const [makers, setMakers] = useState([])
@@ -128,7 +130,10 @@ export default function LogScoopModal({
   const [mutualCandidates, setMutualCandidates] = useState([])
   const [selectedTaggedUsers, setSelectedTaggedUsers] = useState([])
 
-  const [flavors, setFlavors] = useState(() => [createFlavorEntry()])
+  const [flavors, setFlavors] = useState(() => [
+    // Already known when logging from the Want to Scoop list
+    createFlavorEntry({ name: selectedParlor?.flavor_name || '' }),
+  ])
   const [ratingMode, setRatingMode] = useState('combo')
   const [comboRating, setComboRating] = useState(4.0)
 
@@ -1484,6 +1489,13 @@ export default function LogScoopModal({
         )
       }
 
+      if (!isHomemade) {
+        void removeScooped({
+          shop: currentMaker,
+          flavorNames: flavors.map(getFlavorNameToSave),
+          visitedShop: !isAtHome,
+        })
+      }
       onSaved()
       onClose()
     } catch (err) {

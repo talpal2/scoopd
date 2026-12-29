@@ -32,6 +32,7 @@ import ScoopReactionsModal from './ScoopReactionsModal'
 import ScoopStack from './ScoopStack'
 import ScoopsWorldMapModal from './ScoopsWorldMapModal'
 import SearchableFilterSelect from './SearchableFilterSelect'
+import WantToScoopList from './WantToScoopList'
 import {
   ArrowLeft,
   ChevronRight,
@@ -126,6 +127,8 @@ export default function ProfileView({
   startEditing = false,
   onEditingClosed,
   onShowTour,
+  onLogWant,
+  onOpenWantedShop,
 }) {
   const isOwnProfile = !currentUserId || userId === currentUserId
 
@@ -697,6 +700,11 @@ export default function ProfileView({
     }
   }
 
+  const listIsPublic = Boolean(viewedProfile?.want_to_scoop_public)
+  // If they make it private while it's open, go back to the overview
+  const shownTab =
+    profileTab === 'wants' && !isOwnProfile && !listIsPublic ? 'overview' : profileTab
+
   const activeName =
     viewedProfile?.display_name ||
     (viewedProfile?.username ? `@${viewedProfile.username}` : 'Scooper')
@@ -731,15 +739,17 @@ export default function ProfileView({
         {[
           { id: 'overview', label: 'Overview' },
           { id: 'history', label: 'Past Scoops', tour: 'past-scoops-tab' },
+          // Someone else's shows only when they made it public
+          ...(isOwnProfile || listIsPublic ? [{ id: 'wants', label: 'Want to Scoop' }] : []),
         ].map((tab) => (
           <button
             key={tab.id}
             type="button"
             data-tour={tab.tour}
-            aria-pressed={profileTab === tab.id}
+            aria-pressed={shownTab === tab.id}
             onClick={() => setProfileTab(tab.id)}
             className={`-mb-px border-b-2 py-2.5 text-[15px] transition ${
-              profileTab === tab.id
+              shownTab === tab.id
                 ? 'border-pink-600 font-semibold text-ink'
                 : 'border-transparent text-muted hover:text-ink'
             }`}
@@ -749,7 +759,17 @@ export default function ProfileView({
         ))}
       </div>
 
-      {profileTab === 'overview' ? (
+      {shownTab === 'wants' ? (
+        <WantToScoopList
+          userId={userId}
+          isOwn={isOwnProfile}
+          isPublic={listIsPublic}
+          refreshKey={refreshKey}
+          onPublicChanged={onProfileUpdated}
+          onLog={onLogWant}
+          onOpenShop={onOpenWantedShop}
+        />
+      ) : shownTab === 'overview' ? (
         <div className="screen-in space-y-3">
           <ProfileHeaderCard
             userId={userId}

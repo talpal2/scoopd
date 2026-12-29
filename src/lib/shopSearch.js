@@ -55,7 +55,7 @@ function getMeters(here, place) {
  * Puts the closest first and adds `distanceMeters`, unless `here` is only a rough
  * area. Without a location, keeps the order.
  */
-function sortByDistance(places, here) {
+export function sortByDistance(places, here) {
   const measured = places.map((place) => ({
     ...place,
     distanceMeters: getMeters(here, place),

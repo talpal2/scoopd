@@ -10,6 +10,7 @@ import AuthScreen, { AuthField } from './components/AuthScreen'
 import BirthdayPicker from './components/BirthdayPicker'
 import ScoopCard from './components/ScoopCard'
 import NewBadgesBanner from './components/NewBadgesBanner'
+import WantToScoopNotice from './components/WantToScoopNotice'
 import NotificationsMenu from './components/NotificationsMenu'
 import ProfileSettingsMenu from './components/ProfileSettingsMenu'
 import PullToRefresh from './components/PullToRefresh'
@@ -17,6 +18,8 @@ import NotificationPrompt from './components/NotificationPrompt'
 import GettingStartedCard from './components/GettingStartedCard'
 import WalkthroughTour, { TOUR_STOPS, WalkthroughWelcome } from './components/WalkthroughTour'
 import { useWalkthrough } from './lib/useWalkthrough'
+import { useWantToScoopList, WantToScoopProvider } from './lib/useWantToScoop'
+import { getWantedShop } from './lib/wantToScoop'
 import { pausePhoneNotifications, readNotificationTarget } from './lib/phoneNotifications'
 import { usePhoneNotifications } from './lib/usePhoneNotifications'
 import {
@@ -232,6 +235,8 @@ export default function App() {
   const [hasMoreCheckIns, setHasMoreCheckIns] = useState(true)
 
   const [refreshKey, setRefreshKey] = useState(0)
+  const wantToScoop = useWantToScoopList(session?.user?.id)
+  const reloadWants = wantToScoop.reload
 
   const [followingIds, setFollowingIds] = useState([])
   const [followingLoaded, setFollowingLoaded] = useState(false)
@@ -784,8 +789,9 @@ export default function App() {
       refreshFeedFromTop(),
       fetchProfile(session.user.id),
       fetchFollowing(session.user.id),
+      reloadWants(),
     ])
-  }, [session?.user?.id, refreshFeedFromTop, fetchProfile, fetchFollowing])
+  }, [session?.user?.id, refreshFeedFromTop, fetchProfile, fetchFollowing, reloadWants])
 
   const handleOpenUserProfile = useCallback(
     (targetUserId) => {
@@ -937,6 +943,24 @@ export default function App() {
     setPrefilledMakerName('')
     setSelectedParlor(null)
     setShowLogModal(true)
+  }
+
+  // Log a Scoop, already filled in from the Want to Scoop list
+  function logWant(want) {
+    setPrefilledMakerName(want.shop_name)
+    setSelectedParlor({
+      ...getWantedShop(want),
+      flavor_name: want.flavor_name,
+      is_at_home: want.shop_type === 'packaged_brand',
+    })
+    setShowLogModal(true)
+  }
+
+  function openWantedShop(want) {
+    setSelectedCheckInForParlor({
+      id: `want-${want.id}`,
+      flavors: { maker_id: want.maker_id, makers: getWantedShop(want) },
+    })
   }
 
   function openTab(tab) {
@@ -1350,6 +1374,7 @@ export default function App() {
   ]
 
   return (
+    <WantToScoopProvider value={wantToScoop}>
     <div className="min-h-screen bg-cream pb-[calc(7rem+env(safe-area-inset-bottom))]">
       <header className="sticky top-0 z-10 bg-cream/95 backdrop-blur px-5 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] flex items-center justify-between max-w-lg mx-auto">
         <button
@@ -1586,9 +1611,11 @@ export default function App() {
                 onBack={() => openTab(profileBackTab)}
                 backLabel={profileBackTab === 'friends' ? 'Back to Friends' : 'Back to Feed'}
                 onProfileUpdated={(details) => {
-                  void fetchProfile(session.user.id)
                   if (details?.hasName) markNameSaved()
+                  return fetchProfile(session.user.id)
                 }}
+                onLogWant={logWant}
+                onOpenWantedShop={openWantedShop}
                 startEditing={startEditingProfile}
                 onEditingClosed={() => setStartEditingProfile(false)}
                 onShowTour={() => goToTourStop(0)}
@@ -1745,7 +1772,10 @@ export default function App() {
         />
       )}
 
+      <WantToScoopNotice notice={wantToScoop.notice} onClose={wantToScoop.closeNotice} />
+
       <Analytics />
     </div>
+    </WantToScoopProvider>
   )
 }

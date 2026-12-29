@@ -39,6 +39,12 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 - **`NewBadgesBanner.jsx` (`src/components/NewBadgesBanner.jsx`)** — The one pop-up for badges you just earned, however many. Tapping it (or a badge in the bell) opens your profile scrolled to Award Badges (`openMyBadges` in `App.jsx`, `badgesToShow` in `ProfileView`), where the ones from the pop-up come first and say "New" until you leave.
 - **`VesselPicture.jsx` (`src/components/VesselPicture.jsx`)** — Stands in for a missing photo on Feed cards, pop-outs and Past Scoops cards: a drawing for each name in `VESSELS`, with the best three flavors in their rating colors (six for a tasting flight). When adding a vessel to `VESSELS`, add its drawing here too; until then it shows the waffle cone.
 - **`ScoopReactionButton.jsx` / `ScooperIcon.jsx` (`src/components/`)** — The one `Scoop!` button (tap to toggle, long-press or tap the count to see who) and its scooper icon, used by `ScoopCard` and `PastScoopSocialRow`.
+- **Want to Scoop** — Shops, and flavors at a shop, that a member wants to try. A flavor always belongs to a shop.
+  - `wantToScoop.js` (`src/lib/`) has the rules (what counts as the same shop or flavor, and what a logged scoop takes off), tested in `tests/wantToScoop.test.js`. `useWantToScoop.js` loads your list once in `App.jsx` and shares it: any screen can call `useWantToScoop()` for the list, `add`, `remove` and `removeScooped`.
+  - `WantToScoopList.jsx` (`src/components/`) is the third tab of a profile. Someone else's shows only while they've made it public. `WantToScoopAdd.jsx` is the card that saves a shop or several flavors, `WantToScoopBookmark.jsx` has the bookmark on scoops (`ScoopBookmark`, not on your own or Homemade ones) and on shops (`ShopBookmark`), and `WantToScoopNotice.jsx` is the message with Undo.
+  - Log and Edit call `removeScooped` after saving. Edit passes only what is new (`getNewInEdit`), so fixing an old scoop takes nothing off.
+  - Saving a shop nobody has logged never adds it to `makers`: that would show everyone a shop with no scoops, and who added it. Its details are kept on the row.
+- **`CardDialog.jsx` (`src/components/CardDialog.jsx`)** — A pop-up card in the middle of the screen. Use it for new pop-ups instead of one that slides up from the bottom, which the owner doesn't like.
 - **`AuthScreen.jsx` (`src/components/AuthScreen.jsx`)** — The look of the login, sign-up and password screens: the page with the logo (`AuthScreen`) and a labeled text box (`AuthField`). The state and the Supabase calls stay in `App.jsx`.
 - **`PersonRow.jsx` (`src/components/PersonRow.jsx`)** — One person in a list (`PersonRow`) and the Follow button (`FollowButton`), used by `FriendsView`, `FollowingListModal` and `ScoopReactionsModal`.
 - **`PullToRefresh.jsx` (`src/components/PullToRefresh.jsx`)** — Pull down from the top of any tab to refresh: the page follows the finger and a ring fills in the space above it. How heavy the pull feels and how far it has to go are in `src/lib/pullToRefresh.js`. It draws straight to the page instead of through React state, so the app isn't redrawn on every finger movement, and it holds back the phone's own bounce and refresh. It ignores pulls that start on a pop-up, a menu, the bottom bar or a map, which it knows by `.fixed`, `role="dialog"` and `.leaflet-container`.
@@ -47,8 +53,8 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 - **`LogScoopModal_4.jsx` (`src/components/LogScoopModal.jsx`)** — Check-in creation modal for multi-flavor entries, At Home / acquisition channels, catalog/maker creation, mutual tags, and photo uploads.
 - **`EditCheckInModal_4.jsx` (`src/components/EditCheckInModal.jsx`)** — Check-in editing modal preserving original `created_at` while updating flavor rows, combo vs individual ratings, maker/At Home channel, coordinates, tags, notes, and photos.
 - **`TagMutualsPicker.jsx` (`src/components/TagMutualsPicker.jsx`)** — Standalone/alternative mutual-follower tag picker UI.
-- **`ConfirmModal.jsx` (`src/components/ConfirmModal.jsx`)** — Reusable confirmation dialog (`z-[1300]`) for destructive actions.
-- **`ProfileView.jsx` (`src/components/ProfileView.jsx`)** — Overview and Past Scoops tabs, stats grid, Following/Followers modal trigger, World Scoop Map modal trigger, interactive Scoop'd Stack tower with rating drill-down, badge display, and multi-facet past scoop filtering/editing/deleting.
+- **`ConfirmModal.jsx` (`src/components/ConfirmModal.jsx`)** — Reusable confirmation dialog (`z-[1300]`), red for destructive actions and pink with `isDanger={false}`.
+- **`ProfileView.jsx` (`src/components/ProfileView.jsx`)** — Overview, Past Scoops and Want to Scoop tabs, stats grid, Following/Followers modal trigger, World Scoop Map modal trigger, interactive Scoop'd Stack tower with rating drill-down, badge display, and multi-facet past scoop filtering/editing/deleting.
 - **`PastScoopCard.jsx` (`src/components/PastScoopCard.jsx`)** — One logged scoop on a profile, used by `ProfileView` for both the Past Scoops tab and the Scoop'd Stack rating list. Flavors show through the same `FlavorList` as the Feed. Tapping the card opens the same pop-out as the feed (`onOpenCheckIn` in `App.jsx`), and the owner's edit/delete sits in a three-dot menu like `ScoopCard`.
 - **`ScoopStack.jsx` (`src/components/ScoopStack.jsx`)** — The Scoop'd Stack drawing used by `ProfileView`: a waffle cone with one scoop per rating, all the same width. A scoop's height grows with its count but is scaled to fixed limits, so the tower keeps its size with thousands of logs. Unused ratings show as small buttons underneath.
 
@@ -94,7 +100,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 - **Constants & Client:** `src/constants/iceCreamOptions.js` (`ICE_CREAM_STYLES`, `VESSELS`, `DAIRY_FREE_NOTE`, `DEFAULT_TASTING_NOTES`), `src/lib/supabase.js`, `src/lib/parlorSearch.js`, `src/lib/iceCreamFilter.js`, `src/lib/placeCache.js`, `src/lib/geoDistance.js`.
 - **Views & Modals:** `src/components/ParlorDetailModal.jsx` (`z-[1200]`), `src/components/FollowingListModal.jsx`, `src/components/FriendsView.jsx`, `src/components/NotificationsMenu.jsx`, `src/components/NearbyParlorsView.jsx`.
 
-- **Tests:** `tests/` has one file per subject: badges, ratings, telling shops apart, flavor names, odd and plain flavors, tasting notes, holidays, Home Screen directions, sharing the app, the pull-to-refresh feel, and the ice cream shop filter. `npm test` runs them all in a few seconds, and GitHub runs them for every pull request (`.github/workflows/tests.yml`). They use made-up data (`tests/makeScoop.js`) and never reach the database.
+- **Tests:** `tests/` has one file per subject: badges, ratings, telling shops apart, flavor names, odd and plain flavors, tasting notes, the Want to Scoop list, holidays, Home Screen directions, sharing the app, the pull-to-refresh feel, and the ice cream shop filter. `npm test` runs them all in a few seconds, and GitHub runs them for every pull request (`.github/workflows/tests.yml`). They use made-up data (`tests/makeScoop.js`) and never reach the database.
   - Run `npm test` before opening a pull request. When you change one of these rules, or add a badge, change or add its test too. A new badge that counts something goes in `COUNTING_BADGES` in `tests/badges.test.js`.
   - If a test fails, find out whether the app or the test is wrong. Never change a test only to make it pass.
   - Not covered yet: the screens themselves.
@@ -245,12 +251,13 @@ git status -s
 
 ## Supabase Data Model (Core Tables & Joins)
 
-* `profiles` — User profiles (`id`, `username`, `display_name`, `bio`, `go_to_order`, `avatar_url`)
+* `profiles` — User profiles (`id`, `username`, `display_name`, `bio`, `go_to_order`, `avatar_url`, `want_to_scoop_public`)
 * `follows` — Social graph (`follower_id`, `following_id`)
 * `shop_directory` — The downloaded US shop list (`id`, `name`, `category`, `street`, `city`, `state`, `lat`, `lng`, `search_text`). Members can read it; only the monthly update can change it. Not in the backups
 * `makers` — Parlors and brands (`id`, `name`, `type` such as `'parlor'` or `'packaged_brand'`, `address`, `city`, `country`, `lat`, `lng`)
 * `flavors` — Flavors tied to a maker (`id`, `name`, `base_style`, `maker_id`)
 * `check_ins` — User scoop logs/ratings linked to `profiles` and `flavors`, including `rating`, `vessel`, `comment`, `photo_url`, `tasting_notes`, `flavor_breakdown` (`JSONB` with `mode` and `items`), `location_label`, `checkin_lat`, `checkin_lng`, and `created_at`. Queries filtering by parlor use `flavors!inner` with `.eq('flavors.maker_id', resolvedMakerId)`
+* `want_to_scoop` — Each member's Want to Scoop list (`user_id`, `maker_id` if someone had logged there, the shop's own details, `flavor_name` or empty for the shop itself, `from_user_id`). Only the owner can read it, unless `profiles.want_to_scoop_public` is true
 * `reports` — What members report (`kind`, `note`, `shop_name`, `shop_address`, `user_id`, `is_done`). Members can send reports, never read them; the private `scoopd-backups` repository looks for new ones every hour and opens an issue for each, which emails the owner
 * `reactions` & `comments` — Social interactions on `check_ins` (`checkin_id`, `user_id`, etc.)
 

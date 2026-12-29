@@ -89,6 +89,7 @@
  *
  * - sheet-backdrop: a sheet that slides up from the bottom (it rises a little on a computer)
  * - dialog-backdrop: a card or question in the middle of the screen
+ * - notice-pop: a short message above the bottom bar
  * - menu-pop: a small menu that hangs from a button
  * - screen-in: a tab's content fading in. Only ever fade it: moving it would shift the
  *   pop-ups that open from inside it.
@@ -126,6 +127,9 @@
     .dialog-backdrop > * {
       animation: dialog-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
     }
+    .notice-pop {
+      animation: dialog-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    }
     .menu-pop {
       transform-origin: top right;
       animation: menu-in 140ms ease-out backwards;
@@ -141,6 +145,7 @@
     .dialog-backdrop[data-leaving] > * {
       animation: dialog-out 180ms ease-in forwards;
     }
+    .notice-pop[data-leaving],
     .menu-pop[data-leaving] {
       animation: fade-out 110ms ease-in forwards;
     }

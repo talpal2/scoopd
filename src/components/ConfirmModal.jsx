@@ -7,6 +7,8 @@ export default function ConfirmModal({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   loading = false,
+  icon: Icon = AlertTriangle,
+  isDanger = true, // Red, for things that delete
   onConfirm,
   onCancel,
 }) {
@@ -22,8 +24,11 @@ export default function ConfirmModal({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5">
-            <span className="w-9 h-9 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-4 h-4" />
+            <span className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                isDanger ? 'bg-red-50 text-red-600' : 'bg-blush text-berry'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
             </span>
             <div>
               <h3 className="text-base font-bold text-ink">{title}</h3>
@@ -56,7 +61,9 @@ export default function ConfirmModal({
             type="button"
             onClick={onConfirm}
             disabled={loading}
-            className="h-10 px-4 rounded-full bg-red-600 hover:bg-red-700 text-white text-sm font-bold disabled:opacity-50"
+            className={`h-10 px-4 rounded-full text-white text-sm font-bold disabled:opacity-50 ${
+              isDanger ? 'bg-red-600 hover:bg-red-700' : 'bg-pink-600 hover:bg-pink-700'
+            }`}
           >
             {loading ? 'Working...' : confirmLabel}
           </button>

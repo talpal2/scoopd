@@ -25,6 +25,7 @@ import {
   makerTypeNeedsAddress,
   normalizeLocationKey,
 } from '../lib/makerMatching'
+import { normalizeForMatch } from '../lib/normalizeForMatch'
 import { searchMakers } from '../lib/shopSearch'
 import { HOMEMADE_MAKER_NAME, SCOOPD_AT_HOME_LABEL, formatStoreAddress, isCheckInAtHome } from '../lib/checkInPlace'
 import { RatingScoop } from './FlavorDisplay'
@@ -94,14 +95,6 @@ export function sanitizeRating(value, fallback = 4.0) {
     Math.max(MIN_CHECK_IN_RATING, base)
   )
   return Math.round(clamped * 2) / 2
-}
-
-export function normalizeForMatch(value = '') {
-  return String(value || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
 }
 
 export function getDefaultAtHomeVessel() {
