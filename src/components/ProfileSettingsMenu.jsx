@@ -3,7 +3,7 @@ import { Bell, Check, LogOut, MessageSquare, Settings, Share } from 'lucide-reac
 import NotificationSettingsModal from './NotificationSettingsModal'
 import ReportModal from './ReportModal'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
-import { APP_LINK, shareApp } from '../lib/shareApp'
+import { APP_INVITE, shareApp } from '../lib/shareApp'
 
 /** The gear on your own profile: phone notifications, share the app, send a report or log out. */
 export default function ProfileSettingsMenu({ userId, phoneNotifications, onLogOut }) {
@@ -73,12 +73,12 @@ export default function ProfileSettingsMenu({ userId, phoneNotifications, onLogO
             ) : (
               <Share className="h-4 w-4 text-muted" />
             )}
-            <span aria-live="polite">{linkStatus === 'copied' ? 'Link copied!' : "Share Scoop'd!"}</span>
+            <span aria-live="polite">{linkStatus === 'copied' ? 'Invite copied!' : "Share Scoop'd!"}</span>
           </button>
           {linkStatus === 'failed' && (
             <p className="px-4 pb-2.5 text-[13px] font-normal text-muted">
-              Copy this link to share:{' '}
-              <span className="select-all break-all text-ink">{APP_LINK}</span>
+              Copy this to share:{' '}
+              <span className="select-all break-words text-ink">{APP_INVITE}</span>
             </p>
           )}
           <button
