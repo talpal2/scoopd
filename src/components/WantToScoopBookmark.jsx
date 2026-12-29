@@ -39,7 +39,7 @@ export function ScoopBookmark({ item, currentUserId }) {
           className="flex w-full items-center gap-2 py-3 text-left text-[15px] text-ink"
         >
           <span className={`min-w-0 flex-1 break-words ${name ? 'font-semibold' : ''}`}>
-            {name || 'Just the shop'}
+            {name || 'Save the shop!'}
           </span>
           {rating != null && (
             <span className="mr-2 flex shrink-0 items-center gap-1.5 font-bold tabular-nums">
