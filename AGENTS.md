@@ -136,7 +136,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 
 ## Tech Stack
 - **Frontend:** React + Vite + Tailwind CSS (v4) + `lucide-react` icons
-- **Backend / Auth / DB:** Supabase (`@supabase/supabase-js`, built-in email auth/recovery without custom SMTP/domain, PostgreSQL with `JSONB` columns such as `flavor_breakdown`)
+- **Backend / Auth / DB:** Supabase (`@supabase/supabase-js`, email auth/recovery sent through custom SMTP from a Gmail account, no custom domain, so reset emails often land in spam, PostgreSQL with `JSONB` columns such as `flavor_breakdown`)
 - **Maps & Parlor Search:** Leaflet + CARTO basemap tiles (`VITE_CARTO_API_KEY` optional) + Geoapify primary geocoding with automatic fallback providers (OpenStreetMap / Overpass API / Nominatim)
 - **Hosting & CI:** Vercel (auto-deploys from `main`) + GitHub Actions (Supabase free-tier keep-alive cron)
 
