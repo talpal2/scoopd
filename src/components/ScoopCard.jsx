@@ -734,7 +734,10 @@ function ScoopCard({
         <div
           onClick={closeExpandedCard}
           ref={leaveSmoothly}
-          className="dialog-backdrop fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto"
+          // On its own, it can open on top of a shop's page, which is at 1200
+          className={`dialog-backdrop fixed inset-0 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto ${
+            popoutOnly ? 'z-[1250]' : 'z-50'
+          }`}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -820,7 +823,9 @@ function ScoopCard({
         <div
           onClick={() => setShowPhotoLightbox(false)}
           ref={leaveSmoothly}
-          className="dialog-backdrop fixed inset-0 z-[60] bg-black/90 flex flex-col items-center justify-center p-4"
+          className={`dialog-backdrop fixed inset-0 bg-black/90 flex flex-col items-center justify-center p-4 ${
+            popoutOnly ? 'z-[1260]' : 'z-[60]'
+          }`}
         >
           <button
             type="button"
