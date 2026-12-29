@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VESSELS } from '../src/constants/iceCreamOptions'
 import { computeCheckInBadgeMap } from '../src/lib/badgeAttribution'
 import {
@@ -6,6 +6,7 @@ import {
   BADGE_DEFINITIONS,
   detectNewBadgeUnlocks,
   evaluateBadges,
+  getBadgeAtLevel,
   getBadgesWithinReach,
   getBadgeUnlockKey,
   SECRET_CATEGORY,
@@ -79,11 +80,11 @@ const COUNTING_BADGES = [
     [3, 10, 25, 50],
     (n) => ({ checkIns: makeScoops(n, (i) => ({ shop: { id: i, city: `City ${i}` } })) }),
   ],
-  ['parlor_regular', [5], (n) => ({ checkIns: makeScoops(n, () => ({ shop: { id: 'same' } })) })],
+  ['parlor_regular', [5, 10, 25, 50], (n) => ({ checkIns: makeScoops(n, () => ({ shop: { id: 'same' } })) })],
   ['local_scout', [10], (n) => ({ checkIns: makeScoops(n, (i) => ({ shop: { id: `shop-${i}` } })) })],
-  ['social_circle_track', [3, 10], (n) => ({ followingCount: n })],
-  ['hype_scooper', [25], (n) => ({ reactionsGivenCount: n })],
-  ['flavor_conversationalist', [15], (n) => ({ commentsGivenCount: n })],
+  ['social_circle_track', [3, 6, 10, 20, 40], (n) => ({ followingCount: n })],
+  ['hype_scooper', [5, 25, 75, 150], (n) => ({ reactionsGivenCount: n })],
+  ['flavor_conversationalist', [3, 15, 40, 100], (n) => ({ commentsGivenCount: n })],
   [
     'better_together',
     [5],
@@ -106,7 +107,7 @@ const COUNTING_BADGES = [
     (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'French Vanilla' })) }),
   ],
   ['odd_flavor', [1], (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'Sweet Corn' })) })],
-  ['creature_of_habit', [5], (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'Mint' })) })],
+  ['creature_of_habit', [5, 10, 25, 50], (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'Mint' })) })],
   [
     'four_seasons',
     [4],
@@ -265,6 +266,10 @@ describe('badges with their own rule', () => {
 })
 
 describe('badges within reach', () => {
+  // A day with no holiday coming up
+  beforeEach(() => vi.useFakeTimers({ now: new Date(2027, 5, 1) }))
+  afterEach(() => vi.useRealTimers())
+
   it('picks different kinds, closest first, and never gives away a secret', () => {
     const badges = evaluateBadges({ checkIns: makeScoops(9, () => ({ vessel: 'Cup' })) })
     const goals = getBadgesWithinReach(badges)
@@ -340,5 +345,26 @@ describe('the scoop a badge is shown on', () => {
       badges.map((badge) => `${scoopId} ${badge.id} ${badge.tierLevel}`)
     )
     expect(shown.sort()).toEqual(expected.sort())
+  })
+})
+
+describe('Badges on other members’ scoops', () => {
+  it('say what the level they earned takes', () => {
+    expect(getBadgeAtLevel('scoop_volume_track', 1).description).toBe('Log your very first check-in')
+    expect(getBadgeAtLevel('scoop_volume_track', 3).description).toBe('Log 25 scoops')
+    expect(getBadgeAtLevel('cake_cone_purist', 1).description).toBe('Log 5 scoops in a cake cone')
+  })
+
+  it('have wording for every badge and level', () => {
+    for (const badge of BADGE_DEFINITIONS) {
+      for (let level = 1; level <= badge.totalTiers; level += 1) {
+        const { name, description, emoji } = getBadgeAtLevel(badge.id, level)
+        expect(name && description && emoji, `${badge.id} ${level}`).toBeTruthy()
+      }
+    }
+  })
+
+  it('fall back to what was saved when the badge is gone', () => {
+    expect(getBadgeAtLevel('no_such_badge', 1)).toBeNull()
   })
 })

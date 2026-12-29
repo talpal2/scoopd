@@ -6,6 +6,7 @@ import { FlavorList, RatingPill } from './FlavorDisplay'
 import VesselPicture from './VesselPicture'
 import ScoopReactionButton from './ScoopReactionButton'
 import ScoopReactionsModal from './ScoopReactionsModal'
+import { ScoopBookmark } from './WantToScoopBookmark'
 import { getCheckInTags } from '../lib/checkinTags'
 import { removeUnusedPhoto } from '../lib/imageUtils'
 import {
@@ -15,6 +16,7 @@ import {
   Trash2,
   MoreHorizontal,
   X,
+  ChevronDown,
   MapPin,
   Sparkles,
 } from 'lucide-react'
@@ -103,6 +105,7 @@ function ScoopCard({
   const [showPhotoLightbox, setShowPhotoLightbox] = useState(false)
   const [showExpandedCard, setShowExpandedCard] = useState(popoutOnly)
   const [showAllExpandedBadges, setShowAllExpandedBadges] = useState(false)
+  const [showBadgeDetails, setShowBadgeDetails] = useState(false) // On the Feed card itself
   const [expandedBadgeKey, setExpandedBadgeKey] = useState(null) // Badge whose details are open in the pop-out
   const [commentText, setCommentText] = useState('')
   const [postingComment, setPostingComment] = useState(false)
@@ -534,6 +537,7 @@ function ScoopCard({
             {comments.length > 0 && comments.length}
           </button>
         )}
+        <ScoopBookmark item={item} currentUserId={currentUserId} />
         {scoopDateLabel && (
           <span className="ml-auto whitespace-nowrap text-[13px] text-muted">{scoopDateLabel}</span>
         )}
@@ -675,7 +679,8 @@ function ScoopCard({
           {earnedBadges.length > 0 && (
             <button
               type="button"
-              onClick={openExpandedCard}
+              onClick={() => setShowBadgeDetails((prev) => !prev)}
+              aria-expanded={showBadgeDetails}
               title="View badge details"
               className="flex max-w-full items-center gap-2 text-left text-sm text-muted"
             >
@@ -699,7 +704,26 @@ function ScoopCard({
                     : `${earnedBadges.length} badges`}
                 </span>
               </span>
+              <ChevronDown
+                aria-hidden="true"
+                className={`h-4 w-4 shrink-0 transition-transform ${
+                  showBadgeDetails ? 'rotate-180' : ''
+                }`}
+              />
             </button>
+          )}
+          {earnedBadges.length > 0 && showBadgeDetails && (
+            <ul className="space-y-2.5 rounded-xl bg-amber-50 px-3 py-2.5 text-sm leading-snug text-ink">
+              {earnedBadges.map((badge) => (
+                <li key={badge.key || badge.id} className="flex items-start gap-2">
+                  <span aria-hidden="true">{badge.emoji || '🏅'}</span>
+                  <span className="min-w-0">
+                    <span className="block font-semibold">{badge.name}</span>
+                    <span className="block text-muted">{badge.description || badge.category}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
 
           {renderActionBar()}
@@ -712,7 +736,10 @@ function ScoopCard({
         <div
           onClick={closeExpandedCard}
           ref={leaveSmoothly}
-          className="dialog-backdrop fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto"
+          // On its own, it can open on top of a shop's page, which is at 1200
+          className={`dialog-backdrop fixed inset-0 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4 overflow-y-auto ${
+            popoutOnly ? 'z-[1250]' : 'z-50'
+          }`}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -798,7 +825,9 @@ function ScoopCard({
         <div
           onClick={() => setShowPhotoLightbox(false)}
           ref={leaveSmoothly}
-          className="dialog-backdrop fixed inset-0 z-[60] bg-black/90 flex flex-col items-center justify-center p-4"
+          className={`dialog-backdrop fixed inset-0 bg-black/90 flex flex-col items-center justify-center p-4 ${
+            popoutOnly ? 'z-[1260]' : 'z-[60]'
+          }`}
         >
           <button
             type="button"

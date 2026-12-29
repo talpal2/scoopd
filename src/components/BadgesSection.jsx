@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { LockKeyhole, Sparkles } from 'lucide-react'
+import AddBirthday from './AddBirthday'
 import {
   BADGE_CATEGORIES,
   evaluateBadges,
@@ -9,13 +10,16 @@ import {
 } from '../lib/badges'
 
 export default function BadgesSection({
+  userId,
   checkIns = [],
   followingCount = 0,
   reactionsGivenCount = 0,
   commentsGivenCount = 0,
+  birthday = null,
   refreshVersion = 0,
   showGoals = false,
   unseenBadgeKeys = [],
+  newBadgeKeys = [],
   onMarkBadgesSeen,
 }) {
   const [selectedCategory, setSelectedCategory] = useState('All')
@@ -27,8 +31,9 @@ export default function BadgesSection({
       followingCount,
       reactionsGivenCount,
       commentsGivenCount,
+      birthday,
     })
-  }, [checkIns, followingCount, reactionsGivenCount, commentsGivenCount, refreshVersion])
+  }, [checkIns, followingCount, reactionsGivenCount, commentsGivenCount, birthday, refreshVersion])
 
   const unlockedBadges = useMemo(
     () => evaluated.filter((b) => b.unlocked),
@@ -53,10 +58,11 @@ export default function BadgesSection({
   const showSecrets = lockedSecrets.length > 0 && selectedCategory === SECRET_CATEGORY
 
   const filteredBadges = useMemo(() => {
-    return unlockedBadges.filter(
-      (badge) => selectedCategory === 'All' || badge.category === selectedCategory
-    )
-  }, [unlockedBadges, selectedCategory])
+    const isJustEarned = (badge) => newBadgeKeys.includes(getBadgeUnlockKey(badge))
+    return unlockedBadges
+      .filter((badge) => selectedCategory === 'All' || badge.category === selectedCategory)
+      .sort((a, b) => isJustEarned(b) - isJustEarned(a))
+  }, [unlockedBadges, selectedCategory, newBadgeKeys])
 
   useEffect(() => {
     if (!onMarkBadgesSeen || unseenSet.size === 0) return
@@ -111,6 +117,8 @@ export default function BadgesSection({
         </div>
       )}
 
+      {showGoals && !birthday && <AddBirthday userId={userId} />}
+
       {/* Category Filter Pills */}
       <div className="flex gap-1.5 overflow-x-auto pb-1">
         {['All', ...BADGE_CATEGORIES].map((cat) => {
@@ -142,7 +150,7 @@ export default function BadgesSection({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {filteredBadges.map((badge) => {
             const unlockKey = getBadgeUnlockKey(badge)
-            const isNew = unseenSet.has(unlockKey)
+            const isNew = unseenSet.has(unlockKey) || newBadgeKeys.includes(unlockKey)
 
             return (
               <div

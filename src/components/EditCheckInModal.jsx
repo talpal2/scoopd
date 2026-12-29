@@ -30,6 +30,9 @@ import {
   isSameMakerLocation,
   makerTypeNeedsAddress,
 } from '../lib/makerMatching'
+import { addTypedNote } from '../lib/tastingNotes'
+import { useWantToScoop } from '../lib/useWantToScoop'
+import { getNewInEdit } from '../lib/wantToScoop'
 import {
   ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
@@ -151,6 +154,7 @@ function buildInitialStateFromItem(item) {
 }
 
 export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
+  const { removeScooped } = useWantToScoop()
   const initialMaker = item?.flavors?.makers || null
   const initialFlavor = item?.flavors || null
   const initialAtHome = isCheckInAtHome(item)
@@ -230,6 +234,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [selectedNotes, setSelectedNotes] = useState(
     Array.isArray(item.tasting_notes) ? item.tasting_notes : []
   )
+  const [typedNote, setTypedNote] = useState('')
   const [comment, setComment] = useState(item.comment || '')
   const [photoUrl, setPhotoUrl] = useState(item.photo_url || null)
   const [photoFile, setPhotoFile] = useState(null)
@@ -1025,12 +1030,6 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     )
   }
 
-  function handleAddCustomNote(clean) {
-    if (!selectedNotes.includes(clean)) {
-      setSelectedNotes((prev) => [...prev, clean])
-    }
-  }
-
   async function handleSave(e) {
     e.preventDefault()
     setErrorMsg('')
@@ -1106,7 +1105,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       const baseUpdatePayload = {
         vessel,
         comment: comment.trim() || null,
-        tasting_notes: selectedNotes,
+        // Includes a note still in the box, typed but never added
+        tasting_notes: addTypedNote(
+          selectedNotes,
+          typedNote,
+          flavorRows.map((row) => row.name)
+        ),
         photo_url: nextPhotoUrl,
         is_at_home: isAtHome,
         acquisition_channel: resolvedChannel,
@@ -1224,6 +1228,15 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         selectedTaggedUsers.map((u) => u.id)
       )
 
+      if (!isHomemade) {
+        void removeScooped(
+          getNewInEdit(item, {
+            shop: activeMaker,
+            flavorNames: flavorRows.map(getTidyFlavorName),
+            visitedShop: !isAtHome,
+          })
+        )
+      }
       onSaved()
       onClose()
     } catch (err) {
@@ -1553,7 +1566,9 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         flavorNames={flavorRows.map((row) => row.name)}
         selectedNotes={selectedNotes}
         onToggleNote={toggleNote}
-        onAddCustomNote={handleAddCustomNote}
+        onChangeSelectedNotes={setSelectedNotes}
+        typedNote={typedNote}
+        onTypedNoteChange={setTypedNote}
       />
 
       <FriendTagPicker

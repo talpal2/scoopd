@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { isCheckInAtHome } from './lib/checkInPlace'
 import { readStoredSession, supabase } from './lib/supabase'
 import { getSignUpErrorMessage } from './lib/signUpError'
 import { fetchAllByIds, fetchAllRows, MAX_ROWS_PER_REQUEST } from './lib/fetchAll'
@@ -6,20 +7,28 @@ import { forgetMyLocation } from './lib/myLocation'
 import { clearSavedCopies, readSavedCopy, writeSavedCopy } from './lib/savedCopy'
 import { preloadable } from './lib/preloadable'
 import AuthScreen, { AuthField } from './components/AuthScreen'
+import BirthdayPicker from './components/BirthdayPicker'
 import ScoopCard from './components/ScoopCard'
+import NewBadgesBanner from './components/NewBadgesBanner'
+import WantToScoopNotice from './components/WantToScoopNotice'
 import NotificationsMenu from './components/NotificationsMenu'
 import ProfileSettingsMenu from './components/ProfileSettingsMenu'
+import PullToRefresh from './components/PullToRefresh'
 import NotificationPrompt from './components/NotificationPrompt'
 import GettingStartedCard from './components/GettingStartedCard'
 import WalkthroughTour, { TOUR_STOPS, WalkthroughWelcome } from './components/WalkthroughTour'
 import { useWalkthrough } from './lib/useWalkthrough'
+import { useWantToScoopList, WantToScoopProvider } from './lib/useWantToScoop'
+import { getWantedShop } from './lib/wantToScoop'
 import { pausePhoneNotifications, readNotificationTarget } from './lib/phoneNotifications'
 import { usePhoneNotifications } from './lib/usePhoneNotifications'
 import {
   detectNewBadgeUnlocks,
   evaluateBadges,
+  getBadgeAtLevel,
   getBadgeUnlockKey,
 } from './lib/badges'
+import { formatBirthday, getBirthday } from './lib/birthday'
 import {
   computeCheckInBadgeMap,
   syncUserBadgesToSupabase,
@@ -31,9 +40,6 @@ import {
   MapPin,
   User,
   Loader2,
-  Award,
-  X,
-  RefreshCw,
 } from 'lucide-react'
 import { Analytics } from '@vercel/analytics/react'
 
@@ -62,7 +68,6 @@ async function preloadScreens() {
 }
 
 const FEED_PAGE_SIZE = 25
-const PULL_THRESHOLD = 72
 
 const TAB_TITLES = { feed: 'Feed', nearby: 'Nearby', friends: 'Friends', profile: 'Profile' }
 
@@ -99,6 +104,20 @@ const OWN_BADGE_CHECK_IN_SELECT = `
     makers (id, parent_maker_id, name, address, type, city, country, lat, lng)
   )
 `
+
+// A badge saved in `user_badges`, as the cards show it
+function toCardBadge(row) {
+  return {
+    id: row.badge_id,
+    key: row.badge_key,
+    name: row.name,
+    emoji: row.emoji,
+    tierLevel: row.tier_level,
+    category: row.category,
+    // The wording for the level they earned, not for the viewer's own level
+    ...getBadgeAtLevel(row.badge_id, row.tier_level),
+  }
+}
 
 function getSeenBadgesStorageKey(userId) {
   return `scoopd_seen_badges_${userId}`
@@ -215,10 +234,9 @@ export default function App() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreCheckIns, setHasMoreCheckIns] = useState(true)
 
-  const [refreshing, setRefreshing] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
-  const [pullDistance, setPullDistance] = useState(0)
-  const pullStartYRef = useRef(null)
+  const wantToScoop = useWantToScoopList(session?.user?.id)
+  const reloadWants = wantToScoop.reload
 
   const [followingIds, setFollowingIds] = useState([])
   const [followingLoaded, setFollowingLoaded] = useState(false)
@@ -232,6 +250,7 @@ export default function App() {
   const [badgeContextHydrated, setBadgeContextHydrated] = useState(false)
   const [seenBadgeKeys, setSeenBadgeKeys] = useState([])
   const [badgeBannerQueue, setBadgeBannerQueue] = useState([])
+  const [badgesToShow, setBadgesToShow] = useState(null) // Scrolls your profile to Award Badges
   const [badgeNotificationHistory, setBadgeNotificationHistory] = useState([])
 
   const prevBadgesRef = useRef(null)
@@ -250,6 +269,7 @@ export default function App() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [username, setUsername] = useState('')
+  const [signUpBirthday, setSignUpBirthday] = useState({ month: 0, day: 0 })
   const [authError, setAuthError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -257,7 +277,7 @@ export default function App() {
   const [recoveryEmail, setRecoveryEmail] = useState('')
   const [recoverySubmitting, setRecoverySubmitting] = useState(false)
   const [recoveryError, setRecoveryError] = useState('')
-  const [recoveryStatus, setRecoveryStatus] = useState('')
+  const [recoveryEmailSent, setRecoveryEmailSent] = useState(false)
   const [recoveredUsername, setRecoveredUsername] = useState('')
 
   const [isPasswordRecoveryMode, setIsPasswordRecoveryMode] = useState(false)
@@ -327,7 +347,11 @@ export default function App() {
     [session?.user?.id]
   )
 
-  const activeBadgeBanner = badgeBannerQueue[0] || null
+  const birthday = getBirthday(session?.user)
+  const birthdayRef = useRef(birthday)
+  useEffect(() => {
+    birthdayRef.current = birthday
+  }, [birthday])
 
   const refreshBadgeContext = useCallback(async (userId, { forceSync = false } = {}) => {
     if (!userId) return
@@ -361,14 +385,18 @@ export default function App() {
         if (!ownScoopsRes.error && Array.isArray(ownScoopsRes.data)) {
           setMyCheckIns(ownScoopsRes.data)
 
-          const syncSig = `${userId}:${buildCheckInsSignature(ownScoopsRes.data)}`
+          const syncSig = `${userId}:${birthdayRef.current}:${buildCheckInsSignature(ownScoopsRes.data)}`
           if (
             !badgeSyncInFlightRef.current &&
             (forceSync || badgeSyncSigRef.current !== syncSig)
           ) {
             badgeSyncInFlightRef.current = true
             badgeSyncSigRef.current = syncSig
-            void syncUserBadgesToSupabase(userId, ownScoopsRes.data).finally(() => {
+            void syncUserBadgesToSupabase(
+              userId,
+              ownScoopsRes.data,
+              birthdayRef.current
+            ).finally(() => {
               badgeSyncInFlightRef.current = false
             })
           }
@@ -389,6 +417,14 @@ export default function App() {
     return run
   }, [])
 
+  // Saving a birthday can earn its badge for a scoop that's already logged
+  const syncedBirthdayRef = useRef(birthday)
+  useEffect(() => {
+    if (!badgeContextHydrated || syncedBirthdayRef.current === birthday) return
+    syncedBirthdayRef.current = birthday
+    if (session?.user?.id) void refreshBadgeContext(session.user.id)
+  }, [birthday, badgeContextHydrated, session?.user?.id, refreshBadgeContext])
+
   const syncFeedBadges = useCallback(
     async (feedRows, fallbackOwnCheckIns = []) => {
       const rows = Array.isArray(feedRows) ? feedRows : []
@@ -402,7 +438,7 @@ export default function App() {
         new Set(rows.map((r) => r?.user_id).filter(Boolean))
       ).sort()
 
-      const sig = `${session?.user?.id || ''}|${buildCheckInsSignature(rows)}|${buildCheckInsSignature(fallbackOwnCheckIns)}|${userIds.join(',')}|${followingIds.length}|${myReactionsGivenCount}|${myCommentsGivenCount}`
+      const sig = `${session?.user?.id || ''}|${buildCheckInsSignature(rows)}|${buildCheckInsSignature(fallbackOwnCheckIns)}|${userIds.join(',')}|${birthday}`
       if (feedBadgeInFlightRef.current || feedBadgeSigRef.current === sig) {
         return
       }
@@ -411,31 +447,12 @@ export default function App() {
       try {
         const nextMap = {}
 
-        const catalogByKey = new Map()
-        const catalogById = new Map()
-        const evaluatedCatalog = evaluateBadges({
-          checkIns: fallbackOwnCheckIns,
-          followingCount: followingIds.length,
-          reactionsGivenCount: myReactionsGivenCount,
-          commentsGivenCount: myCommentsGivenCount,
-        })
-        for (const def of evaluatedCatalog) {
-          if (def?.key) catalogByKey.set(def.key, def)
-          if (def?.id) catalogById.set(def.id, def)
-        }
-
         if (session?.user?.id && fallbackOwnCheckIns.length > 0) {
-          const computedMap = computeCheckInBadgeMap(fallbackOwnCheckIns)
-          for (const [checkInId, list] of computedMap.entries()) {
-            nextMap[checkInId] = list.map((b) => {
-              const def = catalogByKey.get(b.key) || catalogById.get(b.id)
-              return {
-                ...b,
-                description: b.description || def?.description || '',
-                totalTiers: b.totalTiers ?? def?.totalTiers,
-                isTiered: b.isTiered ?? def?.isTiered,
-              }
-            })
+          for (const [checkInId, list] of computeCheckInBadgeMap(
+            fallbackOwnCheckIns,
+            birthday
+          )) {
+            nextMap[checkInId] = [...list]
           }
         }
 
@@ -456,18 +473,7 @@ export default function App() {
               if (!cid) continue
               nextMap[cid] ??= []
               if (!nextMap[cid].some((b) => b.key === row.badge_key)) {
-                const def = catalogByKey.get(row.badge_key) || catalogById.get(row.badge_id)
-                nextMap[cid].push({
-                  id: row.badge_id,
-                  key: row.badge_key,
-                  name: row.name,
-                  emoji: row.emoji,
-                  description: def?.description || '',
-                  tierLevel: row.tier_level,
-                  totalTiers: def?.totalTiers,
-                  isTiered: def?.isTiered,
-                  category: row.category,
-                })
+                nextMap[cid].push(toCardBadge(row))
               }
             }
           }
@@ -479,7 +485,7 @@ export default function App() {
         feedBadgeInFlightRef.current = false
       }
     },
-    [session?.user?.id, followingIds.length, myReactionsGivenCount, myCommentsGivenCount]
+    [session?.user?.id, birthday]
   )
 
   useEffect(() => {
@@ -493,8 +499,9 @@ export default function App() {
       followingCount: followingIds.length,
       reactionsGivenCount: myReactionsGivenCount,
       commentsGivenCount: myCommentsGivenCount,
+      birthday,
     })
-  }, [myCheckIns, followingIds.length, myReactionsGivenCount, myCommentsGivenCount])
+  }, [myCheckIns, followingIds.length, myReactionsGivenCount, myCommentsGivenCount, birthday])
 
   const waitingForFollowing = feedTab === 'following' && !followingLoaded
   const followsNobody = feedTab === 'following' && followingLoaded && followingIds.length === 0
@@ -776,45 +783,15 @@ export default function App() {
   }, [session?.user?.id, feedTab, followingIds, refreshBadgeContext, showFeed])
 
   const handleGlobalRefresh = useCallback(async () => {
-    if (refreshing || !session?.user?.id) return
-    setRefreshing(true)
-    try {
-      setRefreshKey((k) => k + 1)
-      await Promise.allSettled([
-        Promise.resolve(refreshFeedFromTop()),
-        fetchProfile(session.user.id),
-        fetchFollowing(session.user.id),
-      ])
-    } finally {
-      window.setTimeout(() => setRefreshing(false), 300)
-    }
-  }, [refreshing, session?.user?.id, refreshFeedFromTop, fetchProfile, fetchFollowing])
-
-  function handleTouchStart(e) {
-    if (window.scrollY > 0 || refreshing) return
-    if (e.target?.closest?.('[role="dialog"], .fixed.inset-0')) return
-    pullStartYRef.current = e.touches[0].clientY
-  }
-
-  function handleTouchMove(e) {
-    if (pullStartYRef.current === null || refreshing) return
-    const delta = e.touches[0].clientY - pullStartYRef.current
-    if (delta <= 0 || window.scrollY > 0) {
-      setPullDistance(0)
-      return
-    }
-    setPullDistance(Math.min(110, delta * 0.5))
-  }
-
-  function handleTouchEnd() {
-    if (pullStartYRef.current === null) return
-    const shouldRefresh = pullDistance >= PULL_THRESHOLD
-    pullStartYRef.current = null
-    setPullDistance(0)
-    if (shouldRefresh) {
-      void handleGlobalRefresh()
-    }
-  }
+    if (!session?.user?.id) return
+    setRefreshKey((k) => k + 1)
+    await Promise.allSettled([
+      refreshFeedFromTop(),
+      fetchProfile(session.user.id),
+      fetchFollowing(session.user.id),
+      reloadWants(),
+    ])
+  }, [session?.user?.id, refreshFeedFromTop, fetchProfile, fetchFollowing, reloadWants])
 
   const handleOpenUserProfile = useCallback(
     (targetUserId) => {
@@ -838,6 +815,18 @@ export default function App() {
     [session?.user?.id, activeTab, rememberScrollPlace]
   )
 
+  function closeBadgeBanner() {
+    handleMarkBadgesSeen(badgeBannerQueue.map(getBadgeUnlockKey))
+    setBadgeBannerQueue([])
+  }
+
+  // Opens your profile at Award Badges, with the badges from the pop-up marked "New"
+  function openMyBadges() {
+    handleOpenUserProfile(session.user.id)
+    setBadgesToShow({ newKeys: badgeBannerQueue.map(getBadgeUnlockKey) })
+    closeBadgeBanner()
+  }
+
   // Opens one scoop on its own, such as from a notification or a profile. Resolves to whether
   // it opened. Pass `badges` when the scoop may be from someone whose badges aren't loaded here,
   // and `preview` when most of the scoop is already loaded, to open it before the rest arrives.
@@ -852,8 +841,45 @@ export default function App() {
       .maybeSingle()
     if (error || !data) return Boolean(preview)
     // Leave it closed if it was closed while loading
-    setOpenedScoop((prev) => (preview && prev?.id !== checkInId ? prev : withBadges(data)))
+    setOpenedScoop((prev) => {
+      if (preview && prev?.id !== checkInId) return prev
+      // Badges can arrive before the rest of the scoop
+      if (!badges && prev?.id === checkInId && prev.earned_badges) {
+        return { ...data, earned_badges: prev.earned_badges }
+      }
+      return withBadges(data)
+    })
     return true
+  }, [])
+
+  // Opens a scoop from a shop's page, on top of it. The scoop can be anyone's, so its badges
+  // may not be loaded here.
+  const handleOpenShopScoop = useCallback(
+    async (row) => {
+      void handleOpenCheckIn(row.id, undefined, { ...row, check_in_tags: [] })
+      if (row.user_id === session?.user?.id) return
+
+      const { data } = await supabase
+        .from('user_badges')
+        .select('badge_key, badge_id, tier_level, name, emoji, category')
+        .eq('unlocked_checkin_id', row.id)
+        .order('id')
+      if (!data?.length) return
+      const badges = data.map(toCardBadge)
+      setOpenedScoop((prev) => (prev?.id === row.id ? { ...prev, earned_badges: badges } : prev))
+    },
+    [handleOpenCheckIn, session?.user?.id]
+  )
+
+  // Going back to the shop a scoop was opened from only closes the scoop
+  const handleSelectShop = useCallback((target) => {
+    setSelectedCheckInForParlor((prev) =>
+      prev &&
+      prev.flavors?.maker_id === target.flavors?.maker_id &&
+      isCheckInAtHome(prev) === isCheckInAtHome(target)
+        ? prev
+        : target
+    )
   }, [])
 
   const phoneNotifications = usePhoneNotifications(session?.user?.id)
@@ -919,11 +945,30 @@ export default function App() {
     setShowLogModal(true)
   }
 
+  // Log a Scoop, already filled in from the Want to Scoop list
+  function logWant(want) {
+    setPrefilledMakerName(want.shop_name)
+    setSelectedParlor({
+      ...getWantedShop(want),
+      flavor_name: want.flavor_name,
+      is_at_home: want.shop_type === 'packaged_brand',
+    })
+    setShowLogModal(true)
+  }
+
+  function openWantedShop(want) {
+    setSelectedCheckInForParlor({
+      id: `want-${want.id}`,
+      flavors: { maker_id: want.maker_id, makers: getWantedShop(want) },
+    })
+  }
+
   function openTab(tab) {
     rememberScrollPlace()
     setViewedUserId(null)
     setProfileBackTab('feed')
     setStartEditingProfile(false)
+    setBadgesToShow(null)
     setActiveTab(tab)
   }
 
@@ -971,6 +1016,10 @@ export default function App() {
       if (isSignUp) {
         const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '')
         if (!cleanUsername) throw new Error('Please choose a username (letters, numbers, underscores).')
+        const { month, day } = signUpBirthday
+        if (Boolean(month) !== Boolean(day)) {
+          throw new Error('Pick both a month and a day for your birthday, or neither.')
+        }
 
         const { error } = await supabase.auth.signUp({
           email,
@@ -979,6 +1028,7 @@ export default function App() {
             data: {
               username: cleanUsername,
               display_name: username.trim(),
+              ...(month ? { birthday: formatBirthday(month, day) } : {}),
             },
           },
         })
@@ -1004,7 +1054,7 @@ export default function App() {
 
     setRecoverySubmitting(true)
     setRecoveryError('')
-    setRecoveryStatus('')
+    setRecoveryEmailSent(false)
     setRecoveredUsername('')
 
     try {
@@ -1024,9 +1074,7 @@ export default function App() {
       if (error) throw error
 
       setEmail(cleanEmail)
-      setRecoveryStatus(
-        'If an account exists for that email, we sent a password recovery link. Check your inbox (and spam folder).'
-      )
+      setRecoveryEmailSent(true)
     } catch (err) {
       setRecoveryError(err.message || 'Could not send recovery email.')
     } finally {
@@ -1135,9 +1183,16 @@ export default function App() {
               {recoveryError}
             </p>
           )}
-          {recoveryStatus && (
+          {recoveryEmailSent && (
             <div role="status" className="notice-success space-y-1">
-              <p>{recoveryStatus}</p>
+              <p className="text-base font-bold">Check your spam folder!</p>
+              <p>
+                Our reset emails often land there. Look for "Reset your Scoop'd password" from
+                Scoop'd!
+              </p>
+              <p>
+                If there's an account for that email, the link should arrive in a few minutes.
+              </p>
               {recoveredUsername && (
                 <p className="font-semibold">Username on file: @{recoveredUsername}</p>
               )}
@@ -1168,7 +1223,7 @@ export default function App() {
             onClick={() => {
               setShowRecoveryForm(false)
               setRecoveryError('')
-              setRecoveryStatus('')
+              setRecoveryEmailSent(false)
               setRecoveredUsername('')
             }}
             className="btn-text py-1 text-[15px]"
@@ -1220,6 +1275,19 @@ export default function App() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
+          {isSignUp && (
+            <div>
+              <span className="field-label mb-1.5">Birthday (optional) 🎂</span>
+              <BirthdayPicker
+                value={signUpBirthday}
+                onChange={setSignUpBirthday}
+                className="field h-12 bg-white shadow-xs"
+              />
+              <p className="mt-1.5 text-[13px] leading-snug text-muted">
+                Other members can&apos;t see your birthday
+              </p>
+            </div>
+          )}
 
           <button
             type="submit"
@@ -1238,7 +1306,7 @@ export default function App() {
                 setShowRecoveryForm(true)
                 setRecoveryEmail(email)
                 setRecoveryError('')
-                setRecoveryStatus('')
+                setRecoveryEmailSent(false)
                 setRecoveredUsername('')
                 setAuthError('')
               }}
@@ -1306,6 +1374,7 @@ export default function App() {
   ]
 
   return (
+    <WantToScoopProvider value={wantToScoop}>
     <div className="min-h-screen bg-cream pb-[calc(7rem+env(safe-area-inset-bottom))]">
       <header className="sticky top-0 z-10 bg-cream/95 backdrop-blur px-5 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] flex items-center justify-between max-w-lg mx-auto">
         <button
@@ -1335,7 +1404,7 @@ export default function App() {
             phoneNotifications={phoneNotifications}
             onSelectUser={handleOpenUserProfile}
             onOpenCheckIn={handleOpenCheckIn}
-            onOpenBadges={() => handleOpenUserProfile(session.user.id)}
+            onOpenBadges={openMyBadges}
           />
           {activeTab === 'profile' && isViewingOwnProfile && (
             <ProfileSettingsMenu
@@ -1347,85 +1416,14 @@ export default function App() {
         </div>
       </header>
 
-      <main
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchEnd}
-        className="max-w-lg mx-auto px-3 pt-1 pb-4 space-y-3"
-      >
-        {(pullDistance > 8 || refreshing) && (
-          <div
-            className="flex items-center justify-center overflow-hidden transition-all duration-150"
-            style={{ height: refreshing ? 40 : Math.min(48, pullDistance * 0.6) }}
-          >
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-pink-200 shadow-xs text-[11px] font-bold text-pink-600">
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              <span>
-                {refreshing
-                  ? 'Refreshing...'
-                  : pullDistance >= PULL_THRESHOLD
-                    ? 'Release to refresh'
-                    : 'Pull to refresh'}
-              </span>
-            </div>
-          </div>
-        )}
+      <PullToRefresh onRefresh={handleGlobalRefresh} />
 
-        {activeBadgeBanner && (
-          <div className="rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 via-pink-50 to-white p-3.5 shadow-sm flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-white border border-amber-200 flex items-center justify-center text-xl shrink-0">
-                {activeBadgeBanner.emoji || '🏅'}
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-extrabold uppercase tracking-wide text-pink-600 flex items-center gap-1">
-                  <Award className="w-3 h-3" />
-                  <span>
-                    New Badge Unlocked
-                    {badgeBannerQueue.length > 1 ? ` (${badgeBannerQueue.length} more)` : ''}
-                  </span>
-                </p>
-                <p className="text-xs font-extrabold text-gray-900 truncate">
-                  {activeBadgeBanner.name}
-                  {activeBadgeBanner.isTiered
-                    ? ` • Tier ${activeBadgeBanner.tierLevel}/${activeBadgeBanner.totalTiers}`
-                    : ''}
-                </p>
-                <p className="text-[11px] text-gray-600 truncate">
-                  {activeBadgeBanner.description}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  const key = getBadgeUnlockKey(activeBadgeBanner)
-                  handleMarkBadgesSeen([key])
-                  setBadgeBannerQueue((prev) => prev.slice(1))
-                  handleOpenUserProfile(session.user.id)
-                }}
-                className="px-2.5 py-1.5 rounded-xl bg-pink-500 hover:bg-pink-600 text-white text-[11px] font-bold transition"
-              >
-                View
-              </button>
-              <button
-                type="button"
-                aria-label="Dismiss badge notification"
-                onClick={() => {
-                  const key = getBadgeUnlockKey(activeBadgeBanner)
-                  handleMarkBadgesSeen([key])
-                  setBadgeBannerQueue((prev) => prev.slice(1))
-                }}
-                className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-white/80"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
+      <main className="max-w-lg mx-auto px-3 pt-1 pb-4 space-y-3">
+        <NewBadgesBanner
+          badges={badgeBannerQueue}
+          onOpen={openMyBadges}
+          onClose={closeBadgeBanner}
+        />
 
         {activeTab === 'feed' && (
           <div className="screen-in space-y-3">
@@ -1602,6 +1600,7 @@ export default function App() {
                 ownCheckIns={isViewingOwnProfile ? myCheckIns : undefined}
                 reactionsGivenCount={isViewingOwnProfile ? myReactionsGivenCount : undefined}
                 commentsGivenCount={isViewingOwnProfile ? myCommentsGivenCount : undefined}
+                birthday={isViewingOwnProfile ? birthday : null}
                 onRefreshBadgeContext={() => refreshBadgeContext(session.user.id)}
                 followingIds={followingIds}
                 onFollowChange={() => {
@@ -1612,9 +1611,11 @@ export default function App() {
                 onBack={() => openTab(profileBackTab)}
                 backLabel={profileBackTab === 'friends' ? 'Back to Friends' : 'Back to Feed'}
                 onProfileUpdated={(details) => {
-                  void fetchProfile(session.user.id)
                   if (details?.hasName) markNameSaved()
+                  return fetchProfile(session.user.id)
                 }}
+                onLogWant={logWant}
+                onOpenWantedShop={openWantedShop}
                 startEditing={startEditingProfile}
                 onEditingClosed={() => setStartEditingProfile(false)}
                 onShowTour={() => goToTourStop(0)}
@@ -1623,6 +1624,8 @@ export default function App() {
                 seenBadgeKeys={seenBadgeKeys}
                 onBadgesUnlocked={handleBadgesUnlocked}
                 onMarkBadgesSeen={handleMarkBadgesSeen}
+                badgesToShow={isViewingOwnProfile ? badgesToShow : null}
+                onBadgesShown={() => setBadgesToShow(null)}
                 refreshKey={refreshKey}
               />
             </Suspense>
@@ -1681,16 +1684,19 @@ export default function App() {
           onUpdated={() => void refreshOpenedScoop(openedScoop.id)}
           onEdit={(target) => setEditingCheckIn(target)}
           onSelectUser={handleOpenUserProfile}
-          onSelectParlorDetail={(target) => setSelectedCheckInForParlor(target)}
+          onSelectParlorDetail={handleSelectShop}
         />
       )}
 
       {selectedCheckInForParlor && (
         <Suspense fallback={null}>
           <ParlorDetailModal
+            key={selectedCheckInForParlor.id}
             checkIn={selectedCheckInForParlor}
             onClose={() => setSelectedCheckInForParlor(null)}
             onSelectUser={handleOpenUserProfile}
+            onOpenCheckIn={handleOpenShopScoop}
+            refreshKey={refreshKey}
             onLogAtParlor={(parlor) => {
               setPrefilledMakerName(parlor.name || '')
               setSelectedParlor(parlor)
@@ -1722,7 +1728,11 @@ export default function App() {
             item={editingCheckIn}
             userId={session.user.id}
             onClose={() => setEditingCheckIn(null)}
-            onSaved={refreshFeedFromTop}
+            onSaved={() => {
+              // Keep the shop's page behind the edited scoop up to date
+              if (selectedCheckInForParlor) setRefreshKey((k) => k + 1)
+              return refreshFeedFromTop()
+            }}
           />
         </Suspense>
       )}
@@ -1762,7 +1772,10 @@ export default function App() {
         />
       )}
 
+      <WantToScoopNotice notice={wantToScoop.notice} onClose={wantToScoop.closeNotice} />
+
       <Analytics />
     </div>
+    </WantToScoopProvider>
   )
 }

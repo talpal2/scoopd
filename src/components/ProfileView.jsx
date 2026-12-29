@@ -32,6 +32,7 @@ import ScoopReactionsModal from './ScoopReactionsModal'
 import ScoopStack from './ScoopStack'
 import ScoopsWorldMapModal from './ScoopsWorldMapModal'
 import SearchableFilterSelect from './SearchableFilterSelect'
+import WantToScoopList from './WantToScoopList'
 import {
   ArrowLeft,
   ChevronRight,
@@ -108,6 +109,7 @@ export default function ProfileView({
   ownCheckIns,
   reactionsGivenCount: propReactionsGivenCount,
   commentsGivenCount: propCommentsGivenCount,
+  birthday = null,
   onRefreshBadgeContext,
   followingIds = [],
   onFollowChange,
@@ -118,11 +120,15 @@ export default function ProfileView({
   onRefreshFeed,
   seenBadgeKeys = [],
   onMarkBadgesSeen,
+  badgesToShow = null,
+  onBadgesShown,
   onOpenCheckIn,
   refreshKey = 0,
   startEditing = false,
   onEditingClosed,
   onShowTour,
+  onLogWant,
+  onOpenWantedShop,
 }) {
   const isOwnProfile = !currentUserId || userId === currentUserId
 
@@ -156,6 +162,8 @@ export default function ProfileView({
   const [badgeRefreshVersion, setBadgeRefreshVersion] = useState(0)
 
   const [profileTab, setProfileTab] = useState('overview')
+  const [newBadgeKeys, setNewBadgeKeys] = useState([]) // Marked "New" until you leave
+  const badgesRef = useRef(null)
   const [selectedStackBucket, setSelectedStackBucket] = useState(null)
   const [showWorldMapModal, setShowWorldMapModal] = useState(false)
   const [sortBy, setSortBy] = useState('recent')
@@ -187,6 +195,11 @@ export default function ProfileView({
   const profileSeqRef = useRef(0)
   const ownCheckInsRef = useRef(ownCheckIns)
   const followingCountRef = useRef(followingIds.length)
+  const onBadgesShownRef = useRef(onBadgesShown)
+
+  useEffect(() => {
+    onBadgesShownRef.current = onBadgesShown
+  }, [onBadgesShown])
 
   useEffect(() => {
     followingCountRef.current = followingIds.length
@@ -456,12 +469,14 @@ export default function ProfileView({
       followingCount: effectiveFollowingCount,
       reactionsGivenCount: effectiveReactionsGivenCount,
       commentsGivenCount: effectiveCommentsGivenCount,
+      birthday,
     })
   }, [
     userCheckIns,
     effectiveFollowingCount,
     effectiveReactionsGivenCount,
     effectiveCommentsGivenCount,
+    birthday,
     badgeRefreshVersion,
   ])
 
@@ -492,6 +507,20 @@ export default function ProfileView({
     observer.observe(marker)
     return () => observer.disconnect()
   }, [])
+
+  // From the new badge pop-up or the bell: go to Award Badges once the profile is showing
+  useEffect(() => {
+    if (!badgesToShow || loadingProfile || !scoopsLoaded) return undefined
+    setProfileTab('overview')
+    // A moment later, because opening the profile starts it at the top
+    const timer = window.setTimeout(() => {
+      const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      badgesRef.current?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' })
+      setNewBadgeKeys(badgesToShow.newKeys)
+      onBadgesShownRef.current?.()
+    }, 150)
+    return () => window.clearTimeout(timer)
+  }, [badgesToShow, loadingProfile, scoopsLoaded])
 
   function handleOpenScoop(item) {
     // The app already knows the badges on your own scoops
@@ -671,6 +700,11 @@ export default function ProfileView({
     }
   }
 
+  const listIsPublic = Boolean(viewedProfile?.want_to_scoop_public)
+  // If they make it private while it's open, go back to the overview
+  const shownTab =
+    profileTab === 'wants' && !isOwnProfile && !listIsPublic ? 'overview' : profileTab
+
   const activeName =
     viewedProfile?.display_name ||
     (viewedProfile?.username ? `@${viewedProfile.username}` : 'Scooper')
@@ -705,15 +739,17 @@ export default function ProfileView({
         {[
           { id: 'overview', label: 'Overview' },
           { id: 'history', label: 'Past Scoops', tour: 'past-scoops-tab' },
+          // Someone else's shows only when they made it public
+          ...(isOwnProfile || listIsPublic ? [{ id: 'wants', label: 'Want to Scoop' }] : []),
         ].map((tab) => (
           <button
             key={tab.id}
             type="button"
             data-tour={tab.tour}
-            aria-pressed={profileTab === tab.id}
+            aria-pressed={shownTab === tab.id}
             onClick={() => setProfileTab(tab.id)}
             className={`-mb-px border-b-2 py-2.5 text-[15px] transition ${
-              profileTab === tab.id
+              shownTab === tab.id
                 ? 'border-pink-600 font-semibold text-ink'
                 : 'border-transparent text-muted hover:text-ink'
             }`}
@@ -723,13 +759,24 @@ export default function ProfileView({
         ))}
       </div>
 
-      {profileTab === 'overview' ? (
+      {shownTab === 'wants' ? (
+        <WantToScoopList
+          userId={userId}
+          isOwn={isOwnProfile}
+          isPublic={listIsPublic}
+          refreshKey={refreshKey}
+          onPublicChanged={onProfileUpdated}
+          onLog={onLogWant}
+          onOpenShop={onOpenWantedShop}
+        />
+      ) : shownTab === 'overview' ? (
         <div className="screen-in space-y-3">
           <ProfileHeaderCard
             userId={userId}
             currentUserId={currentUserId}
             profile={viewedProfile}
             isOwnProfile={isOwnProfile}
+            birthday={birthday}
             followingIds={followingIds}
             onFollowChange={() => {
               void loadFollows()
@@ -904,16 +951,21 @@ export default function ProfileView({
           </section>
 
           {/* Award Badges */}
-          <BadgesSection
-            checkIns={userCheckIns}
-            followingCount={effectiveFollowingCount}
-            reactionsGivenCount={effectiveReactionsGivenCount}
-            commentsGivenCount={effectiveCommentsGivenCount}
-            refreshVersion={badgeRefreshVersion}
-            showGoals={isOwnProfile && scoopsLoaded}
-            unseenBadgeKeys={isOwnProfile ? unseenBadgeKeys : []}
-            onMarkBadgesSeen={isOwnProfile ? onMarkBadgesSeen : undefined}
-          />
+          <div ref={badgesRef} className="scroll-mt-[calc(4.5rem+env(safe-area-inset-top))]">
+            <BadgesSection
+              userId={userId}
+              newBadgeKeys={newBadgeKeys}
+              checkIns={userCheckIns}
+              followingCount={effectiveFollowingCount}
+              reactionsGivenCount={effectiveReactionsGivenCount}
+              commentsGivenCount={effectiveCommentsGivenCount}
+              birthday={birthday}
+              refreshVersion={badgeRefreshVersion}
+              showGoals={isOwnProfile && scoopsLoaded}
+              unseenBadgeKeys={isOwnProfile ? unseenBadgeKeys : []}
+              onMarkBadgesSeen={isOwnProfile ? onMarkBadgesSeen : undefined}
+            />
+          </div>
 
           {isOwnProfile && onShowTour && (
             <div className="text-center">

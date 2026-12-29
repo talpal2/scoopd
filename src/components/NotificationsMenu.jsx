@@ -100,9 +100,6 @@ function toSavedBadge(id, entry) {
     id: entry.id,
     name: entry.name || entry.title,
     emoji: entry.emoji,
-    isTiered: entry.isTiered,
-    tierLevel: entry.tierLevel,
-    totalTiers: entry.totalTiers,
     unlockedAt: entry.unlockedAt,
   }
 }
@@ -310,38 +307,39 @@ export default function NotificationsMenu({
         )
         if (error) return
         for (const p of profiles || []) {
-          profileMap.set(p.id, p.username || p.display_name || 'scooper')
+          const name = p.display_name?.trim() || (p.username ? `@${p.username}` : '')
+          if (name) profileMap.set(p.id, name)
         }
       }
 
       const next = []
 
       for (const f of followsRes.data || []) {
-        const handle = profileMap.get(f.follower_id) || 'Someone'
+        const name = profileMap.get(f.follower_id) || 'Someone'
         next.push({
           id: `follow-${f.follower_id}-${f.following_id}-${f.created_at || ''}`,
           type: 'follow',
           actorId: f.follower_id,
-          text: `@${handle} started following you`,
+          text: `${name} started following you`,
           createdAt: f.created_at,
         })
       }
 
       for (const r of reactionsRes.data || []) {
-        const handle = profileMap.get(r.user_id) || 'Someone'
+        const name = profileMap.get(r.user_id) || 'Someone'
         const scoopLabel = getScoopLabel(r.check_ins)
         next.push({
           id: `reaction-${r.id}`,
           type: 'reaction',
           actorId: r.user_id,
           checkInId: r.checkin_id,
-          text: `@${handle} gave a Scoop! to ${scoopLabel}`,
+          text: `${name} gave a Scoop! to ${scoopLabel}`,
           createdAt: r.created_at,
         })
       }
 
       for (const c of commentsRes.data || []) {
-        const handle = profileMap.get(c.user_id) || 'Someone'
+        const name = profileMap.get(c.user_id) || 'Someone'
         const scoopLabel = getScoopLabel(c.check_ins)
         const commentText = String(c.body || '').trim()
         next.push({
@@ -350,14 +348,14 @@ export default function NotificationsMenu({
           actorId: c.user_id,
           checkInId: c.checkin_id,
           text: commentText
-            ? `@${handle} commented on ${scoopLabel}: "${commentText}"`
-            : `@${handle} commented on ${scoopLabel}`,
+            ? `${name} commented on ${scoopLabel}: "${commentText}"`
+            : `${name} commented on ${scoopLabel}`,
           createdAt: c.created_at,
         })
       }
 
       for (const t of tagsRes.data || []) {
-        const handle = profileMap.get(t.check_ins?.user_id) || 'Someone'
+        const name = profileMap.get(t.check_ins?.user_id) || 'Someone'
         const scoopLabel = getScoopLabel(t.check_ins, '')
         next.push({
           id: `tag-${t.id}`,
@@ -365,8 +363,8 @@ export default function NotificationsMenu({
           actorId: t.check_ins?.user_id,
           checkInId: t.checkin_id,
           text: scoopLabel
-            ? `@${handle} tagged you in their scoop of ${scoopLabel}`
-            : `@${handle} tagged you in their scoop`,
+            ? `${name} tagged you in their scoop of ${scoopLabel}`
+            : `${name} tagged you in their scoop`,
           createdAt: t.created_at,
         })
       }
@@ -435,17 +433,11 @@ export default function NotificationsMenu({
   const badgeNotifications = useMemo(() => {
     return Array.from(badgesById, ([id, entry], idx) => {
       const title = entry?.name || entry?.title || 'Badge'
-      const tierLabel =
-        entry?.isTiered && entry?.tierLevel
-          ? ` (Tier ${entry.tierLevel}/${entry.totalTiers || entry.tierLevel})`
-          : typeof entry?.tier === 'number' && entry.tier > 0
-            ? ` (Tier ${entry.tier})`
-            : ''
       return {
         id,
         type: 'badge',
         emoji: entry?.emoji || '🏅',
-        text: `Unlocked badge: ${title}${tierLabel}`,
+        text: `Unlocked badge: ${title}`,
         createdAt: entry?.unlockedAt || new Date().toISOString(),
         order: idx,
       }

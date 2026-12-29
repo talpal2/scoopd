@@ -1,8 +1,12 @@
+import { BIRTHDAY_BADGE_ID, isBirthdayOn } from './birthday'
 import { getCheckInStyles, getFlavorSummary } from './flavorBreakdown'
 import { getFlavorNames, isOddFlavor, isPlainVanilla } from './flavorKinds'
+import { HOLIDAYS, isSoon } from './holidays'
 
 // Shown as "???" until they are earned
 export const SECRET_CATEGORY = 'Secret Scoops'
+
+const HOLIDAY_CATEGORY = 'Holidays'
 
 export const BADGE_CATEGORIES = [
   'Scoop Volume Milestones',
@@ -11,6 +15,7 @@ export const BADGE_CATEGORIES = [
   'Flavor & Combo Creativity',
   'Travel, Cities & Countries',
   'Seasons & Outings',
+  HOLIDAY_CATEGORY,
   'Social & Community Badges',
   SECRET_CATEGORY,
   'Photos',
@@ -541,14 +546,16 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ checkIns }) =>
       countByPredicate(checkIns, (c) => getFlavorNames(c).some(isOddFlavor)),
   }),
-  makeStandaloneBadge({
+  makeTieredBadge({
     id: 'creature_of_habit',
-    name: 'Creature of Habit',
-    description: 'Log the same flavor 5 times',
     category: 'Flavor & Combo Creativity',
-    emoji: '🔁',
-    target: 5,
     getCurrent: ({ checkIns }) => maxTimesSameFlavor(checkIns),
+    tiers: [
+      { name: 'Creature of Habit', description: 'Log the same flavor 5 times', emoji: '🔁', target: 5 },
+      { name: 'Same Scoop, Different Day', description: 'Log the same flavor 10 times', emoji: '📅', target: 10 },
+      { name: 'Going Steady', description: 'Log the same flavor 25 times', emoji: '💞', target: 25 },
+      { name: 'Happily Ever Flavor', description: 'Log the same flavor 50 times', emoji: '💍', target: 50 },
+    ],
   }),
 
   makeTieredBadge({
@@ -581,14 +588,16 @@ export const BADGE_DEFINITIONS = [
       { name: 'Rocky Road Warrior', description: 'Log scoops in 50 different cities', emoji: '🗺️', target: 50 },
     ],
   }),
-  makeStandaloneBadge({
+  makeTieredBadge({
     id: 'parlor_regular',
-    name: 'The Usual, Please',
-    description: 'Visit the same shop or brand 5+ times',
     category: 'Travel, Cities & Countries',
-    emoji: '🏪',
-    target: 5,
     getCurrent: ({ checkIns }) => maxVisitsToSameMaker(checkIns),
+    tiers: [
+      { name: 'The Usual, Please', description: 'Log 5 scoops at the same shop or brand', emoji: '🏪', target: 5 },
+      { name: 'They Know My Order', description: 'Log 10 scoops at the same shop or brand', emoji: '👋', target: 10 },
+      { name: 'Part of the Furniture', description: 'Log 25 scoops at the same shop or brand', emoji: '🪑', target: 25 },
+      { name: 'Basically Own the Place', description: 'Log 50 scoops at the same shop or brand', emoji: '🔑', target: 50 },
+    ],
   }),
   makeStandaloneBadge({
     id: 'local_scout',
@@ -633,32 +642,110 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ checkIns }) => maxShopsInOneDay(checkIns),
   }),
 
+  makeStandaloneBadge({
+    id: BIRTHDAY_BADGE_ID,
+    name: "Happy Scoop'day!",
+    description: 'Log a scoop on your birthday',
+    category: HOLIDAY_CATEGORY,
+    emoji: '🎂',
+    target: 1,
+    getCurrent: ({ checkIns, birthday }) =>
+      countByPredicate(checkIns, (c) => {
+        const info = getLocalHourAndDay(c)
+        return info ? isBirthdayOn(info.date, birthday) : false
+      }),
+    canSuggest: ({ birthday }) => isSoon((date) => isBirthdayOn(date, birthday)),
+  }),
+  ...HOLIDAYS.map((holiday) =>
+    makeStandaloneBadge({
+      id: holiday.id,
+      name: holiday.name,
+      description: holiday.description,
+      category: HOLIDAY_CATEGORY,
+      emoji: holiday.emoji,
+      target: 1,
+      getCurrent: ({ checkIns }) =>
+        countByPredicate(checkIns, (c) => {
+          const info = getLocalHourAndDay(c)
+          return info ? holiday.isOnDay(info.date) : false
+        }),
+      canSuggest: () => isSoon(holiday.isOnDay),
+    })
+  ),
+
   makeTieredBadge({
     id: 'social_circle_track',
     category: 'Social & Community Badges',
     getCurrent: ({ followingCount }) => followingCount || 0,
     tiers: [
       { name: 'Circle Starter', description: 'Follow 3 friends', emoji: '🤝', target: 3 },
-      { name: 'Scoop Squad', description: 'Follow 10+ friends', emoji: '👯', target: 10 },
+      { name: 'Cone-nected', description: 'Follow 6 friends', emoji: '🔗', target: 6 },
+      { name: 'Scoop Squad', description: 'Follow 10 friends', emoji: '👯', target: 10 },
+      { name: 'Ice Cream Social', description: 'Follow 20 friends', emoji: '🎉', target: 20 },
+      { name: 'Scoop-lebrity', description: 'Follow 40 friends', emoji: '🌟', target: 40 },
     ],
   }),
-  makeStandaloneBadge({
+  makeTieredBadge({
     id: 'hype_scooper',
-    name: 'Hype Scooper',
-    description: 'Give 25 "Scoop!" reactions to other people\'s check-ins',
     category: 'Social & Community Badges',
-    emoji: '📣',
-    target: 25,
     getCurrent: ({ reactionsGivenCount }) => reactionsGivenCount || 0,
+    tiers: [
+      {
+        name: 'Nice Scoop',
+        description: 'Give 5 "Scoop!" reactions to other people\'s check-ins',
+        emoji: '👏',
+        target: 5,
+      },
+      {
+        name: 'Hype Scooper',
+        description: 'Give 25 "Scoop!" reactions to other people\'s check-ins',
+        emoji: '📣',
+        target: 25,
+      },
+      {
+        name: 'Hype Machine',
+        description: 'Give 75 "Scoop!" reactions to other people\'s check-ins',
+        emoji: '🔥',
+        target: 75,
+      },
+      {
+        name: 'Scoop! There It Is',
+        description: 'Give 150 "Scoop!" reactions to other people\'s check-ins',
+        emoji: '🙌',
+        target: 150,
+      },
+    ],
   }),
-  makeStandaloneBadge({
+  makeTieredBadge({
     id: 'flavor_conversationalist',
-    name: 'Flavor Conversationalist',
-    description: 'Leave 15 comments on scoops',
     category: 'Social & Community Badges',
-    emoji: '💬',
-    target: 15,
     getCurrent: ({ commentsGivenCount }) => commentsGivenCount || 0,
+    tiers: [
+      {
+        name: 'Ice Breaker',
+        description: 'Leave 3 comments on scoops',
+        emoji: '🧊',
+        target: 3,
+      },
+      {
+        name: 'Flavor Conversationalist',
+        description: 'Leave 15 comments on scoops',
+        emoji: '💬',
+        target: 15,
+      },
+      {
+        name: 'The Inside Scoop',
+        description: 'Leave 40 comments on scoops',
+        emoji: '📰',
+        target: 40,
+      },
+      {
+        name: 'Never a Dull Cone-versation',
+        description: 'Leave 100 comments on scoops',
+        emoji: '🎙️',
+        target: 100,
+      },
+    ],
   }),
   makeStandaloneBadge({
     id: 'better_together',
@@ -764,6 +851,8 @@ export function evaluateBadges(context) {
     followingCount: Number(context?.followingCount || 0),
     reactionsGivenCount: Number(context?.reactionsGivenCount || 0),
     commentsGivenCount: Number(context?.commentsGivenCount || 0),
+    // Only known for your own badges
+    birthday: context?.birthday || null,
   }
 
   return BADGE_DEFINITIONS.map((badge) => {
@@ -771,6 +860,7 @@ export function evaluateBadges(context) {
     return {
       ...badge,
       ...result,
+      isSuggested: badge.canSuggest?.(safeCtx) ?? true,
     }
   })
 }
@@ -780,13 +870,16 @@ export function evaluateBadges(context) {
  * aren't all alike. Takes what `evaluateBadges` returns. Secret badges are never included.
  */
 export function getBadgesWithinReach(badges = [], limit = 3) {
-  const closeness = ({ progress, target }) =>
+  const closeness = ({ category, progress, target }) => {
+    // A holiday is only suggested the week before, so it goes first while there's time
+    if (category === HOLIDAY_CATEGORY) return 1
     // One more scoop is all it takes, even though the progress is still 0
-    target === 1 ? 0.5 : progress / target
+    return target === 1 ? 0.5 : progress / target
+  }
 
   const candidates = badges
     .filter((badge) => !badge.isMaxTier && badge.category !== SECRET_CATEGORY)
-    .filter((badge) => badge.canSuggest?.() ?? true)
+    .filter((badge) => badge.isSuggested)
     .sort((a, b) => closeness(b) - closeness(a) || a.target - b.target)
 
   const categories = new Set()
@@ -806,6 +899,20 @@ export function getBadgesWithinReach(badges = [], limit = 3) {
     })
   }
   return picked
+}
+
+/** What a badge says at the level someone earned, or null if the badge no longer exists. */
+export function getBadgeAtLevel(badgeId, level) {
+  const badge = BADGE_DEFINITIONS.find(({ id }) => id === badgeId)
+  const wording = badge?.isTiered ? badge.tiers[Number(level) - 1] : badge
+  if (!wording) return null
+  return {
+    name: wording.name,
+    description: wording.description,
+    emoji: wording.emoji,
+    isTiered: badge.isTiered,
+    totalTiers: badge.totalTiers,
+  }
 }
 
 export function getBadgeUnlockKey(badge) {

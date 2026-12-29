@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { MessageCircle, Send } from 'lucide-react'
 import ScoopReactionButton from './ScoopReactionButton'
+import { ScoopBookmark } from './WantToScoopBookmark'
 
 export default function PastScoopSocialRow({
   item,
@@ -97,6 +98,7 @@ export default function PastScoopSocialRow({
           <MessageCircle className="h-5 w-5" />
           {comments.length > 0 && comments.length}
         </button>
+        <ScoopBookmark item={item} currentUserId={currentUserId} />
       </div>
 
       {showComments && (

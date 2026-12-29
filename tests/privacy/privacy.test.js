@@ -50,6 +50,8 @@ async function cleanUp() {
   for (const member of [ava, ben, cleo].filter(Boolean)) {
     // Comments, reactions and tags go with their scoop
     await ok(member.db.from('check_ins').delete().eq('user_id', member.id))
+    await ok(member.db.from('want_to_scoop').delete().eq('user_id', member.id))
+    await ok(member.db.from('profiles').update({ want_to_scoop_public: false }).eq('id', member.id))
     await ok(member.db.from('notification_marks').delete().eq('user_id', member.id))
     await ok(member.db.from('push_subscriptions').delete().eq('user_id', member.id))
     for (const [folder, prefix] of [[member.id, ''], ['avatars', member.id]]) {
@@ -117,7 +119,7 @@ afterAll(async () => {
 describe('Without logging in', () => {
   test.each([
     'profiles', 'check_ins', 'comments', 'reactions', 'follows', 'check_in_tags', 'user_badges',
-    'makers', 'flavors', 'shop_directory', 'flavor_stats', 'user_tagged_scoop_stats',
+    'want_to_scoop', 'makers', 'flavors', 'shop_directory', 'flavor_stats', 'user_tagged_scoop_stats',
     'reports', 'notification_marks', 'push_preferences', 'push_subscriptions', 'push_recent',
   ])('nobody can read %s', async (table) => {
     await expectNothingShown(visitor.from(table).select().limit(1))
@@ -343,6 +345,60 @@ describe('What only one person should see', () => {
       body: JSON.stringify({ user_id: ava.id, message: { title: 'Not real' } }),
     })
     expect(res.status).toBe(401)
+  })
+})
+
+describe('Want to Scoop lists', () => {
+  const share = (isPublic) =>
+    ok(ava.db.from('profiles').update({ want_to_scoop_public: isPublic }).eq('id', ava.id))
+  const listOf = (member) =>
+    ok(member.db.from('want_to_scoop').select().eq('user_id', ava.id).order('id'))
+  let want
+
+  beforeEach(async () => {
+    await ok(ava.db.from('want_to_scoop').delete().eq('user_id', ava.id))
+    want = await ok(
+      ava.db
+        .from('want_to_scoop')
+        .insert({ shop_name: 'Privacy Test Shop', flavor_name: 'Test Vanilla' })
+        .select()
+        .single()
+    )
+  })
+
+  test('a list starts private, and only its owner can read it', async () => {
+    const { want_to_scoop_public: isPublic } = await saved('profiles', ava.id)
+    expect(isPublic).toBe(false)
+    expect(await listOf(ava)).toEqual([want])
+    // Cleo and Ava follow each other, which makes no difference
+    for (const member of [ben, cleo]) expect(await listOf(member)).toEqual([])
+  })
+
+  test('a public list can be read by members, until it is private again', async () => {
+    await share(true)
+    expect(await listOf(ben)).toEqual([want])
+    await expectNothingShown(visitor.from('want_to_scoop').select().limit(1))
+    await share(false)
+    expect(await listOf(ben)).toEqual([])
+  })
+
+  test("nobody can make another member's list public", async () => {
+    await ben.db.from('profiles').update({ want_to_scoop_public: true }).eq('id', ava.id)
+    expect((await saved('profiles', ava.id)).want_to_scoop_public).toBe(false)
+  })
+
+  test("nobody can add to, change or remove from another member's list, even a public one", async () => {
+    await share(true)
+    await expectRefused(
+      ben.db.from('want_to_scoop').insert({ user_id: ava.id, shop_name: 'From Ben' })
+    )
+    await ben.db.from('want_to_scoop').update({ shop_name: 'Changed' }).eq('id', want.id)
+    await ben.db.from('want_to_scoop').delete().eq('id', want.id)
+    expect(await listOf(ava)).toEqual([want])
+
+    await ok(ava.db.from('want_to_scoop').delete().eq('id', want.id))
+    expect(await listOf(ava)).toEqual([])
+    await share(false)
   })
 })
 

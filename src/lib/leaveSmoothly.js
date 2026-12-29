@@ -48,8 +48,8 @@ function copyAsShown(element) {
 
   copy.inert = true
   copy.dataset.leaving = ''
-  if (element.classList.contains('menu-pop')) {
-    // Menus are placed by the button they hang from, so the copy keeps their spot
+  if (element.matches('.menu-pop, .notice-pop')) {
+    // These are placed by what's around them, so the copy keeps their spot
     const { left, top, width, height } = element.getBoundingClientRect()
     Object.assign(copy.style, {
       position: 'fixed',
@@ -59,6 +59,7 @@ function copyAsShown(element) {
       width: `${width}px`,
       height: `${height}px`,
       margin: '0',
+      zIndex: getComputedStyle(element).zIndex === 'auto' ? '1350' : undefined,
     })
   }
 
