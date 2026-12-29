@@ -639,26 +639,73 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ followingCount }) => followingCount || 0,
     tiers: [
       { name: 'Circle Starter', description: 'Follow 3 friends', emoji: '🤝', target: 3 },
-      { name: 'Scoop Squad', description: 'Follow 10+ friends', emoji: '👯', target: 10 },
+      { name: 'Cone-nected', description: 'Follow 6 friends', emoji: '🔗', target: 6 },
+      { name: 'Scoop Squad', description: 'Follow 10 friends', emoji: '👯', target: 10 },
+      { name: 'Ice Cream Social', description: 'Follow 20 friends', emoji: '🎉', target: 20 },
+      { name: 'Scoop-lebrity', description: 'Follow 40 friends', emoji: '🌟', target: 40 },
     ],
   }),
-  makeStandaloneBadge({
+  makeTieredBadge({
     id: 'hype_scooper',
-    name: 'Hype Scooper',
-    description: 'Give 25 "Scoop!" reactions to other people\'s check-ins',
     category: 'Social & Community Badges',
-    emoji: '📣',
-    target: 25,
     getCurrent: ({ reactionsGivenCount }) => reactionsGivenCount || 0,
+    tiers: [
+      {
+        name: 'Nice Scoop',
+        description: 'Give 5 "Scoop!" reactions to other people\'s check-ins',
+        emoji: '👏',
+        target: 5,
+      },
+      {
+        name: 'Hype Scooper',
+        description: 'Give 25 "Scoop!" reactions to other people\'s check-ins',
+        emoji: '📣',
+        target: 25,
+      },
+      {
+        name: 'Hype Machine',
+        description: 'Give 75 "Scoop!" reactions to other people\'s check-ins',
+        emoji: '🔥',
+        target: 75,
+      },
+      {
+        name: 'Scoop! There It Is',
+        description: 'Give 150 "Scoop!" reactions to other people\'s check-ins',
+        emoji: '🙌',
+        target: 150,
+      },
+    ],
   }),
-  makeStandaloneBadge({
+  makeTieredBadge({
     id: 'flavor_conversationalist',
-    name: 'Flavor Conversationalist',
-    description: 'Leave 15 comments on scoops',
     category: 'Social & Community Badges',
-    emoji: '💬',
-    target: 15,
     getCurrent: ({ commentsGivenCount }) => commentsGivenCount || 0,
+    tiers: [
+      {
+        name: 'Ice Breaker',
+        description: 'Leave 3 comments on scoops',
+        emoji: '🧊',
+        target: 3,
+      },
+      {
+        name: 'Flavor Conversationalist',
+        description: 'Leave 15 comments on scoops',
+        emoji: '💬',
+        target: 15,
+      },
+      {
+        name: 'The Inside Scoop',
+        description: 'Leave 40 comments on scoops',
+        emoji: '📰',
+        target: 40,
+      },
+      {
+        name: 'Never a Dull Cone-versation',
+        description: 'Leave 100 comments on scoops',
+        emoji: '🎙️',
+        target: 100,
+      },
+    ],
   }),
   makeStandaloneBadge({
     id: 'better_together',
