@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, LogOut, MessageSquare, Settings } from 'lucide-react'
+import { Bell, Check, LogOut, MessageSquare, Settings, Share } from 'lucide-react'
 import NotificationSettingsModal from './NotificationSettingsModal'
 import ReportModal from './ReportModal'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
+import { APP_LINK, shareApp } from '../lib/shareApp'
 
-/** The gear on your own profile: phone notifications, send a report or log out. */
+/** The gear on your own profile: phone notifications, share the app, send a report or log out. */
 export default function ProfileSettingsMenu({ userId, phoneNotifications, onLogOut }) {
   const { status } = phoneNotifications
   const [open, setOpen] = useState(false)
   const [reporting, setReporting] = useState(false)
   const [choosingNotifications, setChoosingNotifications] = useState(false)
+  // 'copied' or 'failed' when the device has no share menu of its own
+  const [linkStatus, setLinkStatus] = useState(null)
   const menuRef = useRef(null)
 
   useEffect(() => {
@@ -21,13 +24,22 @@ export default function ProfileSettingsMenu({ userId, phoneNotifications, onLogO
     return () => document.removeEventListener('mousedown', handleOutsideClick)
   }, [open])
 
+  async function handleShare() {
+    const result = await shareApp()
+    if (result === 'copied' || result === 'failed') setLinkStatus(result)
+    else setOpen(false)
+  }
+
   return (
     <div ref={menuRef} className="relative">
       <button
         type="button"
         aria-label="Settings"
         aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          setLinkStatus(null)
+          setOpen((prev) => !prev)
+        }}
         className="rounded-full p-2 text-ink transition hover:bg-white"
       >
         <Settings className="h-6 w-6" strokeWidth={1.8} />
@@ -50,6 +62,24 @@ export default function ProfileSettingsMenu({ userId, phoneNotifications, onLogO
                 {status === 'on' ? 'On' : 'Off'}
               </span>
             </button>
+          )}
+          <button
+            type="button"
+            onClick={handleShare}
+            className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left hover:bg-cream"
+          >
+            {linkStatus === 'copied' ? (
+              <Check className="h-4 w-4 text-pink-600" />
+            ) : (
+              <Share className="h-4 w-4 text-muted" />
+            )}
+            <span aria-live="polite">{linkStatus === 'copied' ? 'Link copied!' : "Share Scoop'd!"}</span>
+          </button>
+          {linkStatus === 'failed' && (
+            <p className="px-4 pb-2.5 text-[13px] font-normal text-muted">
+              Copy this link to share:{' '}
+              <span className="select-all break-all text-ink">{APP_LINK}</span>
+            </p>
           )}
           <button
             type="button"
