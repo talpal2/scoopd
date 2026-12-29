@@ -23,6 +23,7 @@ import {
   getBadgeAtLevel,
   getBadgeUnlockKey,
 } from './lib/badges'
+import { getBirthday } from './lib/birthday'
 import {
   computeCheckInBadgeMap,
   syncUserBadgesToSupabase,
@@ -324,6 +325,12 @@ export default function App() {
     [session?.user?.id]
   )
 
+  const birthday = getBirthday(session?.user)
+  const birthdayRef = useRef(birthday)
+  useEffect(() => {
+    birthdayRef.current = birthday
+  }, [birthday])
+
   const refreshBadgeContext = useCallback(async (userId, { forceSync = false } = {}) => {
     if (!userId) return
 
@@ -356,14 +363,18 @@ export default function App() {
         if (!ownScoopsRes.error && Array.isArray(ownScoopsRes.data)) {
           setMyCheckIns(ownScoopsRes.data)
 
-          const syncSig = `${userId}:${buildCheckInsSignature(ownScoopsRes.data)}`
+          const syncSig = `${userId}:${birthdayRef.current}:${buildCheckInsSignature(ownScoopsRes.data)}`
           if (
             !badgeSyncInFlightRef.current &&
             (forceSync || badgeSyncSigRef.current !== syncSig)
           ) {
             badgeSyncInFlightRef.current = true
             badgeSyncSigRef.current = syncSig
-            void syncUserBadgesToSupabase(userId, ownScoopsRes.data).finally(() => {
+            void syncUserBadgesToSupabase(
+              userId,
+              ownScoopsRes.data,
+              birthdayRef.current
+            ).finally(() => {
               badgeSyncInFlightRef.current = false
             })
           }
@@ -384,6 +395,14 @@ export default function App() {
     return run
   }, [])
 
+  // Saving a birthday can earn its badge for a scoop that's already logged
+  const syncedBirthdayRef = useRef(birthday)
+  useEffect(() => {
+    if (!badgeContextHydrated || syncedBirthdayRef.current === birthday) return
+    syncedBirthdayRef.current = birthday
+    if (session?.user?.id) void refreshBadgeContext(session.user.id)
+  }, [birthday, badgeContextHydrated, session?.user?.id, refreshBadgeContext])
+
   const syncFeedBadges = useCallback(
     async (feedRows, fallbackOwnCheckIns = []) => {
       const rows = Array.isArray(feedRows) ? feedRows : []
@@ -397,7 +416,7 @@ export default function App() {
         new Set(rows.map((r) => r?.user_id).filter(Boolean))
       ).sort()
 
-      const sig = `${session?.user?.id || ''}|${buildCheckInsSignature(rows)}|${buildCheckInsSignature(fallbackOwnCheckIns)}|${userIds.join(',')}`
+      const sig = `${session?.user?.id || ''}|${buildCheckInsSignature(rows)}|${buildCheckInsSignature(fallbackOwnCheckIns)}|${userIds.join(',')}|${birthday}`
       if (feedBadgeInFlightRef.current || feedBadgeSigRef.current === sig) {
         return
       }
@@ -407,7 +426,10 @@ export default function App() {
         const nextMap = {}
 
         if (session?.user?.id && fallbackOwnCheckIns.length > 0) {
-          for (const [checkInId, list] of computeCheckInBadgeMap(fallbackOwnCheckIns)) {
+          for (const [checkInId, list] of computeCheckInBadgeMap(
+            fallbackOwnCheckIns,
+            birthday
+          )) {
             nextMap[checkInId] = [...list]
           }
         }
@@ -450,7 +472,7 @@ export default function App() {
         feedBadgeInFlightRef.current = false
       }
     },
-    [session?.user?.id]
+    [session?.user?.id, birthday]
   )
 
   useEffect(() => {
@@ -464,8 +486,9 @@ export default function App() {
       followingCount: followingIds.length,
       reactionsGivenCount: myReactionsGivenCount,
       commentsGivenCount: myCommentsGivenCount,
+      birthday,
     })
-  }, [myCheckIns, followingIds.length, myReactionsGivenCount, myCommentsGivenCount])
+  }, [myCheckIns, followingIds.length, myReactionsGivenCount, myCommentsGivenCount, birthday])
 
   const waitingForFollowing = feedTab === 'following' && !followingLoaded
   const followsNobody = feedTab === 'following' && followingLoaded && followingIds.length === 0
@@ -1489,6 +1512,7 @@ export default function App() {
                 ownCheckIns={isViewingOwnProfile ? myCheckIns : undefined}
                 reactionsGivenCount={isViewingOwnProfile ? myReactionsGivenCount : undefined}
                 commentsGivenCount={isViewingOwnProfile ? myCommentsGivenCount : undefined}
+                birthday={isViewingOwnProfile ? birthday : null}
                 onRefreshBadgeContext={() => refreshBadgeContext(session.user.id)}
                 followingIds={followingIds}
                 onFollowChange={() => {

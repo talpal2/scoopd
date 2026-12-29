@@ -1,8 +1,12 @@
+import { BIRTHDAY_BADGE_ID, isBirthdayOn } from './birthday'
 import { getCheckInStyles, getFlavorSummary } from './flavorBreakdown'
 import { getFlavorNames, isOddFlavor, isPlainVanilla } from './flavorKinds'
+import { HOLIDAYS, isSoon } from './holidays'
 
 // Shown as "???" until they are earned
 export const SECRET_CATEGORY = 'Secret Scoops'
+
+const HOLIDAY_CATEGORY = 'Holidays'
 
 export const BADGE_CATEGORIES = [
   'Scoop Volume Milestones',
@@ -11,6 +15,7 @@ export const BADGE_CATEGORIES = [
   'Flavor & Combo Creativity',
   'Travel, Cities & Countries',
   'Seasons & Outings',
+  HOLIDAY_CATEGORY,
   'Social & Community Badges',
   SECRET_CATEGORY,
   'Photos',
@@ -633,6 +638,37 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ checkIns }) => maxShopsInOneDay(checkIns),
   }),
 
+  makeStandaloneBadge({
+    id: BIRTHDAY_BADGE_ID,
+    name: "Happy Scoop'day!",
+    description: 'Log a scoop on your birthday',
+    category: HOLIDAY_CATEGORY,
+    emoji: '🎂',
+    target: 1,
+    getCurrent: ({ checkIns, birthday }) =>
+      countByPredicate(checkIns, (c) => {
+        const info = getLocalHourAndDay(c)
+        return info ? isBirthdayOn(info.date, birthday) : false
+      }),
+    canSuggest: ({ birthday }) => isSoon((date) => isBirthdayOn(date, birthday)),
+  }),
+  ...HOLIDAYS.map((holiday) =>
+    makeStandaloneBadge({
+      id: holiday.id,
+      name: holiday.name,
+      description: holiday.description,
+      category: HOLIDAY_CATEGORY,
+      emoji: holiday.emoji,
+      target: 1,
+      getCurrent: ({ checkIns }) =>
+        countByPredicate(checkIns, (c) => {
+          const info = getLocalHourAndDay(c)
+          return info ? holiday.isOnDay(info.date) : false
+        }),
+      canSuggest: () => isSoon(holiday.isOnDay),
+    })
+  ),
+
   makeTieredBadge({
     id: 'social_circle_track',
     category: 'Social & Community Badges',
@@ -811,6 +847,8 @@ export function evaluateBadges(context) {
     followingCount: Number(context?.followingCount || 0),
     reactionsGivenCount: Number(context?.reactionsGivenCount || 0),
     commentsGivenCount: Number(context?.commentsGivenCount || 0),
+    // Only known for your own badges
+    birthday: context?.birthday || null,
   }
 
   return BADGE_DEFINITIONS.map((badge) => {
@@ -818,6 +856,7 @@ export function evaluateBadges(context) {
     return {
       ...badge,
       ...result,
+      isSuggested: badge.canSuggest?.(safeCtx) ?? true,
     }
   })
 }
@@ -827,13 +866,16 @@ export function evaluateBadges(context) {
  * aren't all alike. Takes what `evaluateBadges` returns. Secret badges are never included.
  */
 export function getBadgesWithinReach(badges = [], limit = 3) {
-  const closeness = ({ progress, target }) =>
+  const closeness = ({ category, progress, target }) => {
+    // A holiday is only suggested the week before, so it goes first while there's time
+    if (category === HOLIDAY_CATEGORY) return 1
     // One more scoop is all it takes, even though the progress is still 0
-    target === 1 ? 0.5 : progress / target
+    return target === 1 ? 0.5 : progress / target
+  }
 
   const candidates = badges
     .filter((badge) => !badge.isMaxTier && badge.category !== SECRET_CATEGORY)
-    .filter((badge) => badge.canSuggest?.() ?? true)
+    .filter((badge) => badge.isSuggested)
     .sort((a, b) => closeness(b) - closeness(a) || a.target - b.target)
 
   const categories = new Set()

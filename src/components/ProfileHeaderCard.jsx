@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { formatBirthday, parseBirthday, saveBirthday } from '../lib/birthday'
 import { compressScoopImage, PHOTO_CACHE_SECONDS, removeUnusedPhoto } from '../lib/imageUtils'
 import { Camera, Check, UserCheck, UserPlus, X } from 'lucide-react'
+import BirthdayPicker from './BirthdayPicker'
 
 const BIO_MAX_LENGTH = 150
 const GO_TO_MAX_LENGTH = 80
+const NO_BIRTHDAY = { month: 0, day: 0 }
 
 export default function ProfileHeaderCard({
   userId,
   currentUserId,
   profile,
   isOwnProfile,
+  birthday = null, // Only known on your own profile
   followingIds = [],
   onFollowChange,
   onProfileUpdated,
@@ -21,6 +25,7 @@ export default function ProfileHeaderCard({
   const [displayName, setDisplayName] = useState('')
   const [bio, setBio] = useState('')
   const [goToOrder, setGoToOrder] = useState('')
+  const [pickedBirthday, setPickedBirthday] = useState(NO_BIRTHDAY)
   const [avatarUrl, setAvatarUrl] = useState('')
   const [avatarFile, setAvatarFile] = useState(null)
 
@@ -48,6 +53,10 @@ export default function ProfileHeaderCard({
   }, [profile, userId, isOwnProfile])
 
   useEffect(() => {
+    setPickedBirthday(parseBirthday(birthday) || NO_BIRTHDAY)
+  }, [birthday])
+
+  useEffect(() => {
     if (!savedBanner) return
     const timer = setTimeout(() => setSavedBanner(false), 2500)
     return () => clearTimeout(timer)
@@ -64,6 +73,7 @@ export default function ProfileHeaderCard({
     setDisplayName(profile?.display_name || '')
     setBio(profile?.bio || '')
     setGoToOrder(profile?.go_to_order || '')
+    setPickedBirthday(parseBirthday(birthday) || NO_BIRTHDAY)
     setAvatarUrl(profile?.avatar_url || '')
     setAvatarFile(null)
     setErrorMsg('')
@@ -75,6 +85,7 @@ export default function ProfileHeaderCard({
     setDisplayName(profile?.display_name || '')
     setBio(profile?.bio || '')
     setGoToOrder(profile?.go_to_order || '')
+    setPickedBirthday(parseBirthday(birthday) || NO_BIRTHDAY)
     setAvatarUrl(profile?.avatar_url || '')
     setAvatarFile(null)
     setErrorMsg('')
@@ -116,6 +127,13 @@ export default function ProfileHeaderCard({
     if (!isOwnProfile || !currentUserId || saving) return
     setErrorMsg('')
     setSavedBanner(false)
+
+    const { month, day } = pickedBirthday
+    if (Boolean(month) !== Boolean(day)) {
+      setErrorMsg('Pick both a month and a day for your birthday, or neither.')
+      return
+    }
+    const nextBirthday = month ? formatBirthday(month, day) : null
     setSaving(true)
 
     try {
@@ -147,6 +165,8 @@ export default function ProfileHeaderCard({
 
       if (updateError) throw updateError
       if (profile?.avatar_url !== nextAvatarUrl) void removeUnusedPhoto(profile?.avatar_url)
+
+      if (nextBirthday !== birthday) await saveBirthday(currentUserId, nextBirthday)
 
       setAvatarUrl(nextAvatarUrl || '')
       setAvatarFile(null)
@@ -326,6 +346,20 @@ export default function ProfileHeaderCard({
               onChange={(e) => setGoToOrder(e.target.value)}
               className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-pink-400"
             />
+          </div>
+
+          <div>
+            <span className="block text-xs font-semibold text-gray-700 mb-1">
+              Birthday (Optional)
+            </span>
+            <BirthdayPicker
+              value={pickedBirthday}
+              onChange={setPickedBirthday}
+              className="px-3.5 py-2 rounded-xl border border-gray-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-pink-400"
+            />
+            <p className="mt-1 text-[11px] leading-snug text-muted">
+              Other members can&apos;t see it, but a badge you earn that day shows on the scoop.
+            </p>
           </div>
 
           <div className="flex items-center gap-2 pt-0.5">

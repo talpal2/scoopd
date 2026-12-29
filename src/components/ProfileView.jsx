@@ -108,6 +108,7 @@ export default function ProfileView({
   ownCheckIns,
   reactionsGivenCount: propReactionsGivenCount,
   commentsGivenCount: propCommentsGivenCount,
+  birthday = null,
   onRefreshBadgeContext,
   followingIds = [],
   onFollowChange,
@@ -465,12 +466,14 @@ export default function ProfileView({
       followingCount: effectiveFollowingCount,
       reactionsGivenCount: effectiveReactionsGivenCount,
       commentsGivenCount: effectiveCommentsGivenCount,
+      birthday,
     })
   }, [
     userCheckIns,
     effectiveFollowingCount,
     effectiveReactionsGivenCount,
     effectiveCommentsGivenCount,
+    birthday,
     badgeRefreshVersion,
   ])
 
@@ -753,6 +756,7 @@ export default function ProfileView({
             currentUserId={currentUserId}
             profile={viewedProfile}
             isOwnProfile={isOwnProfile}
+            birthday={birthday}
             followingIds={followingIds}
             onFollowChange={() => {
               void loadFollows()
@@ -929,11 +933,13 @@ export default function ProfileView({
           {/* Award Badges */}
           <div ref={badgesRef} className="scroll-mt-[calc(4.5rem+env(safe-area-inset-top))]">
             <BadgesSection
+              userId={userId}
               newBadgeKeys={newBadgeKeys}
               checkIns={userCheckIns}
               followingCount={effectiveFollowingCount}
               reactionsGivenCount={effectiveReactionsGivenCount}
               commentsGivenCount={effectiveCommentsGivenCount}
+              birthday={birthday}
               refreshVersion={badgeRefreshVersion}
               showGoals={isOwnProfile && scoopsLoaded}
               unseenBadgeKeys={isOwnProfile ? unseenBadgeKeys : []}
