@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { DAIRY_FREE_NOTE, DEFAULT_TASTING_NOTES, VESSELS } from '../constants/iceCreamOptions'
 import { suggestTastingNotes } from '../lib/flavorNotes'
+import { addTypedNote, dedupeNotes, getNoteKey } from '../lib/tastingNotes'
 import { formatDistance } from '../lib/distanceUnits'
 import {
   getSpotStreet,
@@ -1483,23 +1484,15 @@ export function RatingSlider({ label, value, onChange, compact = false }) {
   )
 }
 
-/** So "dairy free" and "Dairy-Free" count as the same note */
-function getNoteKey(note) {
-  return String(note).trim().toLowerCase().replace(/[\s-]+/g, ' ')
-}
-
-function dedupeNotes(notes) {
-  return [...new Map(notes.map((note) => [getNoteKey(note), note])).values()]
-}
-
 export function TastingNotesPicker({
   flavorNames,
   selectedNotes,
   onToggleNote,
-  onAddCustomNote,
+  onChangeSelectedNotes,
+  typedNote,
+  onTypedNoteChange,
 }) {
   const [showAllNotes, setShowAllNotes] = useState(false)
-  const [customNote, setCustomNote] = useState('')
 
   const namedFlavors = flavorNames.map((name) => name.trim()).filter(Boolean)
   const flavorNotes = suggestTastingNotes(namedFlavors)
@@ -1520,18 +1513,9 @@ export function TastingNotesPicker({
     ...selectedNotes,
   ]).filter((note) => getNoteKey(note) !== dairyFreeKey)
 
-  function handleKeyDown(e) {
-    if (e.key !== 'Enter') return
-    e.preventDefault()
-    const clean = customNote.trim()
-    if (!clean) return
-    const key = getNoteKey(clean)
-    const isPicked = selectedNotes.some((note) => getNoteKey(note) === key)
-    if (!isPicked) {
-      const known = [DAIRY_FREE_NOTE, ...suggestedNotes, ...DEFAULT_TASTING_NOTES]
-      onAddCustomNote(known.find((note) => getNoteKey(note) === key) || clean)
-    }
-    setCustomNote('')
+  function addNote() {
+    onChangeSelectedNotes(addTypedNote(selectedNotes, typedNote, namedFlavors))
+    onTypedNoteChange('')
   }
 
   return (
@@ -1584,14 +1568,33 @@ export function TastingNotesPicker({
         })}
       </div>
 
-      <input
-        type="text"
-        placeholder="Add your own, then press Enter"
-        value={customNote}
-        onChange={(e) => setCustomNote(e.target.value)}
-        onKeyDown={handleKeyDown}
-        className="field"
-      />
+      <div className="relative">
+        <input
+          type="text"
+          placeholder="Add your own"
+          aria-label="Add your own tasting note"
+          value={typedNote}
+          onChange={(e) => onTypedNoteChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            // Enter would otherwise post the whole scoop
+            e.preventDefault()
+            addNote()
+          }}
+          className="field pr-20"
+        />
+        <button
+          type="button"
+          aria-label="Add tasting note"
+          disabled={!typedNote.trim()}
+          // Keeps the phone's keyboard up, to type another note
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={addNote}
+          className="btn-soft absolute right-1 top-1 h-9 px-4 text-sm"
+        >
+          Add
+        </button>
+      </div>
     </div>
   )
 }
