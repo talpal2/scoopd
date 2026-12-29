@@ -118,6 +118,8 @@ export default function ProfileView({
   onRefreshFeed,
   seenBadgeKeys = [],
   onMarkBadgesSeen,
+  badgesToShow = null,
+  onBadgesShown,
   onOpenCheckIn,
   refreshKey = 0,
   startEditing = false,
@@ -156,6 +158,8 @@ export default function ProfileView({
   const [badgeRefreshVersion, setBadgeRefreshVersion] = useState(0)
 
   const [profileTab, setProfileTab] = useState('overview')
+  const [newBadgeKeys, setNewBadgeKeys] = useState([]) // Marked "New" until you leave
+  const badgesRef = useRef(null)
   const [selectedStackBucket, setSelectedStackBucket] = useState(null)
   const [showWorldMapModal, setShowWorldMapModal] = useState(false)
   const [sortBy, setSortBy] = useState('recent')
@@ -187,6 +191,11 @@ export default function ProfileView({
   const profileSeqRef = useRef(0)
   const ownCheckInsRef = useRef(ownCheckIns)
   const followingCountRef = useRef(followingIds.length)
+  const onBadgesShownRef = useRef(onBadgesShown)
+
+  useEffect(() => {
+    onBadgesShownRef.current = onBadgesShown
+  }, [onBadgesShown])
 
   useEffect(() => {
     followingCountRef.current = followingIds.length
@@ -492,6 +501,20 @@ export default function ProfileView({
     observer.observe(marker)
     return () => observer.disconnect()
   }, [])
+
+  // From the new badge pop-up or the bell: go to Award Badges once the profile is showing
+  useEffect(() => {
+    if (!badgesToShow || loadingProfile || !scoopsLoaded) return undefined
+    setProfileTab('overview')
+    // A moment later, because opening the profile starts it at the top
+    const timer = window.setTimeout(() => {
+      const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      badgesRef.current?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' })
+      setNewBadgeKeys(badgesToShow.newKeys)
+      onBadgesShownRef.current?.()
+    }, 150)
+    return () => window.clearTimeout(timer)
+  }, [badgesToShow, loadingProfile, scoopsLoaded])
 
   function handleOpenScoop(item) {
     // The app already knows the badges on your own scoops
@@ -904,16 +927,19 @@ export default function ProfileView({
           </section>
 
           {/* Award Badges */}
-          <BadgesSection
-            checkIns={userCheckIns}
-            followingCount={effectiveFollowingCount}
-            reactionsGivenCount={effectiveReactionsGivenCount}
-            commentsGivenCount={effectiveCommentsGivenCount}
-            refreshVersion={badgeRefreshVersion}
-            showGoals={isOwnProfile && scoopsLoaded}
-            unseenBadgeKeys={isOwnProfile ? unseenBadgeKeys : []}
-            onMarkBadgesSeen={isOwnProfile ? onMarkBadgesSeen : undefined}
-          />
+          <div ref={badgesRef} className="scroll-mt-[calc(4.5rem+env(safe-area-inset-top))]">
+            <BadgesSection
+              newBadgeKeys={newBadgeKeys}
+              checkIns={userCheckIns}
+              followingCount={effectiveFollowingCount}
+              reactionsGivenCount={effectiveReactionsGivenCount}
+              commentsGivenCount={effectiveCommentsGivenCount}
+              refreshVersion={badgeRefreshVersion}
+              showGoals={isOwnProfile && scoopsLoaded}
+              unseenBadgeKeys={isOwnProfile ? unseenBadgeKeys : []}
+              onMarkBadgesSeen={isOwnProfile ? onMarkBadgesSeen : undefined}
+            />
+          </div>
 
           {isOwnProfile && onShowTour && (
             <div className="text-center">

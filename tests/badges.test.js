@@ -6,6 +6,7 @@ import {
   BADGE_DEFINITIONS,
   detectNewBadgeUnlocks,
   evaluateBadges,
+  getBadgeAtLevel,
   getBadgesWithinReach,
   getBadgeUnlockKey,
   SECRET_CATEGORY,
@@ -340,5 +341,26 @@ describe('the scoop a badge is shown on', () => {
       badges.map((badge) => `${scoopId} ${badge.id} ${badge.tierLevel}`)
     )
     expect(shown.sort()).toEqual(expected.sort())
+  })
+})
+
+describe('Badges on other members’ scoops', () => {
+  it('say what the level they earned takes', () => {
+    expect(getBadgeAtLevel('scoop_volume_track', 1).description).toBe('Log your very first check-in')
+    expect(getBadgeAtLevel('scoop_volume_track', 3).description).toBe('Log 25 scoops')
+    expect(getBadgeAtLevel('cake_cone_purist', 1).description).toBe('Log 5 scoops in a cake cone')
+  })
+
+  it('have wording for every badge and level', () => {
+    for (const badge of BADGE_DEFINITIONS) {
+      for (let level = 1; level <= badge.totalTiers; level += 1) {
+        const { name, description, emoji } = getBadgeAtLevel(badge.id, level)
+        expect(name && description && emoji, `${badge.id} ${level}`).toBeTruthy()
+      }
+    }
+  })
+
+  it('fall back to what was saved when the badge is gone', () => {
+    expect(getBadgeAtLevel('no_such_badge', 1)).toBeNull()
   })
 })

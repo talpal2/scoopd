@@ -16,6 +16,7 @@ export default function BadgesSection({
   refreshVersion = 0,
   showGoals = false,
   unseenBadgeKeys = [],
+  newBadgeKeys = [],
   onMarkBadgesSeen,
 }) {
   const [selectedCategory, setSelectedCategory] = useState('All')
@@ -53,10 +54,11 @@ export default function BadgesSection({
   const showSecrets = lockedSecrets.length > 0 && selectedCategory === SECRET_CATEGORY
 
   const filteredBadges = useMemo(() => {
-    return unlockedBadges.filter(
-      (badge) => selectedCategory === 'All' || badge.category === selectedCategory
-    )
-  }, [unlockedBadges, selectedCategory])
+    const isJustEarned = (badge) => newBadgeKeys.includes(getBadgeUnlockKey(badge))
+    return unlockedBadges
+      .filter((badge) => selectedCategory === 'All' || badge.category === selectedCategory)
+      .sort((a, b) => isJustEarned(b) - isJustEarned(a))
+  }, [unlockedBadges, selectedCategory, newBadgeKeys])
 
   useEffect(() => {
     if (!onMarkBadgesSeen || unseenSet.size === 0) return
@@ -142,7 +144,7 @@ export default function BadgesSection({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {filteredBadges.map((badge) => {
             const unlockKey = getBadgeUnlockKey(badge)
-            const isNew = unseenSet.has(unlockKey)
+            const isNew = unseenSet.has(unlockKey) || newBadgeKeys.includes(unlockKey)
 
             return (
               <div
