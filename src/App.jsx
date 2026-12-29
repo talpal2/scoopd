@@ -257,7 +257,7 @@ export default function App() {
   const [recoveryEmail, setRecoveryEmail] = useState('')
   const [recoverySubmitting, setRecoverySubmitting] = useState(false)
   const [recoveryError, setRecoveryError] = useState('')
-  const [recoveryStatus, setRecoveryStatus] = useState('')
+  const [recoveryEmailSent, setRecoveryEmailSent] = useState(false)
   const [recoveredUsername, setRecoveredUsername] = useState('')
 
   const [isPasswordRecoveryMode, setIsPasswordRecoveryMode] = useState(false)
@@ -1004,7 +1004,7 @@ export default function App() {
 
     setRecoverySubmitting(true)
     setRecoveryError('')
-    setRecoveryStatus('')
+    setRecoveryEmailSent(false)
     setRecoveredUsername('')
 
     try {
@@ -1024,9 +1024,7 @@ export default function App() {
       if (error) throw error
 
       setEmail(cleanEmail)
-      setRecoveryStatus(
-        'If an account exists for that email, we sent a password recovery link. Check your inbox (and spam folder).'
-      )
+      setRecoveryEmailSent(true)
     } catch (err) {
       setRecoveryError(err.message || 'Could not send recovery email.')
     } finally {
@@ -1135,9 +1133,16 @@ export default function App() {
               {recoveryError}
             </p>
           )}
-          {recoveryStatus && (
+          {recoveryEmailSent && (
             <div role="status" className="notice-success space-y-1">
-              <p>{recoveryStatus}</p>
+              <p className="text-base font-bold">Check your spam folder!</p>
+              <p>
+                Our reset emails often land there. Look for "Reset your Scoop'd password" from
+                Scoop'd!
+              </p>
+              <p>
+                If there's an account for that email, the link should arrive in a few minutes.
+              </p>
               {recoveredUsername && (
                 <p className="font-semibold">Username on file: @{recoveredUsername}</p>
               )}
@@ -1168,7 +1173,7 @@ export default function App() {
             onClick={() => {
               setShowRecoveryForm(false)
               setRecoveryError('')
-              setRecoveryStatus('')
+              setRecoveryEmailSent(false)
               setRecoveredUsername('')
             }}
             className="btn-text py-1 text-[15px]"
@@ -1238,7 +1243,7 @@ export default function App() {
                 setShowRecoveryForm(true)
                 setRecoveryEmail(email)
                 setRecoveryError('')
-                setRecoveryStatus('')
+                setRecoveryEmailSent(false)
                 setRecoveredUsername('')
                 setAuthError('')
               }}
