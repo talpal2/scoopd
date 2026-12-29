@@ -24,10 +24,34 @@ import {
   RotateCcw,
   Home,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
 } from 'lucide-react'
 import { rememberMyLocation } from '../lib/myLocation'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
+
+const SHOP_CHECK_IN_SELECT = `
+  *,
+  profiles (username, display_name, avatar_url),
+  flavors!inner (
+    id,
+    name,
+    base_style,
+    maker_id,
+    makers (id, parent_maker_id, name, address, type, city, country, lat, lng)
+  )
+`
+
+function fetchShopCheckIns(makerIds) {
+  return fetchAllRows(() =>
+    supabase
+      .from('check_ins')
+      .select(SHOP_CHECK_IN_SELECT)
+      .in('flavors.maker_id', makerIds)
+      .order('created_at', { ascending: false })
+      .order('id')
+  )
+}
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -82,6 +106,8 @@ export default function ParlorDetailModal({
   onClose,
   onSelectUser,
   onLogAtParlor,
+  onOpenCheckIn,
+  refreshKey = 0,
 }) {
   const makerFromProp = checkIn?.flavors?.makers || {}
   const openedFromAtHomeCheckIn = isCheckInAtHome(checkIn)
@@ -214,24 +240,7 @@ export default function ParlorDetailModal({
             groupIds = Array.from(new Set(familyRows.map((m) => m.id).filter(Boolean)))
           }
 
-          const { data: rows, error: rowsError } = await fetchAllRows(() =>
-            supabase
-              .from('check_ins')
-              .select(`
-                *,
-                profiles (username, display_name, avatar_url),
-                flavors!inner (
-                  id,
-                  name,
-                  base_style,
-                  maker_id,
-                  makers (id, parent_maker_id, name, address, type, city, country, lat, lng)
-                )
-              `)
-              .in('flavors.maker_id', groupIds)
-              .order('created_at', { ascending: false })
-              .order('id')
-          )
+          const { data: rows, error: rowsError } = await fetchShopCheckIns(groupIds)
 
           if (rowsError) throw rowsError
 
@@ -312,6 +321,22 @@ export default function ParlorDetailModal({
       active = false
     }
   }, [checkIn, initialMakerId, initialCanShowMap, openedFromAtHomeCheckIn])
+
+  // After a scoop opened from here is edited, deleted or reacted to, load only the scoops
+  // again, so the page keeps its place and the map stays put
+  const shownRefreshKeyRef = useRef(refreshKey)
+  useEffect(() => {
+    if (shownRefreshKeyRef.current === refreshKey) return
+    shownRefreshKeyRef.current = refreshKey
+    const makerIds =
+      relatedMakers.length > 0
+        ? relatedMakers.map((m) => m.id)
+        : [makerDetails.id].filter(Boolean)
+    if (makerIds.length === 0) return
+    void fetchShopCheckIns(makerIds).then(({ data, error }) => {
+      if (!error && Array.isArray(data)) setAllGroupCheckIns(data)
+    })
+  }, [refreshKey, relatedMakers, makerDetails.id])
 
   const hasMultipleLocations = relatedMakers.length > 1
 
@@ -581,6 +606,11 @@ export default function ParlorDetailModal({
       : openedFromAtHomeCheckIn
         ? `Logged under ${SCOOPD_AT_HOME_LABEL}`
         : formattedAddress || 'No street address on file yet'
+
+  function handleRowClick(e, row) {
+    if (e.target.closest('button, a')) return
+    onOpenCheckIn?.(row)
+  }
 
   const displayedRows = showAllCheckIns ? visibleCheckIns : visibleCheckIns.slice(0, 5)
   const branchLocations = relatedMakers.filter((m) => m.address || m.city)
@@ -865,7 +895,11 @@ export default function ParlorDetailModal({
                     : ''
 
                 return (
-                  <div key={row.id} className="space-y-0.5 py-2.5">
+                  <div
+                    key={row.id}
+                    onClick={(e) => handleRowClick(e, row)}
+                    className="cursor-pointer space-y-0.5 py-2.5"
+                  >
                     <div className="flex items-start justify-between gap-3">
                       <p className="min-w-0 text-[15px] leading-snug text-ink">
                         <button
@@ -888,6 +922,14 @@ export default function ParlorDetailModal({
                         {isIndividual && (
                           <span className="text-[13px] font-normal text-muted">avg</span>
                         )}
+                        <button
+                          type="button"
+                          aria-label={`Open @${row.profiles?.username || 'scooper'}'s scoop`}
+                          onClick={() => onOpenCheckIn?.(row)}
+                          className="-my-1.5 -mr-2 rounded-full p-1.5 text-muted transition hover:bg-cream hover:text-ink"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
                       </span>
                     </div>
                     {row.comment && <p className="text-sm text-ink">{row.comment}</p>}

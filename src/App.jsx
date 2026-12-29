@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { isCheckInAtHome } from './lib/checkInPlace'
 import { readStoredSession, supabase } from './lib/supabase'
 import { getSignUpErrorMessage } from './lib/signUpError'
 import { fetchAllByIds, fetchAllRows, MAX_ROWS_PER_REQUEST } from './lib/fetchAll'
@@ -100,6 +101,20 @@ const OWN_BADGE_CHECK_IN_SELECT = `
     makers (id, parent_maker_id, name, address, type, city, country, lat, lng)
   )
 `
+
+// A badge saved in `user_badges`, as the cards show it
+function toCardBadge(row) {
+  return {
+    id: row.badge_id,
+    key: row.badge_key,
+    name: row.name,
+    emoji: row.emoji,
+    tierLevel: row.tier_level,
+    category: row.category,
+    // The wording for the level they earned, not for the viewer's own level
+    ...getBadgeAtLevel(row.badge_id, row.tier_level),
+  }
+}
 
 function getSeenBadgesStorageKey(userId) {
   return `scoopd_seen_badges_${userId}`
@@ -453,16 +468,7 @@ export default function App() {
               if (!cid) continue
               nextMap[cid] ??= []
               if (!nextMap[cid].some((b) => b.key === row.badge_key)) {
-                nextMap[cid].push({
-                  id: row.badge_id,
-                  key: row.badge_key,
-                  name: row.name,
-                  emoji: row.emoji,
-                  tierLevel: row.tier_level,
-                  category: row.category,
-                  // The wording for the level they earned, not for the viewer's own level
-                  ...getBadgeAtLevel(row.badge_id, row.tier_level),
-                })
+                nextMap[cid].push(toCardBadge(row))
               }
             }
           }
@@ -829,8 +835,45 @@ export default function App() {
       .maybeSingle()
     if (error || !data) return Boolean(preview)
     // Leave it closed if it was closed while loading
-    setOpenedScoop((prev) => (preview && prev?.id !== checkInId ? prev : withBadges(data)))
+    setOpenedScoop((prev) => {
+      if (preview && prev?.id !== checkInId) return prev
+      // Badges can arrive before the rest of the scoop
+      if (!badges && prev?.id === checkInId && prev.earned_badges) {
+        return { ...data, earned_badges: prev.earned_badges }
+      }
+      return withBadges(data)
+    })
     return true
+  }, [])
+
+  // Opens a scoop from a shop's page, on top of it. The scoop can be anyone's, so its badges
+  // may not be loaded here.
+  const handleOpenShopScoop = useCallback(
+    async (row) => {
+      void handleOpenCheckIn(row.id, undefined, { ...row, check_in_tags: [] })
+      if (row.user_id === session?.user?.id) return
+
+      const { data } = await supabase
+        .from('user_badges')
+        .select('badge_key, badge_id, tier_level, name, emoji, category')
+        .eq('unlocked_checkin_id', row.id)
+        .order('id')
+      if (!data?.length) return
+      const badges = data.map(toCardBadge)
+      setOpenedScoop((prev) => (prev?.id === row.id ? { ...prev, earned_badges: badges } : prev))
+    },
+    [handleOpenCheckIn, session?.user?.id]
+  )
+
+  // Going back to the shop a scoop was opened from only closes the scoop
+  const handleSelectShop = useCallback((target) => {
+    setSelectedCheckInForParlor((prev) =>
+      prev &&
+      prev.flavors?.maker_id === target.flavors?.maker_id &&
+      isCheckInAtHome(prev) === isCheckInAtHome(target)
+        ? prev
+        : target
+    )
   }, [])
 
   const phoneNotifications = usePhoneNotifications(session?.user?.id)
@@ -1614,16 +1657,19 @@ export default function App() {
           onUpdated={() => void refreshOpenedScoop(openedScoop.id)}
           onEdit={(target) => setEditingCheckIn(target)}
           onSelectUser={handleOpenUserProfile}
-          onSelectParlorDetail={(target) => setSelectedCheckInForParlor(target)}
+          onSelectParlorDetail={handleSelectShop}
         />
       )}
 
       {selectedCheckInForParlor && (
         <Suspense fallback={null}>
           <ParlorDetailModal
+            key={selectedCheckInForParlor.id}
             checkIn={selectedCheckInForParlor}
             onClose={() => setSelectedCheckInForParlor(null)}
             onSelectUser={handleOpenUserProfile}
+            onOpenCheckIn={handleOpenShopScoop}
+            refreshKey={refreshKey}
             onLogAtParlor={(parlor) => {
               setPrefilledMakerName(parlor.name || '')
               setSelectedParlor(parlor)
@@ -1655,7 +1701,11 @@ export default function App() {
             item={editingCheckIn}
             userId={session.user.id}
             onClose={() => setEditingCheckIn(null)}
-            onSaved={refreshFeedFromTop}
+            onSaved={() => {
+              // Keep the shop's page behind the edited scoop up to date
+              if (selectedCheckInForParlor) setRefreshKey((k) => k + 1)
+              return refreshFeedFromTop()
+            }}
           />
         </Suspense>
       )}
