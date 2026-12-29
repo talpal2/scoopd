@@ -423,6 +423,10 @@ export const WRONG_LISTINGS = [
   { name: 'sprinkles ice cream', street: '37 George St', city: 'Hackensack', state: 'NJ' },
   { name: 'Sweetie', street: '9104 3rd Ave', city: 'Brooklyn', state: 'NY' },
   { name: 'Froze N Roll', street: '2171 Utica Ave', city: 'Brooklyn', state: 'NY' },
+  { name: 'Sundae School Ice Cream', street: '210 Main St', city: 'Orleans', state: 'MA' },
+  { name: "Aunties' Ice Cream Parlor", street: '671 Main St', city: 'Dennis Port', state: 'MA' },
+  { name: "Kate's Fried Seafood & Ice Cream", street: "284 Paine's Creek Rd", city: 'Brewster', state: 'MA' },
+  { name: "Krista K's Ice Cream", street: '882 Main St', city: 'West Dennis', state: 'MA' },
   { name: "Rita's Italian Ice & Frozen Custard", street: '2802 White Oak Dr', city: 'Houston', state: 'TX' },
   // Not shops: meat markets, a bakery, a restaurant, suppliers and an office
   { name: 'Double Rainbow Gourmet Ice Creams', street: '275 S Van Ness Ave', city: 'San Francisco', state: 'CA' },
