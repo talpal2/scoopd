@@ -82,9 +82,9 @@ const COUNTING_BADGES = [
   ],
   ['parlor_regular', [5], (n) => ({ checkIns: makeScoops(n, () => ({ shop: { id: 'same' } })) })],
   ['local_scout', [10], (n) => ({ checkIns: makeScoops(n, (i) => ({ shop: { id: `shop-${i}` } })) })],
-  ['social_circle_track', [3, 10], (n) => ({ followingCount: n })],
-  ['hype_scooper', [25], (n) => ({ reactionsGivenCount: n })],
-  ['flavor_conversationalist', [15], (n) => ({ commentsGivenCount: n })],
+  ['social_circle_track', [3, 6, 10, 20, 40], (n) => ({ followingCount: n })],
+  ['hype_scooper', [5, 25, 75, 150], (n) => ({ reactionsGivenCount: n })],
+  ['flavor_conversationalist', [3, 15, 40, 100], (n) => ({ commentsGivenCount: n })],
   [
     'better_together',
     [5],
