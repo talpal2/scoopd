@@ -546,14 +546,16 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ checkIns }) =>
       countByPredicate(checkIns, (c) => getFlavorNames(c).some(isOddFlavor)),
   }),
-  makeStandaloneBadge({
+  makeTieredBadge({
     id: 'creature_of_habit',
-    name: 'Creature of Habit',
-    description: 'Log the same flavor 5 times',
     category: 'Flavor & Combo Creativity',
-    emoji: '🔁',
-    target: 5,
     getCurrent: ({ checkIns }) => maxTimesSameFlavor(checkIns),
+    tiers: [
+      { name: 'Creature of Habit', description: 'Log the same flavor 5 times', emoji: '🔁', target: 5 },
+      { name: 'Same Scoop, Different Day', description: 'Log the same flavor 10 times', emoji: '📅', target: 10 },
+      { name: 'Going Steady', description: 'Log the same flavor 25 times', emoji: '💞', target: 25 },
+      { name: 'Happily Ever Flavor', description: 'Log the same flavor 50 times', emoji: '💍', target: 50 },
+    ],
   }),
 
   makeTieredBadge({
@@ -586,14 +588,16 @@ export const BADGE_DEFINITIONS = [
       { name: 'Rocky Road Warrior', description: 'Log scoops in 50 different cities', emoji: '🗺️', target: 50 },
     ],
   }),
-  makeStandaloneBadge({
+  makeTieredBadge({
     id: 'parlor_regular',
-    name: 'The Usual, Please',
-    description: 'Visit the same shop or brand 5+ times',
     category: 'Travel, Cities & Countries',
-    emoji: '🏪',
-    target: 5,
     getCurrent: ({ checkIns }) => maxVisitsToSameMaker(checkIns),
+    tiers: [
+      { name: 'The Usual, Please', description: 'Log 5 scoops at the same shop or brand', emoji: '🏪', target: 5 },
+      { name: 'They Know My Order', description: 'Log 10 scoops at the same shop or brand', emoji: '👋', target: 10 },
+      { name: 'Part of the Furniture', description: 'Log 25 scoops at the same shop or brand', emoji: '🪑', target: 25 },
+      { name: 'Basically Own the Place', description: 'Log 50 scoops at the same shop or brand', emoji: '🔑', target: 50 },
+    ],
   }),
   makeStandaloneBadge({
     id: 'local_scout',

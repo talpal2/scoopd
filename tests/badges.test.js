@@ -80,7 +80,7 @@ const COUNTING_BADGES = [
     [3, 10, 25, 50],
     (n) => ({ checkIns: makeScoops(n, (i) => ({ shop: { id: i, city: `City ${i}` } })) }),
   ],
-  ['parlor_regular', [5], (n) => ({ checkIns: makeScoops(n, () => ({ shop: { id: 'same' } })) })],
+  ['parlor_regular', [5, 10, 25, 50], (n) => ({ checkIns: makeScoops(n, () => ({ shop: { id: 'same' } })) })],
   ['local_scout', [10], (n) => ({ checkIns: makeScoops(n, (i) => ({ shop: { id: `shop-${i}` } })) })],
   ['social_circle_track', [3, 6, 10, 20, 40], (n) => ({ followingCount: n })],
   ['hype_scooper', [5, 25, 75, 150], (n) => ({ reactionsGivenCount: n })],
@@ -107,7 +107,7 @@ const COUNTING_BADGES = [
     (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'French Vanilla' })) }),
   ],
   ['odd_flavor', [1], (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'Sweet Corn' })) })],
-  ['creature_of_habit', [5], (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'Mint' })) })],
+  ['creature_of_habit', [5, 10, 25, 50], (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'Mint' })) })],
   [
     'four_seasons',
     [4],
