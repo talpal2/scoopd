@@ -6,6 +6,7 @@ import { forgetMyLocation } from './lib/myLocation'
 import { clearSavedCopies, readSavedCopy, writeSavedCopy } from './lib/savedCopy'
 import { preloadable } from './lib/preloadable'
 import AuthScreen, { AuthField } from './components/AuthScreen'
+import BirthdayPicker from './components/BirthdayPicker'
 import ScoopCard from './components/ScoopCard'
 import NewBadgesBanner from './components/NewBadgesBanner'
 import NotificationsMenu from './components/NotificationsMenu'
@@ -23,7 +24,7 @@ import {
   getBadgeAtLevel,
   getBadgeUnlockKey,
 } from './lib/badges'
-import { getBirthday } from './lib/birthday'
+import { formatBirthday, getBirthday } from './lib/birthday'
 import {
   computeCheckInBadgeMap,
   syncUserBadgesToSupabase,
@@ -248,6 +249,7 @@ export default function App() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [username, setUsername] = useState('')
+  const [signUpBirthday, setSignUpBirthday] = useState({ month: 0, day: 0 })
   const [authError, setAuthError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -947,6 +949,10 @@ export default function App() {
       if (isSignUp) {
         const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '')
         if (!cleanUsername) throw new Error('Please choose a username (letters, numbers, underscores).')
+        const { month, day } = signUpBirthday
+        if (Boolean(month) !== Boolean(day)) {
+          throw new Error('Pick both a month and a day for your birthday, or neither.')
+        }
 
         const { error } = await supabase.auth.signUp({
           email,
@@ -955,6 +961,7 @@ export default function App() {
             data: {
               username: cleanUsername,
               display_name: username.trim(),
+              ...(month ? { birthday: formatBirthday(month, day) } : {}),
             },
           },
         })
@@ -1201,6 +1208,20 @@ export default function App() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
+          {isSignUp && (
+            <div>
+              <span className="field-label mb-1.5">Birthday (optional) 🎂</span>
+              <BirthdayPicker
+                value={signUpBirthday}
+                onChange={setSignUpBirthday}
+                className="field h-12 bg-white shadow-xs"
+              />
+              <p className="mt-1.5 text-[13px] leading-snug text-muted">
+                There&apos;s a badge for that day. Other members can&apos;t see your birthday, but a
+                badge you earn that day shows on the scoop.
+              </p>
+            </div>
+          )}
 
           <button
             type="submit"
