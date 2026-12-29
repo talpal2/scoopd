@@ -172,7 +172,7 @@ begin
     if not found then return null; end if;
   end if;
 
-  select '@' || coalesce(nullif(p.username, ''), nullif(p.display_name, ''), 'scooper')
+  select coalesce(nullif(trim(p.display_name), ''), '@' || nullif(p.username, ''))
     into actor_name from public.profiles p where p.id = actor;
   actor_name := coalesce(actor_name, 'Someone');
 
