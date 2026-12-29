@@ -107,7 +107,7 @@ const COUNTING_BADGES = [
     (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'French Vanilla' })) }),
   ],
   ['odd_flavor', [1], (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'Sweet Corn' })) })],
-  ['creature_of_habit', [5], (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'Mint' })) })],
+  ['creature_of_habit', [5, 10, 25, 50], (n) => ({ checkIns: makeScoops(n, () => ({ flavor: 'Mint' })) })],
   [
     'four_seasons',
     [4],

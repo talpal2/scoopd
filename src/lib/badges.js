@@ -546,14 +546,16 @@ export const BADGE_DEFINITIONS = [
     getCurrent: ({ checkIns }) =>
       countByPredicate(checkIns, (c) => getFlavorNames(c).some(isOddFlavor)),
   }),
-  makeStandaloneBadge({
+  makeTieredBadge({
     id: 'creature_of_habit',
-    name: 'Creature of Habit',
-    description: 'Log the same flavor 5 times',
     category: 'Flavor & Combo Creativity',
-    emoji: '🔁',
-    target: 5,
     getCurrent: ({ checkIns }) => maxTimesSameFlavor(checkIns),
+    tiers: [
+      { name: 'Creature of Habit', description: 'Log the same flavor 5 times', emoji: '🔁', target: 5 },
+      { name: 'Same Scoop, Different Day', description: 'Log the same flavor 10 times', emoji: '📅', target: 10 },
+      { name: 'Going Steady', description: 'Log the same flavor 25 times', emoji: '💞', target: 25 },
+      { name: 'Happily Ever Flavor', description: 'Log the same flavor 50 times', emoji: '💍', target: 50 },
+    ],
   }),
 
   makeTieredBadge({
