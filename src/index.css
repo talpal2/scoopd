@@ -157,6 +157,16 @@
   }
 }
 
+/* The refresh ring keeps turning with reduced motion too: it is the only sign of loading */
+.pull-spin {
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 @keyframes fade-in {
   from {
     opacity: 0;

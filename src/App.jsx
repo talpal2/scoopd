@@ -9,6 +9,7 @@ import AuthScreen, { AuthField } from './components/AuthScreen'
 import ScoopCard from './components/ScoopCard'
 import NotificationsMenu from './components/NotificationsMenu'
 import ProfileSettingsMenu from './components/ProfileSettingsMenu'
+import PullToRefresh from './components/PullToRefresh'
 import NotificationPrompt from './components/NotificationPrompt'
 import GettingStartedCard from './components/GettingStartedCard'
 import WalkthroughTour, { TOUR_STOPS, WalkthroughWelcome } from './components/WalkthroughTour'
@@ -33,7 +34,6 @@ import {
   Loader2,
   Award,
   X,
-  RefreshCw,
 } from 'lucide-react'
 import { Analytics } from '@vercel/analytics/react'
 
@@ -62,7 +62,6 @@ async function preloadScreens() {
 }
 
 const FEED_PAGE_SIZE = 25
-const PULL_THRESHOLD = 72
 
 const TAB_TITLES = { feed: 'Feed', nearby: 'Nearby', friends: 'Friends', profile: 'Profile' }
 
@@ -215,10 +214,7 @@ export default function App() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreCheckIns, setHasMoreCheckIns] = useState(true)
 
-  const [refreshing, setRefreshing] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
-  const [pullDistance, setPullDistance] = useState(0)
-  const pullStartYRef = useRef(null)
 
   const [followingIds, setFollowingIds] = useState([])
   const [followingLoaded, setFollowingLoaded] = useState(false)
@@ -776,45 +772,14 @@ export default function App() {
   }, [session?.user?.id, feedTab, followingIds, refreshBadgeContext, showFeed])
 
   const handleGlobalRefresh = useCallback(async () => {
-    if (refreshing || !session?.user?.id) return
-    setRefreshing(true)
-    try {
-      setRefreshKey((k) => k + 1)
-      await Promise.allSettled([
-        Promise.resolve(refreshFeedFromTop()),
-        fetchProfile(session.user.id),
-        fetchFollowing(session.user.id),
-      ])
-    } finally {
-      window.setTimeout(() => setRefreshing(false), 300)
-    }
-  }, [refreshing, session?.user?.id, refreshFeedFromTop, fetchProfile, fetchFollowing])
-
-  function handleTouchStart(e) {
-    if (window.scrollY > 0 || refreshing) return
-    if (e.target?.closest?.('[role="dialog"], .fixed.inset-0')) return
-    pullStartYRef.current = e.touches[0].clientY
-  }
-
-  function handleTouchMove(e) {
-    if (pullStartYRef.current === null || refreshing) return
-    const delta = e.touches[0].clientY - pullStartYRef.current
-    if (delta <= 0 || window.scrollY > 0) {
-      setPullDistance(0)
-      return
-    }
-    setPullDistance(Math.min(110, delta * 0.5))
-  }
-
-  function handleTouchEnd() {
-    if (pullStartYRef.current === null) return
-    const shouldRefresh = pullDistance >= PULL_THRESHOLD
-    pullStartYRef.current = null
-    setPullDistance(0)
-    if (shouldRefresh) {
-      void handleGlobalRefresh()
-    }
-  }
+    if (!session?.user?.id) return
+    setRefreshKey((k) => k + 1)
+    await Promise.allSettled([
+      refreshFeedFromTop(),
+      fetchProfile(session.user.id),
+      fetchFollowing(session.user.id),
+    ])
+  }, [session?.user?.id, refreshFeedFromTop, fetchProfile, fetchFollowing])
 
   const handleOpenUserProfile = useCallback(
     (targetUserId) => {
@@ -1352,31 +1317,9 @@ export default function App() {
         </div>
       </header>
 
-      <main
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchEnd}
-        className="max-w-lg mx-auto px-3 pt-1 pb-4 space-y-3"
-      >
-        {(pullDistance > 8 || refreshing) && (
-          <div
-            className="flex items-center justify-center overflow-hidden transition-all duration-150"
-            style={{ height: refreshing ? 40 : Math.min(48, pullDistance * 0.6) }}
-          >
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-pink-200 shadow-xs text-[11px] font-bold text-pink-600">
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              <span>
-                {refreshing
-                  ? 'Refreshing...'
-                  : pullDistance >= PULL_THRESHOLD
-                    ? 'Release to refresh'
-                    : 'Pull to refresh'}
-              </span>
-            </div>
-          </div>
-        )}
+      <PullToRefresh onRefresh={handleGlobalRefresh} />
 
+      <main className="max-w-lg mx-auto px-3 pt-1 pb-4 space-y-3">
         {activeBadgeBanner && (
           <div className="rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 via-pink-50 to-white p-3.5 shadow-sm flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
