@@ -31,6 +31,8 @@ import {
   makerTypeNeedsAddress,
 } from '../lib/makerMatching'
 import { addTypedNote } from '../lib/tastingNotes'
+import { useWantToScoop } from '../lib/useWantToScoop'
+import { getNewInEdit } from '../lib/wantToScoop'
 import {
   ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
@@ -152,6 +154,7 @@ function buildInitialStateFromItem(item) {
 }
 
 export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
+  const { removeScooped } = useWantToScoop()
   const initialMaker = item?.flavors?.makers || null
   const initialFlavor = item?.flavors || null
   const initialAtHome = isCheckInAtHome(item)
@@ -1225,6 +1228,15 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         selectedTaggedUsers.map((u) => u.id)
       )
 
+      if (!isHomemade) {
+        void removeScooped(
+          getNewInEdit(item, {
+            shop: activeMaker,
+            flavorNames: flavorRows.map(getTidyFlavorName),
+            visitedShop: !isAtHome,
+          })
+        )
+      }
       onSaved()
       onClose()
     } catch (err) {

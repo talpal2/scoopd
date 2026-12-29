@@ -1,5 +1,5 @@
-import { normalizeForMatch } from '../components/ScoopModalShared'
 import { isSameShopName, normalizeBrandKey } from './brandMatching'
+import { normalizeForMatch } from './normalizeForMatch'
 
 const MAKER_STOP_WORDS = new Set([
   'ice',

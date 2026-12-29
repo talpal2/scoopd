@@ -15,6 +15,7 @@ import {
 import { RatingScoop } from './FlavorDisplay'
 import { ReportShopLink } from './ReportModal'
 import ShopMapLinks from './ShopMapLinks'
+import { ShopBookmark } from './WantToScoopBookmark'
 import {
   X,
   MapPin,
@@ -949,7 +950,7 @@ export default function ParlorDetailModal({
           </div>
         )}
 
-        <div className="pt-1">
+        <div className="space-y-2 pt-1">
           {onLogAtParlor && (
             <button
               type="button"
@@ -974,8 +975,9 @@ export default function ParlorDetailModal({
               <span>Log a scoop here</span>
             </button>
           )}
+          {!isHomemadeMaker && <ShopBookmark shop={makerDetails} />}
           {shouldShowMap && (
-            <div className="mt-2 text-center">
+            <div className="text-center">
               <ReportShopLink shop={makerDetails} />
             </div>
           )}

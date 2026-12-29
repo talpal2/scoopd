@@ -6,6 +6,7 @@ import { FlavorList, RatingPill } from './FlavorDisplay'
 import VesselPicture from './VesselPicture'
 import ScoopReactionButton from './ScoopReactionButton'
 import ScoopReactionsModal from './ScoopReactionsModal'
+import { ScoopBookmark } from './WantToScoopBookmark'
 import { getCheckInTags } from '../lib/checkinTags'
 import { removeUnusedPhoto } from '../lib/imageUtils'
 import {
@@ -536,6 +537,7 @@ function ScoopCard({
             {comments.length > 0 && comments.length}
           </button>
         )}
+        <ScoopBookmark item={item} currentUserId={currentUserId} />
         {scoopDateLabel && (
           <span className="ml-auto whitespace-nowrap text-[13px] text-muted">{scoopDateLabel}</span>
         )}

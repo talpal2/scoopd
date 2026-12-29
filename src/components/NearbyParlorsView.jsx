@@ -11,6 +11,7 @@ import { getMapAppFor } from "../lib/shopMaps";
 import ShopMapLinks from "./ShopMapLinks";
 import MapAppPicker from "./MapAppPicker";
 import { ReportShopLink } from "./ReportModal";
+import { ShopBookmark } from "./WantToScoopBookmark";
 
 const DEFAULT_CENTER = { lat: 40.1106, lng: -88.2073, label: "Champaign–Urbana, IL" };
 const RADIUS_OPTIONS = getDistanceUnits().radiusOptions;
@@ -546,20 +547,28 @@ export default function NearbyParlorsView({
                         {spot.distanceLabel}
                       </span>
                     )}
-                    {typeof onSelectParlor === "function" && (
-                      <button
-                        type="button"
-                        aria-label={`Log a scoop at ${spot.name}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectParlor(spot);
-                        }}
-                        className="inline-flex h-8 items-center gap-1 rounded-full bg-pink-100 pl-2.5 pr-3 text-[13px] font-bold text-pink-800 transition hover:bg-pink-200"
-                      >
-                        <Plus className="h-4 w-4" />
-                        Log
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      <ShopBookmark
+                        small
+                        // A shop has a saved entry once someone has logged there
+                        shop={{ ...spot, id: spot.scooperCount > 0 ? spot.id : null, address: spot.street }}
+                        distanceLabel={spot.distanceLabel}
+                      />
+                      {typeof onSelectParlor === "function" && (
+                        <button
+                          type="button"
+                          aria-label={`Log a scoop at ${spot.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectParlor(spot);
+                          }}
+                          className="inline-flex h-8 items-center gap-1 rounded-full bg-pink-100 pl-2.5 pr-3 text-[13px] font-bold text-pink-800 transition hover:bg-pink-200"
+                        >
+                          <Plus className="h-4 w-4" />
+                          Log
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
