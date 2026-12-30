@@ -14,16 +14,19 @@ export function signedOut() {
   })
 }
 
-/** Logs in as one of the made-up members, like 'ava' for privacy_ava@example.com. */
-export async function logIn(name) {
+/** Logs in as a made-up member by username. They all share one password. */
+export async function logInAs(username) {
   const db = signedOut()
   const { data, error } = await db.auth.signInWithPassword({
-    email: `privacy_${name}@example.com`,
+    email: `${username}@example.com`,
     password: PASSWORD,
   })
-  if (error) throw new Error(`Couldn't log in as privacy_${name}: ${error.message}`)
+  if (error) throw new Error(`Couldn't log in as ${username}: ${error.message}`)
   return { db, id: data.user.id }
 }
+
+/** Logs in as one of the privacy tests' members, like 'ava' for privacy_ava. */
+export const logIn = (name) => logInAs(`privacy_${name}`)
 
 /**
  * Says why the tests can't run at all, or null if they can. A sleeping database

@@ -1,0 +1,63 @@
+name: Robot check
+
+# A robot uses the app on a phone-sized screen, with the practice database: it logs,
+# edits and deletes a scoop, opens and closes a shop's page, and uses the Want to
+# Scoop list. Runs for every pull request, and once it's on main.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The runs share the same made-up member, so only one at a time
+concurrency:
+  group: robot-check
+  queue: max
+
+env:
+  PRACTICE_KEY: ${{ secrets.PRACTICE_KEY }}
+  PRACTICE_TESTER_PASSWORD: ${{ secrets.PRACTICE_TESTER_PASSWORD }}
+
+jobs:
+  # Separate, so a sleeping database shows as this failing and the robot as skipped,
+  # never as a broken app
+  ready:
+    name: Practice database is awake for the robot
+    # Pull requests from copies of this repository can't use the secrets
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node tests/privacy/checkReady.js
+
+  robot:
+    name: Robot uses the app
+    needs: ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run test:robot
+      # What the robot saw when it got stuck. Pictures only, of made-up data
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: robot-pictures
+          path: test-results/**/*.png
+          if-no-files-found: ignore

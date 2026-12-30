@@ -29,3 +29,6 @@ dist-ssr
 !.env.example
 
 __pycache__
+
+# Pictures from the robot check
+test-results

@@ -96,19 +96,25 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 ---
 
 ## 4. Other Known Files in the Repository
-- **Config & PWA:** `index.html`, `public/logo.svg`, `public/apple-touch-icon.png`, `public/logo-192.png`, `public/logo-512.png`, `public/manifest.webmanifest`, `public/sw.js`, `vercel.json`, `.github/workflows/keep-alive.yml`, `.github/workflows/update-shop-list.yml`, `.github/workflows/tests.yml`, `.github/workflows/privacy-tests.yml`, `vitest.config.js`, `vitest.privacy.config.js`, `scripts/privacy/`, `scripts/shop-list/`.
+- **Config & PWA:** `index.html`, `public/logo.svg`, `public/apple-touch-icon.png`, `public/logo-192.png`, `public/logo-512.png`, `public/manifest.webmanifest`, `public/sw.js`, `vercel.json`, `.github/workflows/keep-alive.yml`, `.github/workflows/update-shop-list.yml`, `.github/workflows/tests.yml`, `.github/workflows/privacy-tests.yml`, `.github/workflows/robot-check.yml`, `vitest.config.js`, `vitest.privacy.config.js`, `playwright.config.js`, `scripts/privacy/`, `scripts/shop-list/`.
 - **Constants & Client:** `src/constants/iceCreamOptions.js` (`ICE_CREAM_STYLES`, `VESSELS`, `DAIRY_FREE_NOTE`, `DEFAULT_TASTING_NOTES`), `src/lib/supabase.js`, `src/lib/parlorSearch.js`, `src/lib/iceCreamFilter.js`, `src/lib/placeCache.js`, `src/lib/geoDistance.js`.
 - **Views & Modals:** `src/components/ParlorDetailModal.jsx` (`z-[1200]`), `src/components/FollowingListModal.jsx`, `src/components/FriendsView.jsx`, `src/components/NotificationsMenu.jsx`, `src/components/NearbyParlorsView.jsx`.
 
 - **Tests:** `tests/` has one file per subject: badges, ratings, telling shops apart, flavor names, odd and plain flavors, tasting notes, the Want to Scoop list, holidays, Home Screen directions, sharing the app, the pull-to-refresh feel, the ice cream shop filter, and the names the US shop list keeps. `npm test` runs them all in a few seconds, and GitHub runs them for every pull request (`.github/workflows/tests.yml`). They use made-up data (`tests/makeScoop.js`) and never reach the database.
   - Run `npm test` before opening a pull request. When you change one of these rules, or add a badge, change or add its test too. A new badge that counts something goes in `COUNTING_BADGES` in `tests/badges.test.js`.
   - If a test fails, find out whether the app or the test is wrong. Never change a test only to make it pass.
-  - Not covered yet: the screens themselves.
+  - These don't open any screens. The robot check below does.
 - **Privacy tests:** `tests/privacy/` logs in to the practice database as three made-up members (`privacy_ava`, `privacy_ben`, `privacy_cleo`) who try to do what they shouldn't, such as editing each other's scoops or reading reports. GitHub runs them for every pull request and every other day (`.github/workflows/privacy-tests.yml`). On a computer, put `PRACTICE_KEY` and `PRACTICE_TESTER_PASSWORD` in `.env.privacy` (never committed) and run `npm run test:privacy`. They can't reach the live database.
   - "Practice database is awake" failing, with the privacy tests skipped, is not a privacy problem: nothing was checked, usually because Supabase paused the practice database.
   - The rules live in Supabase, not in this repository. Change them on practice first, run the privacy tests, then make the same change on live after the user says yes. Then run `scripts/privacy/fingerprint.sql` on both: the same code means live has the rules that were tested.
   - A new table, database function or kind of photo needs its own privacy test, and a new table goes in the "Without logging in" list. Check that the owner can do it as well as that others can't, and look at what is saved, because a blocked change often gives no error.
   - This repository is public: never describe an unfixed weakness here or in a pull request.
+- **Robot check:** `tests/robot/` opens the app in a real browser at phone size, logs in to the practice database as the made-up member `robot_rae`, and does three things: logs, edits and deletes a scoop; opens and closes a shop's page; and saves a shop to Want to Scoop, logs a scoop there and sees it come off the list. GitHub runs it for every pull request (`.github/workflows/robot-check.yml`). On a computer, set up `.env.privacy` as for the privacy tests, run `npx playwright install chromium` once, then `npm run test:robot`. Don't run it on a computer while GitHub is running it, since both use the same member.
+  - It finds buttons by their words and labels. If you change the words on a screen it uses, update `tests/robot/` in the same pull request.
+  - Use `tap` for buttons that must be on the screen without scrolling, such as Save and Close.
+  - It can't reach the live database or the map services (`playwright.config.js`, `tests/robot/robot.js`). "Robot Test Shop" stays on practice for it.
+  - "Practice database is awake for the robot" failing means nothing was checked, not that the app is broken. When the robot itself fails, its run on GitHub has a picture of the screen under "robot-pictures".
+  - It covers only those three things, in Chrome's engine. iPhones use Safari's, so still try screen changes on a phone.
 
 ---
 

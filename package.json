@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:privacy": "node --env-file-if-exists=.env.privacy tests/privacy/checkReady.js && node --env-file-if-exists=.env.privacy node_modules/vitest/vitest.mjs run --config vitest.privacy.config.js"
+    "test:privacy": "node --env-file-if-exists=.env.privacy tests/privacy/checkReady.js && node --env-file-if-exists=.env.privacy node_modules/vitest/vitest.mjs run --config vitest.privacy.config.js",
+    "test:robot": "node --env-file-if-exists=.env.privacy tests/privacy/checkReady.js && node --env-file-if-exists=.env.privacy node_modules/@playwright/test/cli.js test"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
@@ -23,6 +24,7 @@
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
