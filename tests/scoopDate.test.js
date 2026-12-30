@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { computeCheckInBadgeMap } from '../src/lib/badgeAttribution'
 import { evaluateBadges } from '../src/lib/badges'
 import {
+  changeDay,
   compareNewestFirst,
   describeWhenHad,
   formatScoopDate,
@@ -33,8 +34,10 @@ describe('the date on a scoop', () => {
 })
 
 describe('the date and time boxes', () => {
-  it('start on the saved day', () => {
-    expect(getWhenHad(loggedLate())).toEqual({ day: '2026-12-16', time: '' })
+  it('start on the saved day and time', () => {
+    expect(getWhenHad(loggedLate())).toEqual({ day: '2026-12-16', time: '21:30' })
+    expect(getWhenHad(loggedLate({ had_on: '2026-07-04' }))).toEqual({ day: '2026-07-04', time: '' })
+    expect(getWhenHad().time).toBe('')
     expect(getWhenHad(loggedLate({ had_on: '2026-07-04', had_time: '18:05:00' }))).toEqual({
       day: '2026-07-04',
       time: '18:05',
@@ -47,9 +50,24 @@ describe('the date and time boxes', () => {
     expect(describeWhenHad({ day: '2026-07-04', time: '18:05' }, loggedAt)).toMatch(/^Jul 4, 2026, 6:05\sPM$/)
   })
 
-  it('save nothing for the day it was logged, unless a time is given', () => {
-    const save = (day, time) => getWhenHadColumns({ day, time }, loggedAt.toISOString())
-    expect(save('2026-12-16', '')).toEqual({ had_on: null, had_time: null })
+  it('drop the time it was logged when the day changes, but not a time they picked', () => {
+    const scoop = loggedLate()
+    const moved = changeDay(getWhenHad(scoop), '2026-07-04', scoop)
+    expect(moved).toEqual({ day: '2026-07-04', time: '' })
+    expect(changeDay(moved, '2026-12-16', scoop)).toEqual(getWhenHad(scoop))
+    expect(changeDay({ day: '2026-12-16', time: '12:15' }, '2026-07-04', scoop).time).toBe('12:15')
+  })
+
+  it('save nothing for a new scoop had today, unless a time is given', () => {
+    const today = getWhenHad()
+    expect(getWhenHadColumns(today)).toEqual({ had_on: null, had_time: null })
+    expect(getWhenHadColumns({ ...today, time: '00:00' })).toEqual({ had_on: today.day, had_time: '00:00' })
+  })
+
+  it('save nothing for the day and time it was logged', () => {
+    const save = (day, time) => getWhenHadColumns({ day, time }, loggedLate())
+    expect(save('2026-12-16', '21:30')).toEqual({ had_on: null, had_time: null })
+    expect(save('2026-12-16', '')).toEqual({ had_on: '2026-12-16', had_time: null })
     expect(save('2026-12-16', '12:15')).toEqual({ had_on: '2026-12-16', had_time: '12:15' })
     expect(save('2026-07-04', '')).toEqual({ had_on: '2026-07-04', had_time: null })
   })

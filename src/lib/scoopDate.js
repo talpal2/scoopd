@@ -44,12 +44,34 @@ export function compareNewestFirst(a, b) {
   )
 }
 
-/** What the date and time boxes show for a saved scoop, or for a new one without `checkIn`. */
+/** A time as the time box has it: "21:30". */
+const toTimeValue = (date) =>
+  [date.getHours(), date.getMinutes()].map((number) => String(number).padStart(2, '0')).join(':')
+
+/** The day and time a scoop was logged, or null for a new one. */
+function getWhenLogged(checkIn) {
+  if (!checkIn?.created_at) return null
+  const date = new Date(checkIn.created_at)
+  return { day: toDayValue(date), time: toTimeValue(date) }
+}
+
+/** What the date and time boxes start with: for a new scoop, today without a time. */
 export function getWhenHad(checkIn) {
-  return {
-    day: checkIn?.had_on || toDayValue(getScoopDate(checkIn) || new Date()),
-    time: checkIn?.had_time?.slice(0, 5) || '',
-  }
+  if (checkIn?.had_on) return { day: checkIn.had_on, time: checkIn.had_time?.slice(0, 5) || '' }
+  return getWhenLogged(checkIn) || { day: toDayValue(new Date()), time: '' }
+}
+
+/**
+ * The boxes after picking another day. The time it was logged only fits the day it was
+ * logged, so it goes when the day changes and comes back with that day. A time they
+ * picked themselves stays.
+ */
+export function changeDay(value, day, checkIn) {
+  const logged = getWhenLogged(checkIn)
+  if (!logged || day === value.day) return { ...value, day }
+  if (value.day === logged.day && value.time === logged.time) return { day, time: '' }
+  if (day === logged.day && !value.time) return logged
+  return { ...value, day }
 }
 
 /** The boxes in words, such as "Today" or "Dec 14, 2026, 9:30 PM". */
@@ -72,10 +94,11 @@ export function getWhenHadError({ day, time }, now = new Date()) {
 }
 
 /**
- * The columns to save. Empty when the day is the one it was logged on and no time was
- * given, because `created_at` already says it, with the time.
+ * The columns to save. Empty when it was had as it was logged, because `created_at`
+ * already says it. `checkIn` is the saved scoop, or nothing for a new one.
  */
-export function getWhenHadColumns({ day, time }, loggedAt = new Date()) {
-  if (!time && day === toDayValue(new Date(loggedAt))) return { had_on: null, had_time: null }
+export function getWhenHadColumns({ day, time }, checkIn) {
+  const logged = getWhenLogged(checkIn) || getWhenHad()
+  if (day === logged.day && time === logged.time) return { had_on: null, had_time: null }
   return { had_on: day, had_time: time || null }
 }

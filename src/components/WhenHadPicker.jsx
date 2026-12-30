@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { CalendarDays } from 'lucide-react'
-import { describeWhenHad, getWhenHadError, toDayValue } from '../lib/scoopDate'
+import { changeDay, describeWhenHad, getWhenHadError, toDayValue } from '../lib/scoopDate'
 
 // The line is at the end of the form, so the boxes would open out of sight
 const showWhole = (element) => element?.scrollIntoView({ block: 'nearest' })
@@ -8,8 +8,9 @@ const showWhole = (element) => element?.scrollIntoView({ block: 'nearest' })
 /**
  * When they had it, for Log and Edit. One quiet line until they tap Change, because most
  * scoops are logged on the spot. `value` is { day, time }, as the date and time boxes have them.
+ * `checkIn` is the scoop being edited.
  */
-export default function WhenHadPicker({ value, onChange }) {
+export default function WhenHadPicker({ value, onChange, checkIn }) {
   const [open, setOpen] = useState(false)
   const id = useId()
 
@@ -48,7 +49,7 @@ export default function WhenHadPicker({ value, onChange }) {
             min="1900-01-01"
             max={toDayValue(new Date())}
             value={value.day}
-            onChange={(e) => onChange({ ...value, day: e.target.value })}
+            onChange={(e) => onChange(changeDay(value, e.target.value, checkIn))}
             className="field min-w-0 appearance-none"
           />
         </div>
