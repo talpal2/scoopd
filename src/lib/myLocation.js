@@ -48,6 +48,8 @@ export async function getLastScoopArea(userId) {
     .select('created_at, flavors!inner(makers!inner(lat, lng, address))')
     .eq('user_id', userId)
     .not('is_at_home', 'is', true)
+    // One added later says nothing about where they are now
+    .is('had_on', null)
     .not('flavors.makers.lat', 'is', null)
     .not('flavors.makers.address', 'is', null)
     .order('created_at', { ascending: false })

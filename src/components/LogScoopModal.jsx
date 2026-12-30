@@ -29,11 +29,13 @@ import {
   normalizeBrandKey,
   resolveCatalogBrandToMaker,
 } from '../lib/brandMatching'
+import { getWhenHad, getWhenHadColumns, getWhenHadError } from '../lib/scoopDate'
 import { addTypedNote } from '../lib/tastingNotes'
 import { getSuggestedStyle } from '../lib/milkshake'
 import { useMilkshake } from '../lib/useMilkshake'
 import { useWantToScoop } from '../lib/useWantToScoop'
 import { MilkshakeSwitch, RatingModePicker } from './MilkshakeRating'
+import WhenHadPicker from './WhenHadPicker'
 import {
   ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
@@ -148,6 +150,8 @@ export default function LogScoopModal({
   const [typedNote, setTypedNote] = useState('')
   const [comment, setComment] = useState('')
   const [photoFile, setPhotoFile] = useState(null)
+  // Null until they change it, so a card left open past midnight still means now
+  const [whenHad, setWhenHad] = useState(null)
 
   const [creatingMaker, setCreatingMaker] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -1356,6 +1360,12 @@ export default function LogScoopModal({
       return
     }
 
+    const whenHadError = whenHad ? getWhenHadError(whenHad) : ''
+    if (whenHadError) {
+      setErrorMsg(whenHadError)
+      return
+    }
+
     setSaving(true)
     try {
       let photoUrl = null
@@ -1404,6 +1414,7 @@ export default function LogScoopModal({
         location_label: isAtHome ? SCOOPD_AT_HOME_LABEL : null,
         checkin_lat: isAtHome ? null : (shopCoords?.lat ?? null),
         checkin_lng: isAtHome ? null : (shopCoords?.lng ?? null),
+        ...(whenHad && getWhenHadColumns(whenHad)),
       }
 
       let createdCheckInId = null
@@ -1964,6 +1975,8 @@ export default function LogScoopModal({
           </span>
         }
       />
+
+      <WhenHadPicker value={whenHad || getWhenHad()} onChange={setWhenHad} />
     </ModalShell>
     <MilkshakeSwitch milkshake={milkshake} />
     </>

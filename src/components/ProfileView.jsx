@@ -19,6 +19,7 @@ import {
   splitComboName,
 } from '../lib/flavorBreakdown'
 import { computeCheckInBadgeMap } from '../lib/badgeAttribution'
+import { compareNewestFirst } from '../lib/scoopDate'
 import { evaluateBadges, getBadgeUnlockKey } from '../lib/badges'
 import { isCheckInAtHome } from '../lib/checkInPlace'
 import { removeUnusedPhoto } from '../lib/imageUtils'
@@ -664,7 +665,7 @@ export default function ProfileView({
     if (sortBy === 'lowest') {
       return getOverallRating(a) - getOverallRating(b)
     }
-    return new Date(b.created_at) - new Date(a.created_at)
+    return compareNewestFirst(a, b)
   })
 
   const stackEntries = buildScoopStackEntries(userCheckIns)
@@ -672,7 +673,7 @@ export default function ProfileView({
   const stackBucketScoops = selectedStackBucket
     ? stackEntries
         .filter((entry) => entry.rating.toFixed(1) === selectedStackBucket)
-        .sort((a, b) => new Date(b.checkIn.created_at) - new Date(a.checkIn.created_at))
+        .sort((a, b) => compareNewestFirst(a.checkIn, b.checkIn))
     : []
 
   const avgRating = getAverageRating(userCheckIns)?.toFixed(2) ?? '—'

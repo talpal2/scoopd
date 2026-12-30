@@ -36,6 +36,8 @@ export async function addScoop({ db, id }, flavorName) {
 /** What is really saved, whatever the screen says. */
 export const savedScoops = ({ db, id }) =>
   ok(db.from('check_ins').select('rating, comment, flavors(name)').eq('user_id', id))
+export const savedDays = ({ db, id }) =>
+  ok(db.from('check_ins').select('had_on, had_time').eq('user_id', id))
 export const savedWants = ({ db, id }) =>
   ok(db.from('want_to_scoop').select('shop_name').eq('user_id', id))
 

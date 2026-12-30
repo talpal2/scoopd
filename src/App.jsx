@@ -177,7 +177,9 @@ function buildCheckInsSignature(rows = []) {
   if (!Array.isArray(rows) || rows.length === 0) return '0'
   const first = rows[0]
   const last = rows[rows.length - 1]
-  return `${rows.length}:${first?.id || ''}:${first?.updated_at || first?.created_at || ''}:${last?.id || ''}`
+  // A new date can change which badges a scoop earns
+  const dates = rows.flatMap((row) => (row?.had_on ? [row.id, row.had_on, row.had_time] : []))
+  return `${rows.length}:${first?.id || ''}:${first?.updated_at || first?.created_at || ''}:${last?.id || ''}:${dates.join()}`
 }
 
 function NavButton({ icon: Icon, label, active, tour, onClick }) {

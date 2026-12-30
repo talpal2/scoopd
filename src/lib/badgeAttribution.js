@@ -1,9 +1,10 @@
-import { BIRTHDAY_BADGE_ID } from './birthday'
 import { supabase } from './supabase'
 import { BADGE_DEFINITIONS, getBadgeUnlockKey } from './badges'
 
 const SOCIAL_CATEGORY = 'Social & Community Badges'
 
+// In the order they were logged, not had: a badge belongs to the scoop that earned it when
+// it was logged, so adding an old scoop later doesn't move badges off the others.
 function sortChronologically(checkIns = []) {
   return [...checkIns].sort((a, b) => {
     const tA = new Date(a?.created_at || 0).getTime()
@@ -128,17 +129,42 @@ export async function syncUserBadgesToSupabase(userId, userCheckIns = [], birthd
     return { synced: 0, error }
   }
 
-  // Changing your birthday takes its badge off the old scoop, so put it on the new one
-  const birthdayRow = rowsToUpsert.find((row) => row.badge_id === BIRTHDAY_BADGE_ID)
-  if (birthdayRow) {
-    const { error: birthdayError } = await supabase
-      .from('user_badges')
-      .update({ unlocked_checkin_id: birthdayRow.unlocked_checkin_id })
-      .eq('user_id', userId)
-      .eq('badge_id', BIRTHDAY_BADGE_ID)
-      .is('unlocked_checkin_id', null)
-    if (birthdayError) return { synced: 0, error: birthdayError }
-  }
+  // A new birthday, a new date on a scoop or a deleted scoop leaves saved badges on no scoop.
+  // Put the ones still earned on the scoop that earns them now.
+  const { data: loose, error: looseError } = await supabase
+    .from('user_badges')
+    .select('badge_key')
+    .eq('user_id', userId)
+    .is('unlocked_checkin_id', null)
+  if (looseError) return { synced: 0, error: looseError }
+
+  const looseKeys = new Set(loose.map((row) => row.badge_key))
+  const results = await Promise.all(
+    rowsToUpsert
+      .filter((row) => looseKeys.has(row.badge_key))
+      .map((row) =>
+        supabase
+          .from('user_badges')
+          .update({ unlocked_checkin_id: row.unlocked_checkin_id })
+          .eq('user_id', userId)
+          .eq('badge_key', row.badge_key)
+          .is('unlocked_checkin_id', null)
+      )
+  )
+  const failed = results.find((result) => result.error)
+  if (failed) return { synced: 0, error: failed.error }
 
   return { synced: rowsToUpsert.length, error: null }
+}
+
+/**
+ * For a scoop whose date changed, since it may no longer earn its badges, such as one for a
+ * holiday. The next `syncUserBadgesToSupabase` puts back the ones it still earns.
+ */
+export async function takeBadgesOffScoop(userId, checkInId) {
+  await supabase
+    .from('user_badges')
+    .update({ unlocked_checkin_id: null })
+    .eq('user_id', userId)
+    .eq('unlocked_checkin_id', checkInId)
 }

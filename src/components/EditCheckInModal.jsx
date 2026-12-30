@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAll'
+import { takeBadgesOffScoop } from '../lib/badgeAttribution'
 import { removeUnusedPhoto, uploadScoopPhoto } from '../lib/imageUtils'
 import {
   geocodeLocationQuery,
@@ -30,11 +31,13 @@ import {
   isSameMakerLocation,
   makerTypeNeedsAddress,
 } from '../lib/makerMatching'
+import { getWhenHad, getWhenHadColumns, getWhenHadError } from '../lib/scoopDate'
 import { addTypedNote } from '../lib/tastingNotes'
 import { useMilkshake } from '../lib/useMilkshake'
 import { useWantToScoop } from '../lib/useWantToScoop'
 import { getNewInEdit } from '../lib/wantToScoop'
 import { MilkshakeSwitch, RatingModePicker } from './MilkshakeRating'
+import WhenHadPicker from './WhenHadPicker'
 import {
   ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
@@ -241,6 +244,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [comment, setComment] = useState(item.comment || '')
   const [photoUrl, setPhotoUrl] = useState(item.photo_url || null)
   const [photoFile, setPhotoFile] = useState(null)
+  // Null until they change it, so saving anything else leaves the date alone
+  const [whenHad, setWhenHad] = useState(null)
   const [saving, setSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
@@ -1065,6 +1070,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       return
     }
 
+    const whenHadError = whenHad ? getWhenHadError(whenHad) : ''
+    if (whenHadError) {
+      setErrorMsg(whenHadError)
+      return
+    }
+
     const activeMaker =
       makers.find((m) => m.id === selectedMakerId) || initialMaker || null
     if (!activeMaker?.id) {
@@ -1130,6 +1141,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         location_label: isAtHome ? SCOOPD_AT_HOME_LABEL : null,
         checkin_lat: isAtHome ? null : nextLat,
         checkin_lng: isAtHome ? null : nextLng,
+        ...(whenHad && getWhenHadColumns(whenHad, item.created_at)),
       }
 
       let updatePayload = null
@@ -1233,6 +1245,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         .eq('user_id', userId)
 
       if (updateError) throw updateError
+      if (whenHad) await takeBadgesOffScoop(userId, item.id)
       if (item.photo_url !== nextPhotoUrl) void removeUnusedPhoto(item.photo_url)
 
       await syncCheckInTags(
@@ -1593,6 +1606,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           setPhotoFile(null)
         }}
       />
+
+      <WhenHadPicker value={whenHad || getWhenHad(item)} onChange={setWhenHad} />
     </ModalShell>
     <MilkshakeSwitch milkshake={milkshake} />
     </>

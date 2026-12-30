@@ -20,6 +20,7 @@ import VesselPicture from './VesselPicture'
 import { ShopBookmark } from './WantToScoopBookmark'
 import { ChevronRight, Home, Loader2, MapPin, Plus, X } from 'lucide-react'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
+import { compareNewestFirst, formatScoopDate, getScoopDate } from '../lib/scoopDate'
 
 // How many scoops the Scoops tab lists before "Show all"
 const SCOOPS_SHOWN = 10
@@ -36,8 +37,8 @@ const SHOP_CHECK_IN_SELECT = `
   )
 `
 
-function fetchShopCheckIns(makerIds) {
-  return fetchAllRows(() =>
+async function fetchShopCheckIns(makerIds) {
+  const { data, error } = await fetchAllRows(() =>
     supabase
       .from('check_ins')
       .select(SHOP_CHECK_IN_SELECT)
@@ -45,6 +46,7 @@ function fetchShopCheckIns(makerIds) {
       .order('created_at', { ascending: false })
       .order('id')
   )
+  return { data: Array.isArray(data) ? data.sort(compareNewestFirst) : data, error }
 }
 
 function formatRatingValue(value) {
@@ -53,17 +55,6 @@ function formatRatingValue(value) {
   const roundedTwo = Math.round(num * 100) / 100
   const hasHundredths = Math.round(roundedTwo * 100) % 10 !== 0
   return hasHundredths ? roundedTwo.toFixed(2) : roundedTwo.toFixed(1)
-}
-
-function formatCheckInDate(value) {
-  if (!value) return ''
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return ''
-  return parsed.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
 }
 
 function getRowRatingValue(row) {
@@ -372,7 +363,7 @@ export default function ParlorDetailModal({
         if (!cleanName) continue
         const key = cleanName.toLowerCase()
         const existing = map.get(key)
-        const ts = row?.created_at ? new Date(row.created_at).getTime() : 0
+        const ts = getScoopDate(row)?.getTime() || 0
 
         if (!existing) {
           map.set(key, {
@@ -764,7 +755,7 @@ export default function ParlorDetailModal({
                       `@${row.profiles?.username || 'scooper'}`
                     const rowMaker = row?.flavors?.makers
                     const details = [
-                      formatCheckInDate(row.created_at),
+                      formatScoopDate(row),
                       hasMultipleLocations && rowMaker?.address,
                       isCheckInAtHome(row) && (row.location_label || SCOOPD_AT_HOME_LABEL),
                     ].filter(Boolean)

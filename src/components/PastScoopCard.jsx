@@ -6,6 +6,7 @@ import { FlavorList, RatingScoop } from './FlavorDisplay'
 import { formatStoreAddress } from '../lib/checkInPlace'
 import VesselPicture from './VesselPicture'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
+import { formatScoopDate } from '../lib/scoopDate'
 
 function ScoopMenu({ deleting, onEdit, onDelete }) {
   const [open, setOpen] = useState(false)
@@ -123,13 +124,7 @@ export default function PastScoopCard({
   const details = [
     ...new Set([isCombo && 'Combo', baseStyle, item.vessel, ...tastingNotes].filter(Boolean)),
   ]
-  const dateLabel = item.created_at
-    ? new Date(item.created_at).toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      })
-    : ''
+  const dateLabel = formatScoopDate(item)
 
   function handleCardClick(e) {
     if (e.target.closest('button, a, input, form')) return
