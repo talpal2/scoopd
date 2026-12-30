@@ -223,6 +223,41 @@ function Sundae({ flavors, className }) {
   )
 }
 
+// A tall diner glass with whipped cream, a cherry and a straw. Its flavors are blended and
+// share one rating, so the whole shake is one color.
+function Milkshake({ flavors, className }) {
+  const { fill, edge } = getRatingColor(flavors[0]?.rating)
+  return (
+    <Picture height={104} className={className}>
+      <path d="M44 38L52 5" stroke={PAPER.edge} strokeWidth="6.5" strokeLinecap="round" />
+      <path d="M44 38L52 5" stroke={PAPER.fill} strokeWidth="4" strokeLinecap="round" />
+      <path d="M44 38L52 5" stroke="#F26CA2" strokeWidth="4" strokeDasharray="4 4" />
+      <path
+        d="M15 37C10 29 17 23 23 25C22 17 30 13 35 17C42 14 48 19 46 25C53 23 60 29 55 37Z"
+        fill="#FFFDF8"
+        stroke={PAPER.edge}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M23 25Q28 30 35 27M46 25Q42 31 36 30" stroke={PAPER.edge} strokeWidth="1.3" strokeLinecap="round" fill="none" />
+      <path d="M31 11Q31 5 36 3" stroke="#7A3B2A" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+      <circle cx="31" cy="14.5" r="5" fill="#D7263D" />
+      <circle cx="29.3" cy="12.8" r="1.2" fill="#fff" opacity="0.8" />
+      <path d="M12 37H58L49 86H21Z" fill={GLASS.fill} stroke={GLASS.edge} strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M16 40H54L46.4 82H23.6Z" fill={fill} stroke={edge} strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M21.5 46L26 72" stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity="0.7" />
+      <path
+        d="M29 86H41V92Q51 93 52 101Q52 103 50 103H20Q18 103 18 101Q19 93 29 92Z"
+        fill={GLASS.fill}
+        stroke={GLASS.edge}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <rect x="9" y="34" width="52" height="6" rx="3" fill={GLASS.fill} stroke={GLASS.edge} strokeWidth="1.5" />
+    </Picture>
+  )
+}
+
 /** A little cup of ice cream seen from above. */
 function CupFromAbove({ rating, x, y, r }) {
   const { fill, edge } = getRatingColor(rating)
@@ -312,6 +347,7 @@ const PICTURES = {
   Cup,
   Pint,
   Sundae,
+  Milkshake,
   'Tasting Flight': TastingFlight,
   'Ice Cream Sandwich': IceCreamSandwich,
 }

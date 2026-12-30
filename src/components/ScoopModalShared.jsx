@@ -97,6 +97,12 @@ export function sanitizeRating(value, fallback = 4.0) {
   return Math.round(clamped * 2) / 2
 }
 
+/** The average of the flavors' own ratings, to the nearest half. */
+export function getAverageOfFlavors(flavors) {
+  const ratings = flavors.map((flavor) => sanitizeRating(flavor.rating))
+  return sanitizeRating(ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length)
+}
+
 export function getDefaultAtHomeVessel() {
   if (VESSELS.includes('Pint')) return 'Pint'
   if (VESSELS.includes('Cup')) return 'Cup'

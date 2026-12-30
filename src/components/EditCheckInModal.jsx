@@ -31,8 +31,10 @@ import {
   makerTypeNeedsAddress,
 } from '../lib/makerMatching'
 import { addTypedNote } from '../lib/tastingNotes'
+import { useMilkshake } from '../lib/useMilkshake'
 import { useWantToScoop } from '../lib/useWantToScoop'
 import { getNewInEdit } from '../lib/wantToScoop'
+import { MilkshakeSwitch, RatingModePicker } from './MilkshakeRating'
 import {
   ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
@@ -56,6 +58,7 @@ import {
   getDefaultAtHomeVessel,
   hasValidCoords,
   isCheckInAtHome,
+  getAverageOfFlavors,
   sanitizeRating,
 } from './ScoopModalShared'
 
@@ -243,6 +246,15 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
 
   const formRef = useRef(null)
   const isMultiFlavor = flavorRows.length > 1
+  const milkshake = useMilkshake({
+    flavors: flavorRows,
+    setFlavors: setFlavorRows,
+    vessel,
+    setVessel,
+    ratingMode,
+    setRatingMode,
+    onCombine: (rows) => setRating(getAverageOfFlavors(rows)),
+  })
 
   // Suggest nearby parlors as soon as the "Add New" form is open
   const suggestNearby =
@@ -1272,6 +1284,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     : flavorRows[0]?.name.trim() || item.flavors?.name || 'Scoop'
 
   return (
+    <>
     <ModalShell
       title="Edit Scoop"
       subtitle={`${headerFlavorLabel} • ${activeMaker?.name || item.flavors?.makers?.name || ''} • ${formatAcquisitionChannelLabel(activeChannel)}`}
@@ -1431,29 +1444,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       </div>
 
       {isMultiFlavor && (
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setRatingMode('combo')}
-            className={`chip h-10 justify-center ${
-              ratingMode === 'combo'
-                ? 'chip-on'
-                : ''
-            }`}
-          >
-            Rate as a combo
-          </button>
-          <button
-            type="button"
-            onClick={() => setRatingMode('individual')}
-            className={`chip h-10 justify-center ${
-              ratingMode === 'individual'
-                ? 'chip-on'
-                : ''
-            }`}
-          >
-            Rate each one
-          </button>
+        <div className="space-y-2">
+          <RatingModePicker
+            ratingMode={ratingMode}
+            onPick={milkshake.pickRatingMode}
+            showComboOnly={milkshake.showComboOnly}
+          />
         </div>
       )}
 
@@ -1502,9 +1498,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
               <select
                 required
                 value={row.baseStyle}
-                onChange={(e) =>
-                  updateFlavorRow(row.id, { baseStyle: e.target.value })
-                }
+                onChange={(e) => milkshake.pickStyle(row.id, e.target.value)}
                 aria-label="Style"
                 className={`field ${isMultiFlavor ? 'bg-white' : ''}`}
               >
@@ -1551,7 +1545,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         <select
           required
           value={vessel}
-          onChange={(e) => setVessel(e.target.value)}
+          onChange={(e) => milkshake.pickVessel(e.target.value)}
           className="field"
         >
           {VESSELS.map((v) => (
@@ -1600,5 +1594,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         }}
       />
     </ModalShell>
+    <MilkshakeSwitch milkshake={milkshake} />
+    </>
   )
 }
