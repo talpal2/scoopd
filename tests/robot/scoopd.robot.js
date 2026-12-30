@@ -12,6 +12,8 @@ import {
 const button = (within, name) => within.getByRole('button', { name, exact: true })
 const heading = (page, name) => page.getByRole('heading', { name, exact: true })
 const shopInSearch = (page) => page.getByRole('button', { name: new RegExp(`^${SHOP}`) })
+// Shops in a list have a heading too, one level lower
+const shopPage = (page, name) => page.getByRole('heading', { name, exact: true, level: 2 })
 const flavorBox = (page) => page.getByPlaceholder('e.g., Honey Lavender, Mint Chip')
 
 test('logs, edits and deletes a scoop', async ({ page, robot }) => {
@@ -134,8 +136,19 @@ test('looks up a shop by name in Shops', async ({ page, robot }) => {
 
   await test.step('one nobody has logged, from our US list', async () => {
     await search.fill('Dairy Queen')
-    await tap(page.getByRole('button', { name: /^Dairy Queen/ }).first())
-    await expect(heading(page, 'Dairy Queen')).toBeVisible()
+    // Its street number tells it from a "Dairy Queen Grill & Chill", and from the
+    // Dairy Queen in the list of shops underneath
+    await tap(page.getByRole('button', { name: /^Dairy Queen\s*\d/ }).first())
+    await expect(shopPage(page, 'Dairy Queen')).toBeVisible()
     await expect(page.getByText('No flavors logged here yet. Be the first!')).toBeVisible()
+  })
+
+  await test.step('one in the list, by tapping anywhere on it', async () => {
+    await tap(button(page, 'Close'))
+    const row = page.getByRole('listitem').first()
+    const name = await row.getByRole('heading').textContent()
+    // The empty edge beside the text, below the rounded corner
+    await row.click({ position: { x: 6, y: 45 } })
+    await expect(shopPage(page, name)).toBeVisible()
   })
 })

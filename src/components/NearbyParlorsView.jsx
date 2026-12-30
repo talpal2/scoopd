@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MAP_CREDITS } from "../constants/mapCredits";
-import { ChevronRight, LocateFixed, MapPin, Plus, Search, X } from "lucide-react";
+import { LocateFixed, MapPin, Plus, Search, X } from "lucide-react";
 import { findNearbyShops } from "../lib/nearbyShops";
 import { geocodeLocationQuery } from "../lib/parlorSearch";
 import { getDistanceUnits } from "../lib/distanceUnits";
@@ -396,11 +396,10 @@ export default function NearbyParlorsView({
     }
   };
 
-  // From the list, bring the map back into view so the picked spot can be seen
-  const handlePickFromList = (spotId) => {
-    tappedSpotIdRef.current = spotId;
-    setSelectedSpotId(spotId);
-    mapContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const handleOpenSpot = (spot) => {
+    // Also marks it on the map, for when the page is closed again
+    setSelectedSpotId(spot.id);
+    onOpenShop({ ...spot, id: spot.makerId || null, address: spot.street });
   };
 
   const handleOpenFoundShop = (shop) => {
@@ -582,14 +581,20 @@ export default function NearbyParlorsView({
             return (
               <li
                 key={spot.id}
-                onClick={() => handlePickFromList(spot.id)}
+                // Anywhere but the buttons, which keep their taps to themselves
+                onClick={() => handleOpenSpot(spot)}
                 className={`cursor-pointer px-4 py-3.5 transition ${
                   isSelected ? "bg-blush" : "hover:bg-cream"
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="text-base font-semibold leading-snug text-ink">{spot.name}</h3>
+                    <h3 className="text-base font-semibold leading-snug text-ink">
+                      {/* The row in a form that keyboards and screen readers can use */}
+                      <button type="button" className="text-left">
+                        {spot.name}
+                      </button>
+                    </h3>
                     <p className="text-[13px] text-muted first-letter:uppercase">
                       {spot.category || "Ice cream"}
                     </p>
@@ -639,20 +644,13 @@ export default function NearbyParlorsView({
                   <p className="mt-2 text-[13px] font-semibold text-berry">{scooperText}</p>
                 )}
                 {isSelected && (
-                  <div className="mt-2.5 space-y-1">
+                  // Only as wide as the buttons, so the space beside them opens the page too
+                  <div className="mt-2.5 w-fit space-y-1">
                     <ShopMapLinks shop={spot} />
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenShop({ ...spot, id: spot.makerId || null, address: spot.street });
-                      }}
-                      className="btn-text py-2"
-                    >
-                      See the shop&apos;s page
-                      <ChevronRight className="h-4 w-4" />
-                    </button>
-                    <ReportShopLink shop={spot} />
+                    {/* Its form opens inside the row, so taps there mustn't reach it */}
+                    <div className="w-fit" onClick={(e) => e.stopPropagation()}>
+                      <ReportShopLink shop={spot} />
+                    </div>
                   </div>
                 )}
               </li>
