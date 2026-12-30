@@ -22,3 +22,8 @@ export function distanceMeters(lat1, lng1, lat2, lng2) {
       Math.sin(dLng / 2);
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
+
+/** Whether both numbers are there, so the place can go on a map. */
+export function hasValidCoords(lat, lng) {
+  return Number.isFinite(lat) && Number.isFinite(lng);
+}

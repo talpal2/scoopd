@@ -8,18 +8,23 @@ const LINKS = [
   { kind: 'page', label: 'See on Maps', Icon: MapPin },
 ]
 
-/** Directions to a shop, and its page in the person's map app. The shop needs a spot. */
-export default function ShopMapLinks({ shop }) {
+/**
+ * Directions to a shop, and its page in the person's map app. The shop needs a spot.
+ * `directionsOnly` is one button as wide as the space it's in.
+ */
+export default function ShopMapLinks({ shop, directionsOnly = false }) {
   const savedId = useMapAppId()
   const savedApp = getMapApps('directions').find((app) => app.id === savedId)
   // What to open once an app is picked, while asking which one to use
   const [pickingFor, setPickingFor] = useState(null)
+  const links = directionsOnly ? LINKS.filter(({ kind }) => kind === 'directions') : LINKS
+  const buttonLook = `btn-soft px-4 ${directionsOnly ? 'w-full' : ''}`
 
   return (
     // In a list, a tap here shouldn't also tap the row
     <div onClick={(e) => e.stopPropagation()}>
       <div className="flex flex-wrap gap-2">
-        {LINKS.map(({ kind, label, Icon }) => {
+        {links.map(({ kind, label, Icon }) => {
           const app = getMapAppFor(kind, savedId)
           const content = (
             <>
@@ -33,7 +38,7 @@ export default function ShopMapLinks({ shop }) {
               href={app[kind](shop)}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-soft px-4"
+              className={buttonLook}
             >
               {content}
             </a>
@@ -42,14 +47,14 @@ export default function ShopMapLinks({ shop }) {
               key={kind}
               type="button"
               onClick={() => setPickingFor(kind)}
-              className="btn-soft px-4"
+              className={buttonLook}
             >
               {content}
             </button>
           )
         })}
       </div>
-      {savedApp && (
+      {savedApp && !directionsOnly && (
         <button
           type="button"
           onClick={() => setPickingFor('directions')}
