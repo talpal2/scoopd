@@ -20,11 +20,11 @@ export const TOUR_STOPS = [
     body: 'Tap the + any time. Search around you to find the shop, then log the flavor and your rating!',
   },
   {
-    // Points at the tab without opening it, because opening Nearby asks for location
+    // Points at the tab without opening it, because opening Shops asks for location
     target: 'nearby-tab',
     screen: 'feed',
     title: 'Follow your cravings',
-    body: 'Nearby maps the ice cream close to you. It asks for your location when you open it. Say no and you can type a city instead.',
+    body: 'Shops maps the ice cream close to you and finds any shop by name. It asks for your location when you open it. Say no and you can type a city instead.',
   },
   {
     target: 'past-scoops-tab',

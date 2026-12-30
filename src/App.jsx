@@ -69,7 +69,7 @@ async function preloadScreens() {
 
 const FEED_PAGE_SIZE = 25
 
-const TAB_TITLES = { feed: 'Feed', nearby: 'Nearby', friends: 'Friends', profile: 'Profile' }
+const TAB_TITLES = { feed: 'Feed', nearby: 'Shops', friends: 'Friends', profile: 'Profile' }
 
 const CHECK_IN_SELECT = `
   *,
@@ -1653,7 +1653,7 @@ export default function App() {
           />
           <NavButton
             icon={MapPin}
-            label="Nearby"
+            label="Shops"
             tour="nearby-tab"
             active={activeTab === 'nearby'}
             onClick={() => openTab('nearby')}

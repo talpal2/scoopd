@@ -1,4 +1,4 @@
-// Decides which map places are shown as ice cream shops. Nearby and Add New both
+// Decides which map places are shown as ice cream shops. The Shops tab and Add New both
 // use it. A place has to earn its spot: either the map labels it as a frozen
 // treat shop, or its name says so and the map doesn't say it's something else.
 

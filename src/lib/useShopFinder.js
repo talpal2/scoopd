@@ -11,7 +11,7 @@ const NO_MAKERS = []
 const getKindLabel = (type) => (type === 'packaged_brand' ? 'Brand' : 'Shop')
 
 /**
- * Finds any shop by name, logged or not: the search in Nearby and on the Want to Scoop
+ * Finds any shop by name, logged or not: the search in the Shops tab and on the Want to Scoop
  * list. Results are like rows of `makers`, without an `id` if nobody has logged there.
  * Saved shops load once `active`. `withBrands` adds store-bought brands, and `near`
  * sorts around that place instead of around the person.

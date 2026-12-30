@@ -117,10 +117,10 @@ test('takes a shop off Want to Scoop once a scoop is logged there', async ({ pag
   })
 })
 
-test('looks up a shop by name in Nearby', async ({ page, robot }) => {
+test('looks up a shop by name in Shops', async ({ page, robot }) => {
   await addScoop(robot, 'Robot Vanilla')
   await logInToApp(page)
-  await tap(button(page, 'Nearby'))
+  await tap(button(page, 'Shops'))
   const search = page.getByLabel('Find any shop by name')
 
   await test.step('one with scoops', async () => {
