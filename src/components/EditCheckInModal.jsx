@@ -1141,7 +1141,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         location_label: isAtHome ? SCOOPD_AT_HOME_LABEL : null,
         checkin_lat: isAtHome ? null : nextLat,
         checkin_lng: isAtHome ? null : nextLng,
-        ...(whenHad && getWhenHadColumns(whenHad, item.created_at)),
+        ...(whenHad && getWhenHadColumns(whenHad, item)),
       }
 
       let updatePayload = null
@@ -1607,7 +1607,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         }}
       />
 
-      <WhenHadPicker value={whenHad || getWhenHad(item)} onChange={setWhenHad} />
+      <WhenHadPicker
+        value={whenHad || getWhenHad(item)}
+        onChange={setWhenHad}
+        checkIn={item}
+      />
     </ModalShell>
     <MilkshakeSwitch milkshake={milkshake} />
     </>
