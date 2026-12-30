@@ -97,14 +97,14 @@ export default function ScoopReactionsModal({
   return (
     <div
       ref={leaveSmoothly}
-      className="sheet-backdrop fixed inset-0 z-[1300] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="dialog-backdrop card-space fixed inset-0 z-[1300] isolate bg-black/45 flex items-center justify-center"
       onClick={(e) => {
         e.stopPropagation()
         onClose()
       }}
     >
       <div
-        className="relative z-10 bg-white w-full max-w-md max-h-[80vh] flex flex-col rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-xl"
+        className="relative z-10 bg-white w-full max-w-md max-h-[80dvh] flex flex-col rounded-3xl p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">

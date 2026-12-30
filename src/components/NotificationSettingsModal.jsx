@@ -83,14 +83,14 @@ export default function NotificationSettingsModal({ userId, phoneNotifications, 
     <div
       onClick={onClose}
       ref={leaveSmoothly}
-      className="sheet-backdrop fixed inset-0 z-[1300] flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
+      className="dialog-backdrop card-space fixed inset-0 z-[1300] flex items-center justify-center bg-black/50"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Notifications"
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl"
+        className="max-h-full w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-5 shadow-xl"
       >
         <div className="flex items-start justify-between gap-3">
           <h2 className="sheet-title">Notifications</h2>

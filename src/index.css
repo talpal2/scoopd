@@ -10,7 +10,7 @@
   --color-berry: #c4005f; /* links and small pink text */
 }
 
-/* Shared pieces for forms and sheets. Tailwind classes on the element still win over these. */
+/* Shared pieces for forms and pop-ups. Tailwind classes on the element still win over these. */
 @layer components {
   /* 16px text, because iPhones zoom in on anything smaller when you tap it */
   .field {
@@ -47,6 +47,10 @@
     @apply inline-flex items-center gap-1 text-sm font-semibold text-berry hover:text-pink-800 disabled:opacity-50;
   }
 
+  /* Around a pop-up card: keeps it clear of the clock at the top and the bar at the bottom */
+  .card-space {
+    padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+  }
   .sheet-title {
     @apply text-lg font-bold leading-tight text-ink;
   }
@@ -87,7 +91,6 @@
  * and none of it runs when the phone is set to reduce motion. `src/lib/leaveSmoothly.js`
  * plays the closing half (`data-leaving`).
  *
- * - sheet-backdrop: a sheet that slides up from the bottom (it rises a little on a computer)
  * - dialog-backdrop: a card or question in the middle of the screen
  * - notice-pop: a short message above the bottom bar
  * - menu-pop: a small menu that hangs from a button
@@ -117,12 +120,8 @@
   }
 
   @layer components {
-    .sheet-backdrop,
     .dialog-backdrop {
       animation: dim-in 200ms ease-out backwards;
-    }
-    .sheet-backdrop > * {
-      animation: sheet-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
     }
     .dialog-backdrop > * {
       animation: dialog-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
@@ -138,9 +137,6 @@
     [data-leaving] {
       pointer-events: none;
       animation: dim-out 180ms ease-in forwards;
-    }
-    .sheet-backdrop[data-leaving] > * {
-      animation: sheet-out 180ms ease-in forwards;
     }
     .dialog-backdrop[data-leaving] > * {
       animation: dialog-out 180ms ease-in forwards;
@@ -187,7 +183,7 @@
     opacity: 0;
   }
 }
-/* Only the shade behind a pop-up, so a sheet stays solid while it slides */
+/* Only the shade behind a pop-up, so the card isn't dimmed with it */
 @keyframes dim-in {
   from {
     background-color: transparent;
@@ -196,16 +192,6 @@
 @keyframes dim-out {
   to {
     background-color: transparent;
-  }
-}
-@keyframes sheet-in {
-  from {
-    transform: translateY(100%);
-  }
-}
-@keyframes sheet-out {
-  to {
-    transform: translateY(100%);
   }
 }
 @keyframes dialog-in {
@@ -235,18 +221,3 @@
   }
 }
 
-/* On a computer, sheets sit in the middle of the screen, so they rise a little instead */
-@media (min-width: 40rem) {
-  @keyframes sheet-in {
-    from {
-      opacity: 0;
-      transform: translateY(24px);
-    }
-  }
-  @keyframes sheet-out {
-    to {
-      opacity: 0;
-      transform: translateY(24px);
-    }
-  }
-}

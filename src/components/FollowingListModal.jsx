@@ -73,8 +73,8 @@ export default function FollowingListModal({
     : 'Not following anyone yet.'
 
   return (
-    <div ref={leaveSmoothly} className="sheet-backdrop fixed inset-0 z-[1200] isolate bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="relative z-10 bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-xl space-y-3.5 max-h-[85vh] flex flex-col">
+    <div ref={leaveSmoothly} className="dialog-backdrop card-space fixed inset-0 z-[1200] isolate bg-black/45 flex items-center justify-center">
+      <div className="relative z-10 bg-white w-full max-w-md rounded-3xl p-5 shadow-xl space-y-3.5 max-h-[85dvh] flex flex-col">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="sheet-title">{headingTitle}</h3>
