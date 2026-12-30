@@ -116,3 +116,26 @@ test('takes a shop off Want to Scoop once a scoop is logged there', async ({ pag
     expect(await savedWants(robot)).toEqual([])
   })
 })
+
+test('looks up a shop by name in Nearby', async ({ page, robot }) => {
+  await addScoop(robot, 'Robot Vanilla')
+  await logInToApp(page)
+  await tap(button(page, 'Nearby'))
+  const search = page.getByLabel('Find any shop by name')
+
+  await test.step('one with scoops', async () => {
+    await search.fill(SHOP)
+    await tap(shopInSearch(page))
+    await expect(heading(page, SHOP)).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Robot Vanilla/ })).toBeVisible()
+    await tap(button(page, 'Close'))
+    await expect(search).toHaveValue('')
+  })
+
+  await test.step('one nobody has logged, from our US list', async () => {
+    await search.fill('Dairy Queen')
+    await tap(page.getByRole('button', { name: /^Dairy Queen/ }).first())
+    await expect(heading(page, 'Dairy Queen')).toBeVisible()
+    await expect(page.getByText('No flavors logged here yet. Be the first!')).toBeVisible()
+  })
+})

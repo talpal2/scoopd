@@ -23,6 +23,7 @@ function toSpot(maker, origin) {
   return {
     // The saved parlor's own id, so logging from here uses that same parlor
     id: maker.id,
+    makerId: maker.id,
     name: maker.name,
     category: getIceCreamLabel({ name: maker.name }),
     sourceLabel: 'Shop',
