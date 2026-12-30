@@ -138,4 +138,12 @@ test('looks up a shop by name in Shops', async ({ page, robot }) => {
     await expect(heading(page, 'Dairy Queen')).toBeVisible()
     await expect(page.getByText('No flavors logged here yet. Be the first!')).toBeVisible()
   })
+
+  await test.step('one in the list, by tapping anywhere on it', async () => {
+    await tap(button(page, 'Close'))
+    const row = page.getByRole('listitem').first()
+    const name = await row.getByRole('heading').textContent()
+    await row.click({ position: { x: 6, y: 6 } })
+    await expect(page.getByRole('heading', { name, exact: true, level: 2 })).toBeVisible()
+  })
 })
