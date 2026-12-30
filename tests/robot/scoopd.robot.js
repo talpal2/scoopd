@@ -2,6 +2,7 @@ import {
   addScoop,
   expect,
   logInToApp,
+  savedDays,
   savedScoops,
   savedWants,
   SHOP,
@@ -53,6 +54,18 @@ test('logs, edits and deletes a scoop', async ({ page, robot }) => {
     expect(await savedScoops(robot)).toEqual([
       { rating: 2.5, comment: 'Does not compute', flavors: { name: 'Robot Vanilla' } },
     ])
+  })
+
+  await test.step('change the day it was had', async () => {
+    await button(card, 'Scoop options').click()
+    await tap(button(card, 'Edit scoop'))
+    await button(page, 'Change when you had this').click()
+    await page.getByLabel('Day', { exact: true }).fill('2026-07-04')
+    await tap(button(page, 'Save Changes'))
+
+    await expect(heading(page, 'Edit Scoop')).toBeHidden()
+    await expect(card).toContainText('Jul 4, 2026')
+    expect(await savedDays(robot)).toEqual([{ had_on: '2026-07-04', had_time: null }])
   })
 
   await test.step('delete', async () => {

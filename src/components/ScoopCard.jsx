@@ -21,17 +21,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
-
-function formatScoopDate(value) {
-  if (!value) return ''
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return ''
-  return parsed.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
-}
+import { formatScoopDate } from '../lib/scoopDate'
 
 function getBadgeTierLabel(badge) {
   if (!badge) return null
@@ -226,7 +216,7 @@ function ScoopCard({
   const formattedAddress = atHome ? '' : formatStoreAddress(item)
   const makerName = item.flavors?.makers?.name || ''
   const cityName = atHome ? '' : item.flavors?.makers?.city || ''
-  const scoopDateLabel = formatScoopDate(item.created_at)
+  const scoopDateLabel = formatScoopDate(item)
   const authorName =
     item.profiles?.display_name || `@${item.profiles?.username || 'scooper'}`
   const hasVariousStyles = getCheckInStyles(item).length > 1
