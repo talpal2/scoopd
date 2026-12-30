@@ -963,6 +963,14 @@ export default function App() {
     })
   }
 
+  // A shop that isn't from a scoop. Without an `id`, nobody has logged there yet.
+  function openShop(shop) {
+    setSelectedCheckInForParlor({
+      id: `shop-${shop.id || `${shop.name}-${shop.lat}-${shop.lng}`}`,
+      flavors: { maker_id: shop.id, makers: shop },
+    })
+  }
+
   function openTab(tab) {
     rememberScrollPlace()
     setViewedUserId(null)
@@ -1548,6 +1556,8 @@ export default function App() {
               }
             >
               <NearbyParlorsView
+                userId={session.user.id}
+                onOpenShop={openShop}
                 refreshKey={refreshKey}
                 onSelectParlor={(parlor) => {
                   setPrefilledMakerName(parlor.name)

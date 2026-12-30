@@ -119,6 +119,8 @@ export default function ParlorDetailModal({
     type: makerFromProp?.type || 'parlor',
     address: makerFromProp?.address || '',
     city: makerFromProp?.city || '',
+    // Saved shops have no state, so it's only known when the shop came from a search
+    region: makerFromProp?.region || '',
     country: makerFromProp?.country || '',
     lat:
       initialCanShowMap && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
@@ -176,6 +178,7 @@ export default function ParlorDetailModal({
           type: makerFromProp?.type || 'parlor',
           address: makerFromProp?.address || '',
           city: makerFromProp?.city || '',
+          region: makerFromProp?.region || '',
           country: makerFromProp?.country || '',
           lat:
             initialCanShowMap && hasValidCoords(makerFromProp?.lat, makerFromProp?.lng)
@@ -284,7 +287,8 @@ export default function ParlorDetailModal({
               }
             }
           }
-        } else if (checkIn && active) {
+        } else if (checkIn?.user_id && active) {
+          // A scoop without a shop. A shop nobody has logged at has no scoops to show.
           setAllGroupCheckIns([checkIn])
           setRelatedMakers([])
         }
@@ -854,6 +858,7 @@ export default function ParlorDetailModal({
                   name: makerDetails.name,
                   address: makerDetails.address,
                   city: makerDetails.city,
+                  region: makerDetails.region,
                   country: makerDetails.country,
                   lat: makerDetails.lat,
                   lng: makerDetails.lng,
