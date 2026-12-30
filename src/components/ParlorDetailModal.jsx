@@ -893,6 +893,9 @@ export default function ParlorDetailModal({
                   const rowRating = getRowRatingValue(row)
                   const rowAtHome = isCheckInAtHome(row)
                   const formattedRowDate = formatCheckInDate(row.created_at)
+                  const personName =
+                    row.profiles?.display_name?.trim() ||
+                    `@${row.profiles?.username || 'scooper'}`
                   const rowMaker = row?.flavors?.makers
                   const rowLocationLabel =
                     hasMultipleLocations && rowMaker?.address
@@ -917,7 +920,7 @@ export default function ParlorDetailModal({
                             }}
                             className="font-semibold hover:text-berry"
                           >
-                            @{row.profiles?.username || 'scooper'}
+                            {personName}
                           </button>{' '}
                           <span className="text-muted">had</span> {labelText}
                         </p>
@@ -929,7 +932,7 @@ export default function ParlorDetailModal({
                           )}
                           <button
                             type="button"
-                            aria-label={`Open @${row.profiles?.username || 'scooper'}'s scoop`}
+                            aria-label={`Open ${personName}'s scoop`}
                             onClick={() => onOpenCheckIn?.(row)}
                             className="-my-1.5 -mr-2 rounded-full p-1.5 text-muted transition hover:bg-cream hover:text-ink"
                           >
