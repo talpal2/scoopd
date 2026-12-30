@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-import { MAP_CREDITS } from '../constants/mapCredits'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAll'
-import { getCheckInFlavorEntries, sortFlavorsByRating } from '../lib/flavorBreakdown'
+import { getCheckInFlavorEntries, getFlavorSummary } from '../lib/flavorBreakdown'
+import { hasValidCoords } from '../lib/geoDistance'
+import { getSmallPhotoUrl } from '../lib/imageUtils'
 import { geocodeLocationQuery } from '../lib/parlorSearch'
 import {
   formatStoreAddress,
@@ -14,22 +13,16 @@ import {
 } from '../lib/checkInPlace'
 import { RatingScoop } from './FlavorDisplay'
 import { ReportShopLink } from './ReportModal'
+import ShopLocation from './ShopLocation'
 import ShopMapLinks from './ShopMapLinks'
+import ShopPhotos from './ShopPhotos'
+import VesselPicture from './VesselPicture'
 import { ShopBookmark } from './WantToScoopBookmark'
-import {
-  X,
-  MapPin,
-  Plus,
-  Loader2,
-  Navigation,
-  RotateCcw,
-  Home,
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-} from 'lucide-react'
-import { rememberMyLocation } from '../lib/myLocation'
+import { ChevronRight, Home, Loader2, MapPin, Plus, X } from 'lucide-react'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
+
+// How many scoops the Scoops tab lists before "Show all"
+const SCOOPS_SHOWN = 10
 
 const SHOP_CHECK_IN_SELECT = `
   *,
@@ -52,15 +45,6 @@ function fetchShopCheckIns(makerIds) {
       .order('created_at', { ascending: false })
       .order('id')
   )
-}
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
 }
 
 function formatRatingValue(value) {
@@ -93,17 +77,21 @@ function getRowRatingValue(row) {
   return Number(row?.rating ?? 0)
 }
 
-function hasValidCoords(lat, lng) {
+/** One of the three numbers under a shop's name. */
+function ShopStat({ label, children }) {
   return (
-    typeof lat === 'number' &&
-    typeof lng === 'number' &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng)
+    <div className="flex flex-col-reverse">
+      <dt className="text-[13px] text-muted">{label}</dt>
+      <dd className="flex items-center justify-center gap-1.5 text-xl font-bold tabular-nums text-ink">
+        {children}
+      </dd>
+    </div>
   )
 }
 
 export default function ParlorDetailModal({
   checkIn,
+  currentUserId,
   onClose,
   onSelectUser,
   onLogAtParlor,
@@ -154,12 +142,10 @@ export default function ParlorDetailModal({
   const [selectedFlavorKey, setSelectedFlavorKey] = useState('all')
   const [sortFlavorsBy, setSortFlavorsBy] = useState('top')
   const [showAllCheckIns, setShowAllCheckIns] = useState(false)
-
-  const mapContainerRef = useRef(null)
-  const mapInstanceRef = useRef(null)
-  const pinLayerRef = useRef(null)
-  const [locatingUser, setLocatingUser] = useState(false)
-  const [mapNotice, setMapNotice] = useState('')
+  const [tab, setTab] = useState('flavors')
+  const scrollerRef = useRef(null)
+  const tabsRef = useRef(null)
+  const panelRef = useRef(null)
 
   useEffect(() => {
     let active = true
@@ -425,6 +411,17 @@ export default function ParlorDetailModal({
     return list
   }, [parlorCheckIns, sortFlavorsBy])
 
+  // For the drawing when nobody has added a photo: always the best rated, however the list is sorted
+  const bestFlavors = useMemo(
+    () =>
+      aggregatedFlavors
+        .map((flavor) => ({ name: flavor.name, rating: flavor.avgRating }))
+        .sort((a, b) => b.rating - a.rating),
+    [aggregatedFlavors]
+  )
+
+  const myScoopCount = parlorCheckIns.filter((row) => row.user_id === currentUserId).length
+
   const visibleCheckIns = useMemo(() => {
     if (selectedFlavorKey === 'all') return parlorCheckIns
     return parlorCheckIns.filter((row) => {
@@ -452,169 +449,49 @@ export default function ParlorDetailModal({
   const formattedAddress = shouldShowMap ? formatStoreAddress(makerDetails) : ''
   const hasCoords = shouldShowMap && hasValidCoords(makerDetails.lat, makerDetails.lng)
 
-  const branchPins = useMemo(() => {
-    const pins = []
-    const seen = new Set()
-
-    for (const m of relatedMakers) {
-      if (m.type === 'packaged_brand') continue
-      if (hasValidCoords(m.lat, m.lng)) {
-        const key = `${Number(m.lat).toFixed(5)},${Number(m.lng).toFixed(5)}`
-        if (!seen.has(key)) {
-          seen.add(key)
-          pins.push(m)
-        }
-      }
-    }
-
-    if (pins.length === 0 && hasCoords) {
-      pins.push(makerDetails)
-    }
-    return pins
-  }, [relatedMakers, hasCoords, makerDetails])
-
-  const resetMapView = useCallback(() => {
-    const map = mapInstanceRef.current
-    if (!map) return
-    if (branchPins.length > 1) {
-      const bounds = L.latLngBounds(branchPins.map((p) => [p.lat, p.lng]))
-      map.fitBounds(bounds, { padding: [28, 28], maxZoom: 15 })
-    } else if (branchPins.length === 1) {
-      map.setView([branchPins[0].lat, branchPins[0].lng], 15, { animate: true })
-    } else if (hasCoords) {
-      map.setView([makerDetails.lat, makerDetails.lng], 15, { animate: true })
-    } else {
-      map.setView([25, 10], 2, { animate: true })
-    }
-  }, [branchPins, hasCoords, makerDetails.lat, makerDetails.lng])
-
-  const handleGoToCurrentLocation = useCallback(() => {
-    const map = mapInstanceRef.current
-    if (!map) return
-    if (!navigator.geolocation) {
-      setMapNotice('Geolocation is not supported in this browser.')
-      return
-    }
-    setMapNotice('')
-    setLocatingUser(true)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLocatingUser(false)
-        rememberMyLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude })
-        map.setView([pos.coords.latitude, pos.coords.longitude], 13, { animate: true })
-      },
-      () => {
-        setLocatingUser(false)
-        setMapNotice('Could not access your current location.')
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    )
-  }, [])
-
-  useEffect(() => {
-    if (!shouldShowMap || !mapContainerRef.current || mapInstanceRef.current) return
-
-    const map = L.map(mapContainerRef.current, {
-      center: hasCoords ? [makerDetails.lat, makerDetails.lng] : [25, 10],
-      zoom: hasCoords ? 15 : 2,
-      minZoom: 2,
-      worldCopyJump: true,
-    })
-
-    const cartoApiKey = (import.meta.env.VITE_CARTO_API_KEY || '').trim()
-    const cartoTileUrl = cartoApiKey
-      ? `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(cartoApiKey)}`
-      : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png'
-
-    map.attributionControl.setPrefix(false)
-    L.tileLayer(cartoTileUrl, {
-      attribution: MAP_CREDITS,
-      subdomains: 'abcd',
-      maxZoom: 19,
-    }).addTo(map)
-
-    const pinLayer = L.layerGroup().addTo(map)
-    mapInstanceRef.current = map
-    pinLayerRef.current = pinLayer
-
-    return () => {
-      map.remove()
-      mapInstanceRef.current = null
-      pinLayerRef.current = null
-    }
-  }, [shouldShowMap, hasCoords, makerDetails.lat, makerDetails.lng])
-
-  useEffect(() => {
-    const map = mapInstanceRef.current
-    const pinLayer = pinLayerRef.current
-    if (!map || !pinLayer) return
-
-    pinLayer.clearLayers()
-
-    if (branchPins.length > 0) {
-      branchPins.forEach((pin) => {
-        const isCurrent = pin.id === makerDetails.id
-        const addr = formatStoreAddress(pin)
-        const popupHtml = [
-          `<div style="min-width:150px">`,
-          `<strong>${escapeHtml(pin.name)}</strong>`,
-          addr
-            ? `<div style="color:#6b7280;font-size:11px;margin-top:2px">${escapeHtml(addr)}</div>`
-            : '',
-          overallParlorAvg
-            ? `<div style="margin-top:4px;font-weight:700;color:#db2777">${escapeHtml(overallParlorAvg)} avg</div>`
-            : '',
-          `</div>`,
-        ]
-          .filter(Boolean)
-          .join('')
-
-        const marker = L.circleMarker([pin.lat, pin.lng], {
-          radius: isCurrent ? 9 : 7,
-          color: '#9d174d',
-          weight: isCurrent ? 2.5 : 2,
-          fillColor: isCurrent ? '#ec4899' : '#f472b6',
-          fillOpacity: isCurrent ? 0.92 : 0.72,
-        }).bindPopup(popupHtml)
-
-        if (isCurrent) {
-          marker.openPopup()
-        }
-        marker.addTo(pinLayer)
-      })
-
-      if (branchPins.length > 1) {
-        map.fitBounds(
-          L.latLngBounds(branchPins.map((p) => [p.lat, p.lng])),
-          { padding: [28, 28], maxZoom: 15 }
-        )
-      } else {
-        map.setView([branchPins[0].lat, branchPins[0].lng], 15)
-      }
-    }
-  }, [branchPins, makerDetails.id, overallParlorAvg])
-
-  const typeBadge = isHomemadeMaker
-    ? 'DIY Homemade'
-    : isPackagedBrand
-      ? 'Brand'
-      : 'Shop'
-
+  const cityName = String(makerDetails.city || '').trim()
   const subtitleText = isHomemadeMaker
     ? 'Homemade ice cream logged by scoopers'
     : isPackagedBrand
       ? 'Enjoyed at home or from the freezer'
       : openedFromAtHomeCheckIn
         ? `Logged under ${SCOOPD_AT_HOME_LABEL}`
-        : formattedAddress || 'No street address on file yet'
+        : cityName || formattedAddress || 'No street address on file yet'
+
+  const tabs = [
+    { id: 'flavors', label: 'Flavors' },
+    { id: 'scoops', label: 'Scoops' },
+    // Only a shop has a place to show, not a brand or homemade ice cream
+    ...(shouldShowMap ? [{ id: 'info', label: 'Info' }] : []),
+  ]
 
   function handleRowClick(e, row) {
     if (e.target.closest('button, a')) return
     onOpenCheckIn?.(row)
   }
 
-  const displayedRows = showAllCheckIns ? visibleCheckIns : visibleCheckIns.slice(0, 5)
-  const branchLocations = relatedMakers.filter((m) => m.address || m.city)
+  function openTab(id) {
+    // Deep in a long list, the next tab starts at its top, just under the tabs
+    const hidden =
+      panelRef.current.getBoundingClientRect().top - tabsRef.current.getBoundingClientRect().bottom
+    if (hidden < 0) scrollerRef.current.scrollTop += hidden
+    setTab(id)
+  }
+
+  function showScoopsOf(flavorKey) {
+    setSelectedFlavorKey(flavorKey)
+    setShowAllCheckIns(false)
+    openTab('scoops')
+  }
+
+  const selectedFlavorName =
+    selectedFlavorKey === 'all'
+      ? ''
+      : aggregatedFlavors.find((flavor) => flavor.key === selectedFlavorKey)?.name ||
+        'One flavor'
+  const displayedRows = showAllCheckIns
+    ? visibleCheckIns
+    : visibleCheckIns.slice(0, SCOOPS_SHOWN)
 
   return (
     <div
@@ -624,47 +501,47 @@ export default function ParlorDetailModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        // A shop with a map fills about this much, so the card opens at its full size
-        // instead of jumping taller when the scoops arrive
-        className={`relative z-10 bg-white w-full max-w-xl max-h-full flex flex-col overflow-hidden rounded-3xl shadow-xl ${
-          shouldShowMap ? 'min-h-[min(100%,52rem)]' : ''
-        }`}
+        // One size for every shop and tab, so the card doesn't jump when the scoops arrive
+        // or when you switch tabs
+        className="relative z-10 flex h-[min(100%,52rem)] w-full max-w-xl flex-col overflow-hidden rounded-3xl bg-white shadow-xl"
       >
         {/* Stays in the corner while the page scrolls, since little room is left around the card to tap */}
         <button
           type="button"
           aria-label="Close"
           onClick={onClose}
-          className="absolute right-3 top-3.5 z-10 rounded-full bg-white/90 p-1.5 text-muted transition hover:bg-cream hover:text-ink"
+          className="absolute right-3 top-3 z-20 rounded-full bg-white/95 p-2 text-ink shadow-sm transition hover:bg-cream"
         >
           <X className="w-5 h-5" />
         </button>
 
-        <div className="min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4">
-          <div className="min-w-0 pr-9">
-            <p className="text-[13px] text-muted">{typeBadge}</p>
-            <h2 className="text-xl font-bold leading-tight text-ink break-words">
-              {makerDetails.name}
-            </h2>
-            <p className="mt-1 flex items-start gap-1.5 text-sm text-muted">
-              {shouldShowMap ? (
-                <MapPin className="mt-0.5 w-4 h-4 shrink-0" />
-              ) : (
-                <Home className="mt-0.5 w-4 h-4 shrink-0" />
-              )}
-              <span>{subtitleText}</span>
-            </p>
-            {overallParlorAvg && (
-              <p className="mt-2 flex items-center gap-1.5 text-sm text-muted">
-                <RatingScoop rating={Number(overallParlorAvg)} className="w-5 h-5" />
-                <span className="text-lg font-bold tabular-nums text-ink">{overallParlorAvg}</span>
-                avg · {parlorCheckIns.length}{' '}
-                {parlorCheckIns.length === 1 ? 'scoop' : 'scoops'}
+        <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <ShopPhotos
+            // Starts again at the first photo when the scoops shown change
+            key={rollupAllLocations ? 'all' : 'one'}
+            scoops={parlorCheckIns}
+            bestFlavors={bestFlavors}
+            loading={loading}
+            onOpenScoop={onOpenCheckIn}
+          />
+
+          <div className="space-y-4 px-5 pb-2 pt-5">
+            <div>
+              <h2 className="text-[23px] font-bold leading-tight text-ink break-words">
+                {makerDetails.name}
+              </h2>
+              <p className="mt-1 flex items-start gap-1.5 text-sm text-muted">
+                {shouldShowMap ? (
+                  <MapPin className="mt-0.5 w-4 h-4 shrink-0" />
+                ) : (
+                  <Home className="mt-0.5 w-4 h-4 shrink-0" />
+                )}
+                <span>{subtitleText}</span>
               </p>
-            )}
+            </div>
 
             {hasMultipleLocations && (
-              <div className="mt-3 flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   aria-pressed={!rollupAllLocations}
@@ -683,151 +560,134 @@ export default function ParlorDetailModal({
                 </button>
               </div>
             )}
+
+            {errorMsg && <div className="notice-error">{errorMsg}</div>}
+
+            <dl className="grid grid-cols-3 divide-x divide-line text-center">
+              <ShopStat label="average">
+                {overallParlorAvg && !loading ? (
+                  <>
+                    <RatingScoop rating={Number(overallParlorAvg)} className="w-5 h-5" />
+                    {overallParlorAvg}
+                  </>
+                ) : (
+                  '–'
+                )}
+              </ShopStat>
+              <ShopStat label={parlorCheckIns.length === 1 && !loading ? 'scoop' : 'scoops'}>
+                {loading ? '–' : parlorCheckIns.length}
+              </ShopStat>
+              <ShopStat label="by you">{loading ? '–' : myScoopCount}</ShopStat>
+            </dl>
+
+            {!isHomemadeMaker && (
+              <div className="flex gap-2">
+                {hasCoords && (
+                  <div className="flex-1">
+                    <ShopMapLinks
+                      shop={{ ...makerDetails, street: makerDetails.address }}
+                      directionsOnly
+                    />
+                  </div>
+                )}
+                <div className="flex-1">
+                  <ShopBookmark shop={makerDetails} />
+                </div>
+              </div>
+            )}
           </div>
 
-          {errorMsg && (
-            <div className="notice-error">
-              {errorMsg}
-            </div>
-          )}
+          {/* Stays at the top while a long list scrolls */}
+          <div
+            ref={tabsRef}
+            role="tablist"
+            aria-label="About this shop"
+            className="sticky top-0 z-10 flex gap-6 border-b border-line bg-white px-5"
+          >
+            {tabs.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                id={`shop-tab-${id}`}
+                aria-selected={tab === id}
+                aria-controls="shop-tab-panel"
+                onClick={() => openTab(id)}
+                className={`-mb-px border-b-2 py-3 text-[15px] transition ${
+                  tab === id
+                    ? 'border-pink-600 font-semibold text-ink'
+                    : 'border-transparent text-muted hover:text-ink'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
-          {shouldShowMap && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-base font-bold text-ink">
-                  Location{branchPins.length > 1 ? `s (${branchPins.length})` : ''}
-                </span>
-                <div className="flex items-center gap-4">
-                  <button
-                    type="button"
-                    onClick={handleGoToCurrentLocation}
-                    disabled={locatingUser}
-                    className="btn-text"
-                  >
-                    {locatingUser ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Navigation className="w-4 h-4" />
-                    )}
-                    <span>My location</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={resetMapView}
-                    className="btn-text"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>{branchPins.length > 1 ? 'Pins' : 'Pin'}</span>
-                  </button>
+          <div
+            key={tab}
+            ref={panelRef}
+            role="tabpanel"
+            id="shop-tab-panel"
+            aria-labelledby={`shop-tab-${tab}`}
+            className="screen-in min-h-72 px-5 pb-5 pt-3"
+          >
+            {tab === 'info' ? (
+              <div className="space-y-4 pt-1">
+                <ShopLocation
+                  shop={makerDetails}
+                  relatedMakers={relatedMakers}
+                  average={overallParlorAvg}
+                />
+                <div className="text-center">
+                  <ReportShopLink shop={makerDetails} />
                 </div>
               </div>
-
-              {mapNotice && (
-                <p className="notice">
-                  {mapNotice}
-                </p>
-              )}
-
-              <div className="relative z-0 overflow-hidden rounded-2xl">
-                <div ref={mapContainerRef} className="h-48 w-full" />
-              </div>
-
-              {hasCoords && (
-                <ShopMapLinks shop={{ ...makerDetails, street: makerDetails.address }} />
-              )}
-
-              {branchLocations.length > 1 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {branchLocations.map((loc) => (
-                    <span
-                      key={loc.id}
-                      className="rounded-full bg-cream px-3 py-1 text-[13px] text-ink"
-                    >
-                      {formatStoreAddress(loc) || loc.name}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {!loading && branchPins.length === 0 && !hasCoords && (
-                <p className="text-[13px] text-muted text-center">
-                  No map coordinates available for this maker yet.
-                </p>
-              )}
-            </div>
-          )}
-
-          <div className="space-y-2.5 pt-1">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <h3 className="text-base font-bold text-ink">
-                Flavors <span className="font-normal text-muted">{aggregatedFlavors.length}</span>
-              </h3>
-              <div className="flex items-center gap-4 text-sm">
-                {[
-                  { id: 'top', label: 'Top rated' },
-                  { id: 'popular', label: 'Most logged' },
-                  { id: 'recent', label: 'Recent' },
-                ].map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-pressed={sortFlavorsBy === option.id}
-                    onClick={() => setSortFlavorsBy(option.id)}
-                    className={`py-1 transition ${
-                      sortFlavorsBy === option.id ? 'font-semibold text-ink' : 'text-muted hover:text-ink'
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {loading ? (
-              <div className="py-5 flex items-center justify-center gap-2 text-sm text-muted">
+            ) : loading ? (
+              <div className="py-8 flex items-center justify-center gap-2 text-sm text-muted">
                 <Loader2 className="w-4 h-4 animate-spin text-pink-500" />
-                <span>Loading flavors logged...</span>
+                <span>Loading scoops...</span>
               </div>
-            ) : aggregatedFlavors.length === 0 ? (
-              <div className="rounded-2xl bg-cream p-4 text-center text-sm text-muted">
-                No flavors logged here yet. Be the first!
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <p className="flex items-center justify-between gap-3 text-[13px] text-muted">
-                  {selectedFlavorKey === 'all' ? (
-                    'Tap a flavor to see only its scoops'
-                  ) : (
-                    <>
-                      <span>Showing scoops of one flavor</span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedFlavorKey('all')}
-                        className="btn-text text-[13px]"
-                      >
-                        Show all
-                      </button>
-                    </>
+            ) : tab === 'flavors' ? (
+              aggregatedFlavors.length === 0 ? (
+                <div className="mt-1 rounded-2xl bg-cream p-4 text-center text-sm text-muted">
+                  No flavors logged here yet. Be the first!
+                </div>
+              ) : (
+                <>
+                  {aggregatedFlavors.length > 1 && (
+                    <div className="flex items-center gap-4 text-sm">
+                      {[
+                        { id: 'top', label: 'Top rated' },
+                        { id: 'popular', label: 'Most logged' },
+                        { id: 'recent', label: 'Recent' },
+                      ].map((option) => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          aria-pressed={sortFlavorsBy === option.id}
+                          onClick={() => setSortFlavorsBy(option.id)}
+                          className={`py-1 transition ${
+                            sortFlavorsBy === option.id
+                              ? 'font-semibold text-ink'
+                              : 'text-muted hover:text-ink'
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
                   )}
-                </p>
-
-                <div className="max-h-64 overflow-y-auto divide-y divide-line">
-                  {aggregatedFlavors.map((flavor) => {
-                    const isSelected = selectedFlavorKey === flavor.key
-                    return (
+                  <div className="divide-y divide-line">
+                    {aggregatedFlavors.map((flavor) => (
                       <button
                         key={flavor.key}
                         type="button"
-                        aria-pressed={isSelected}
-                        onClick={() =>
-                          setSelectedFlavorKey((prev) => (prev === flavor.key ? 'all' : flavor.key))
-                        }
-                        className={`flex w-full items-start justify-between gap-3 py-2.5 text-left transition ${
-                          isSelected ? '-mx-2 w-[calc(100%+1rem)] rounded-xl bg-blush px-2' : ''
-                        }`}
+                        onClick={() => showScoopsOf(flavor.key)}
+                        className="flex w-full items-center justify-between gap-3 py-2.5 text-left"
                       >
                         <span className="min-w-0">
-                          <span className="block text-[15px] font-semibold leading-snug text-ink">
+                          <span className="block text-[15px] font-semibold leading-snug text-ink break-words">
                             {flavor.name}
                           </span>
                           <span className="block text-[13px] text-muted">
@@ -843,91 +703,101 @@ export default function ParlorDetailModal({
                         <span className="flex shrink-0 items-center gap-1.5 text-[15px] font-bold tabular-nums text-ink">
                           <RatingScoop rating={flavor.avgRating} />
                           {formatRatingValue(flavor.avgRating)}
+                          <ChevronRight className="-mr-1 w-4 h-4 text-muted" />
                         </span>
                       </button>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {!loading && visibleCheckIns.length > 0 && (
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <h4 className="text-base font-bold text-ink">
-                  Recent scoops{' '}
-                  <span className="font-normal text-muted">{visibleCheckIns.length}</span>
-                </h4>
-                {visibleCheckIns.length > 5 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllCheckIns((prev) => !prev)}
-                    className="btn-text"
-                  >
-                    {showAllCheckIns ? (
-                      <>
-                        <span>Show fewer</span>
-                        <ChevronUp className="w-4 h-4" />
-                      </>
-                    ) : (
-                      <>
-                        <span>Show all ({visibleCheckIns.length})</span>
-                        <ChevronDown className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-
-              <div className="divide-y divide-line">
-                {displayedRows.map((row) => {
-                  const entries = getCheckInFlavorEntries(row)
-                  const isIndividual =
-                    row?.flavor_breakdown?.mode === 'individual' && entries.length > 1
-                  const labelText = isIndividual
-                    ? sortFlavorsByRating(entries)
-                        .map((e) => `${e.name} (${Number(e.rating).toFixed(1)})`)
-                        .join(', ')
-                    : row?.flavors?.name || entries[0]?.name || 'Scoop'
-                  const rowRating = getRowRatingValue(row)
-                  const rowAtHome = isCheckInAtHome(row)
-                  const formattedRowDate = formatCheckInDate(row.created_at)
-                  const personName =
-                    row.profiles?.display_name?.trim() ||
-                    `@${row.profiles?.username || 'scooper'}`
-                  const rowMaker = row?.flavors?.makers
-                  const rowLocationLabel =
-                    hasMultipleLocations && rowMaker?.address
-                      ? rowMaker.address
-                      : ''
-
-                  return (
-                    <div
-                      key={row.id}
-                      onClick={(e) => handleRowClick(e, row)}
-                      className="cursor-pointer space-y-0.5 py-2.5"
+                    ))}
+                  </div>
+                </>
+              )
+            ) : (
+              <>
+                {selectedFlavorKey !== 'all' && (
+                  <div className="flex items-center justify-between gap-3 pb-1 pt-1 text-sm">
+                    <span className="min-w-0 text-muted">
+                      Only <span className="font-semibold text-ink">{selectedFlavorName}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFlavorKey('all')}
+                      className="btn-text shrink-0"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <p className="min-w-0 text-[15px] leading-snug text-ink">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (onSelectUser && row.user_id) {
-                                onClose()
-                                onSelectUser(row.user_id)
-                              }
-                            }}
-                            className="text-left font-semibold hover:text-berry"
-                          >
-                            {personName}
-                          </button>{' '}
-                          <span className="text-muted">had</span> {labelText}
-                        </p>
+                      Show all scoops
+                    </button>
+                  </div>
+                )}
+                {visibleCheckIns.length === 0 && (
+                  <div className="mt-1 rounded-2xl bg-cream p-4 text-center text-sm text-muted">
+                    No scoops logged here yet. Be the first!
+                  </div>
+                )}
+                <div className="divide-y divide-line">
+                  {displayedRows.map((row) => {
+                    const { flavors, ratedSeparately, title } = getFlavorSummary(row)
+                    const labelText = ratedSeparately
+                      ? flavors.map((f) => `${f.name} (${Number(f.rating).toFixed(1)})`).join(', ')
+                      : title
+                    const rowRating = getRowRatingValue(row)
+                    const personName =
+                      row.profiles?.display_name?.trim() ||
+                      `@${row.profiles?.username || 'scooper'}`
+                    const rowMaker = row?.flavors?.makers
+                    const details = [
+                      formatCheckInDate(row.created_at),
+                      hasMultipleLocations && rowMaker?.address,
+                      isCheckInAtHome(row) && (row.location_label || SCOOPD_AT_HOME_LABEL),
+                    ].filter(Boolean)
+
+                    return (
+                      <div
+                        key={row.id}
+                        onClick={(e) => handleRowClick(e, row)}
+                        className="flex cursor-pointer items-start gap-3 py-3"
+                      >
+                        {row.photo_url ? (
+                          <img
+                            src={getSmallPhotoUrl(row.photo_url)}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className="h-14 w-14 shrink-0 rounded-xl object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-orange-100">
+                            <VesselPicture
+                              vessel={row.vessel}
+                              flavors={flavors}
+                              className="h-12 w-12"
+                            />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[15px] font-semibold leading-snug text-ink break-words">
+                            {labelText}
+                          </p>
+                          <p className="text-[13px] text-muted">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onSelectUser && row.user_id) {
+                                  onClose()
+                                  onSelectUser(row.user_id)
+                                }
+                              }}
+                              className="text-left font-medium text-ink hover:text-berry"
+                            >
+                              {personName}
+                            </button>
+                            {details.length > 0 && ` · ${details.join(' · ')}`}
+                          </p>
+                          {row.comment && (
+                            <p className="mt-0.5 text-sm text-ink break-words">{row.comment}</p>
+                          )}
+                        </div>
                         <span className="flex shrink-0 items-center gap-1.5 text-[15px] font-bold tabular-nums text-ink">
                           <RatingScoop rating={rowRating} />
                           {formatRatingValue(rowRating)}
-                          {isIndividual && (
+                          {ratedSeparately && (
                             <span className="text-[13px] font-normal text-muted">avg</span>
                           )}
                           <button
@@ -940,56 +810,49 @@ export default function ParlorDetailModal({
                           </button>
                         </span>
                       </div>
-                      {row.comment && <p className="text-sm text-ink">{row.comment}</p>}
-                      <p className="text-[13px] text-muted">
-                        {[
-                          formattedRowDate,
-                          rowLocationLabel,
-                          rowAtHome && (row.location_label || SCOOPD_AT_HOME_LABEL),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-2 pt-1">
-            {onLogAtParlor && (
-              <button
-                type="button"
-                onClick={() => {
-                  const target = {
-                    id: makerDetails.id,
-                    name: makerDetails.name,
-                    address: makerDetails.address,
-                    city: makerDetails.city,
-                    country: makerDetails.country,
-                    lat: makerDetails.lat,
-                    lng: makerDetails.lng,
-                    type: makerDetails.type,
-                    is_at_home: openedFromAtHomeCheckIn || isPackagedBrand,
-                  }
-                  onClose()
-                  onLogAtParlor(target)
-                }}
-                className="btn-primary w-full h-12 text-base"
-              >
-                <Plus className="w-5 h-5" />
-                <span>Log a scoop here</span>
-              </button>
-            )}
-            {!isHomemadeMaker && <ShopBookmark shop={makerDetails} />}
-            {shouldShowMap && (
-              <div className="text-center">
-                <ReportShopLink shop={makerDetails} />
-              </div>
+                    )
+                  })}
+                </div>
+                {visibleCheckIns.length > SCOOPS_SHOWN && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllCheckIns((prev) => !prev)}
+                    className="btn-text py-2"
+                  >
+                    {showAllCheckIns ? 'Show fewer' : `Show all ${visibleCheckIns.length} scoops`}
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
+
+        {onLogAtParlor && (
+          <div className="border-t border-line p-4">
+            <button
+              type="button"
+              onClick={() => {
+                const target = {
+                  id: makerDetails.id,
+                  name: makerDetails.name,
+                  address: makerDetails.address,
+                  city: makerDetails.city,
+                  country: makerDetails.country,
+                  lat: makerDetails.lat,
+                  lng: makerDetails.lng,
+                  type: makerDetails.type,
+                  is_at_home: openedFromAtHomeCheckIn || isPackagedBrand,
+                }
+                onClose()
+                onLogAtParlor(target)
+              }}
+              className="btn-primary w-full h-12 text-base"
+            >
+              <Plus className="w-5 h-5" />
+              <span>Log a scoop here</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

@@ -1693,6 +1693,7 @@ export default function App() {
           <ParlorDetailModal
             key={selectedCheckInForParlor.id}
             checkIn={selectedCheckInForParlor}
+            currentUserId={session.user.id}
             onClose={() => setSelectedCheckInForParlor(null)}
             onSelectUser={handleOpenUserProfile}
             onOpenCheckIn={handleOpenShopScoop}

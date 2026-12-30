@@ -112,14 +112,14 @@ export function ShopBookmark({ shop, distanceLabel, small = false }) {
         className={
           small
             ? 'flex h-8 w-8 items-center justify-center rounded-full bg-pink-100 text-pink-800 transition hover:bg-pink-200'
-            : 'btn-soft h-12 w-full text-base'
+            : 'btn-soft w-full px-3'
         }
       >
         <Bookmark
-          className={small ? 'h-4 w-4' : 'h-5 w-5'}
+          className="h-4 w-4"
           fill={saved ? 'currentColor' : 'none'}
         />
-        {!small && (saved ? 'On your Want to Scoop list' : 'Want to Scoop')}
+        {!small && (saved ? 'On your list' : 'Want to Scoop')}
       </button>
       {adding && (
         <WantToScoopAdd shop={shop} distanceLabel={distanceLabel} onClose={() => setAdding(false)} />
