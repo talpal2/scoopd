@@ -136,8 +136,9 @@ test('looks up a shop by name in Shops', async ({ page, robot }) => {
 
   await test.step('one nobody has logged, from our US list', async () => {
     await search.fill('Dairy Queen')
-    // With its address, or it could be the Dairy Queen in the list of shops underneath
-    await tap(page.getByRole('button', { name: /^Dairy Queen.*, / }).first())
+    // Its street number tells it from a "Dairy Queen Grill & Chill", and from the
+    // Dairy Queen in the list of shops underneath
+    await tap(page.getByRole('button', { name: /^Dairy Queen\s*\d/ }).first())
     await expect(shopPage(page, 'Dairy Queen')).toBeVisible()
     await expect(page.getByText('No flavors logged here yet. Be the first!')).toBeVisible()
   })
