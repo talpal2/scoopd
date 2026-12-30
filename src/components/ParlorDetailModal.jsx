@@ -478,6 +478,15 @@ export default function ParlorDetailModal({
     setTab(id)
   }
 
+  function showMap() {
+    setTab('info')
+    // Brings the tabs to the top, so the whole map shows
+    const scroller = scrollerRef.current
+    const distance =
+      tabsRef.current.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+    requestAnimationFrame(() => scroller.scrollBy({ top: distance, behavior: 'smooth' }))
+  }
+
   function showScoopsOf(flavorKey) {
     setSelectedFlavorKey(flavorKey)
     setShowAllCheckIns(false)
@@ -530,14 +539,22 @@ export default function ParlorDetailModal({
               <h2 className="text-[23px] font-bold leading-tight text-ink break-words">
                 {makerDetails.name}
               </h2>
-              <p className="mt-1 flex items-start gap-1.5 text-sm text-muted">
-                {shouldShowMap ? (
+              {shouldShowMap ? (
+                <button
+                  type="button"
+                  aria-label={`${subtitleText}, show on the map`}
+                  onClick={showMap}
+                  className="-mb-1 flex items-start gap-1.5 py-1.5 text-left text-sm font-semibold text-berry hover:text-pink-800"
+                >
                   <MapPin className="mt-0.5 w-4 h-4 shrink-0" />
-                ) : (
+                  <span>{subtitleText}</span>
+                </button>
+              ) : (
+                <p className="mt-1 flex items-start gap-1.5 text-sm text-muted">
                   <Home className="mt-0.5 w-4 h-4 shrink-0" />
-                )}
-                <span>{subtitleText}</span>
-              </p>
+                  <span>{subtitleText}</span>
+                </p>
+              )}
             </div>
 
             {hasMultipleLocations && (
