@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, Check, LogOut, MessageSquare, Settings, Share } from 'lucide-react'
+import { Bell, Check, LogOut, MapPin, MessageSquare, Settings, Share } from 'lucide-react'
+import MapAppSettings from './MapAppSettings'
 import NotificationSettingsModal from './NotificationSettingsModal'
 import ReportModal from './ReportModal'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
 import { APP_INVITE, shareApp } from '../lib/shareApp'
+import { getMapApps, useMapAppId } from '../lib/shopMaps'
 
-/** The gear on your own profile: phone notifications, share the app, send a report or log out. */
+/** The gear on your own profile: phone notifications, map app, share the app, send a report or log out. */
 export default function ProfileSettingsMenu({ userId, phoneNotifications, onLogOut }) {
   const { status } = phoneNotifications
   const [open, setOpen] = useState(false)
   const [reporting, setReporting] = useState(false)
   const [choosingNotifications, setChoosingNotifications] = useState(false)
+  const [choosingMapApp, setChoosingMapApp] = useState(false)
+  const mapAppId = useMapAppId()
+  const mapApp = getMapApps('directions').find((app) => app.id === mapAppId)
   // 'copied' or 'failed' when the device has no share menu of its own
   const [linkStatus, setLinkStatus] = useState(null)
   const menuRef = useRef(null)
@@ -65,6 +70,18 @@ export default function ProfileSettingsMenu({ userId, phoneNotifications, onLogO
           )}
           <button
             type="button"
+            onClick={() => {
+              setOpen(false)
+              setChoosingMapApp(true)
+            }}
+            className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left hover:bg-cream"
+          >
+            <MapPin className="h-4 w-4 text-muted" />
+            <span className="flex-1">Map app</span>
+            {mapApp && <span className="text-[13px] font-normal text-muted">{mapApp.name}</span>}
+          </button>
+          <button
+            type="button"
             onClick={handleShare}
             className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left hover:bg-cream"
           >
@@ -109,6 +126,7 @@ export default function ProfileSettingsMenu({ userId, phoneNotifications, onLogO
           onClose={() => setChoosingNotifications(false)}
         />
       )}
+      {choosingMapApp && <MapAppSettings onClose={() => setChoosingMapApp(false)} />}
       {reporting && <ReportModal onClose={() => setReporting(false)} />}
     </div>
   )

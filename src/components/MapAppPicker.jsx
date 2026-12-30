@@ -29,7 +29,8 @@ export default function MapAppPicker({ shop, kind, onClose }) {
               {kind === 'directions' ? 'Open directions in' : 'See this shop in'}
             </h2>
             <p className="mt-0.5 text-[13px] text-muted">
-              We’ll remember your pick on this device. You can change it anytime.
+              We’ll remember your pick on this device. You can change it anytime in
+              the settings on your profile.
             </p>
           </div>
           <button type="button" aria-label="Close" onClick={onClose} className="sheet-close">
