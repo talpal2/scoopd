@@ -223,12 +223,12 @@ function Sundae({ flavors, className }) {
   )
 }
 
-// A tall diner glass with whipped cream, a cherry and a straw. Its flavors are blended and
+// A tall, ridged soda fountain glass on a domed foot, with whipped cream, a cherry and a straw. Its flavors are blended and
 // share one rating, so the whole shake is one color.
 function Milkshake({ flavors, className }) {
   const { fill, edge } = getRatingColor(flavors[0]?.rating)
   return (
-    <Picture height={104} className={className}>
+    <Picture height={122} className={className}>
       <path d="M44 38L52 5" stroke={PAPER.edge} strokeWidth="6.5" strokeLinecap="round" />
       <path d="M44 38L52 5" stroke={PAPER.fill} strokeWidth="4" strokeLinecap="round" />
       <path d="M44 38L52 5" stroke="#F26CA2" strokeWidth="4" strokeDasharray="4 4" />
@@ -243,17 +243,39 @@ function Milkshake({ flavors, className }) {
       <path d="M31 11Q31 5 36 3" stroke="#7A3B2A" strokeWidth="1.5" strokeLinecap="round" fill="none" />
       <circle cx="31" cy="14.5" r="5" fill="#D7263D" />
       <circle cx="29.3" cy="12.8" r="1.2" fill="#fff" opacity="0.8" />
-      <path d="M12 37H58L49 86H21Z" fill={GLASS.fill} stroke={GLASS.edge} strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M16 40H54L46.4 82H23.6Z" fill={fill} stroke={edge} strokeWidth="1.5" strokeLinejoin="round" />
-      <path d="M21.5 46L26 72" stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity="0.7" />
       <path
-        d="M29 86H41V92Q51 93 52 101Q52 103 50 103H20Q18 103 18 101Q19 93 29 92Z"
+        d="M13 37H57C57 62 51 84 41 101H29C19 84 13 62 13 37Z"
         fill={GLASS.fill}
         stroke={GLASS.edge}
         strokeWidth="1.5"
         strokeLinejoin="round"
       />
-      <rect x="9" y="34" width="52" height="6" rx="3" fill={GLASS.fill} stroke={GLASS.edge} strokeWidth="1.5" />
+      <path
+        d="M16.5 40H53.5C53 62 47.5 80 39 96H31C22.5 80 17 62 16.5 40Z"
+        fill={fill}
+        stroke={edge}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M28.7 42C29 62 30.5 79 33 92M41.3 42C41 62 39.5 79 37 92"
+        stroke={edge}
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        opacity="0.6"
+        fill="none"
+      />
+      <path d="M21.7 46C22.3 58 24.5 69 27.7 79" stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity="0.7" fill="none" />
+      <path
+        d="M29 105H41C49 107 54 113 54 119Q54 121 52 121H18Q16 121 16 119C16 113 21 107 29 105Z"
+        fill={GLASS.fill}
+        stroke={GLASS.edge}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M31 107Q26 112 25 119M35 107V119M39 107Q44 112 45 119" stroke={GLASS.edge} strokeWidth="1.1" strokeLinecap="round" fill="none" />
+      <rect x="27" y="100" width="16" height="5.5" rx="2.75" fill={GLASS.fill} stroke={GLASS.edge} strokeWidth="1.5" />
+      <rect x="10" y="34" width="50" height="6" rx="3" fill={GLASS.fill} stroke={GLASS.edge} strokeWidth="1.5" />
     </Picture>
   )
 }
