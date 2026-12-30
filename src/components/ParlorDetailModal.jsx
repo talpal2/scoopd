@@ -918,7 +918,7 @@ export default function ParlorDetailModal({
                                 onSelectUser(row.user_id)
                               }
                             }}
-                            className="font-semibold hover:text-berry"
+                            className="text-left font-semibold hover:text-berry"
                           >
                             {personName}
                           </button>{' '}
