@@ -203,7 +203,7 @@ export default function ShopLocation({ shop, relatedMakers, average }) {
             className="btn-text"
           >
             <RotateCcw className="w-4 h-4" />
-            <span>{branchPins.length > 1 ? 'Pins' : 'Pin'}</span>
+            <span>Center</span>
           </button>
         </div>
       </div>
