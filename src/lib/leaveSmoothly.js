@@ -1,6 +1,6 @@
 /**
  * Lets a pop-up or menu move out when it closes. Put it on the outermost element:
- * `<div ref={leaveSmoothly} className="sheet-backdrop ...">`.
+ * `<div ref={leaveSmoothly} className="dialog-backdrop ...">`.
  *
  * React removes a closed pop-up at once, so a copy of how it looked plays the
  * closing movement instead. The copy can't be tapped and is gone a moment later,

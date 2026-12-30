@@ -122,13 +122,13 @@ export function WalkthroughWelcome({ name, onStart, onSkip }) {
   const dialogRef = useTourKeys(onSkip)
 
   return (
-    <div ref={leaveSmoothly} className="sheet-backdrop fixed inset-0 z-[1400] bg-black/55 flex items-end sm:items-center justify-center sm:p-4">
+    <div ref={leaveSmoothly} className="dialog-backdrop card-space fixed inset-0 z-[1400] bg-black/55 flex items-center justify-center">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="walkthrough-welcome-title"
-        className="bg-white w-full max-w-lg sm:max-w-sm rounded-t-3xl sm:rounded-3xl shadow-xl px-6 pt-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center"
+        className="bg-white w-full max-w-sm rounded-3xl shadow-xl px-6 pt-7 pb-5 text-center"
       >
         <img
           src="/logo.svg"
