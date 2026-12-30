@@ -30,7 +30,10 @@ import {
   resolveCatalogBrandToMaker,
 } from '../lib/brandMatching'
 import { addTypedNote } from '../lib/tastingNotes'
+import { getSuggestedStyle } from '../lib/milkshake'
+import { useMilkshake } from '../lib/useMilkshake'
 import { useWantToScoop } from '../lib/useWantToScoop'
+import { MilkshakeSwitch, RatingModePicker } from './MilkshakeRating'
 import {
   ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
@@ -55,6 +58,7 @@ import {
   getDefaultAtHomeVessel,
   hasValidCoords,
   parseCityAndCountry,
+  getAverageOfFlavors,
   sanitizeRating,
 } from './ScoopModalShared'
 
@@ -155,6 +159,15 @@ export default function LogScoopModal({
   const formRef = useRef(null)
 
   const isMultiFlavor = flavors.length > 1
+  const milkshake = useMilkshake({
+    flavors,
+    setFlavors,
+    vessel,
+    setVessel,
+    ratingMode,
+    setRatingMode,
+    onCombine: (entries) => setComboRating(getAverageOfFlavors(entries)),
+  })
   const targetMakerName = (
     selectedParlor?.name ||
     initialMakerName ||
@@ -1522,6 +1535,7 @@ export default function LogScoopModal({
   })
 
   return (
+    <>
     <ModalShell
       title="Log a Scoop"
       subtitle={
@@ -1724,30 +1738,11 @@ export default function LogScoopModal({
 
       {isMultiFlavor && (
         <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setRatingMode('combo')}
-              className={`chip h-10 justify-center ${
-                ratingMode === 'combo'
-                  ? 'chip-on'
-                  : ''
-              }`}
-            >
-              Rate as a combo
-            </button>
-            <button
-              type="button"
-              onClick={() => setRatingMode('individual')}
-              className={`chip h-10 justify-center ${
-                ratingMode === 'individual'
-                  ? 'chip-on'
-                  : ''
-              }`}
-            >
-              Rate each one
-            </button>
-          </div>
+          <RatingModePicker
+            ratingMode={ratingMode}
+            onPick={milkshake.pickRatingMode}
+            showComboOnly={milkshake.showComboOnly}
+          />
           {ratingMode === 'individual' && (
             <p className="text-[13px] text-muted">
               Average {individualAvgRating?.toFixed(2)} (saved as{' '}
@@ -1816,9 +1811,7 @@ export default function LogScoopModal({
                 <select
                   required
                   value={entry.baseStyle}
-                  onChange={(e) =>
-                    updateFlavorEntry(entry.id, { baseStyle: e.target.value })
-                  }
+                  onChange={(e) => milkshake.pickStyle(entry.id, e.target.value)}
                   className="field bg-white"
                 >
                   {ICE_CREAM_STYLES.map((s) => (
@@ -1839,7 +1832,7 @@ export default function LogScoopModal({
                     onClick={() =>
                       updateFlavorEntry(entry.id, {
                         name: sim.name,
-                        baseStyle: sim.base_style || ICE_CREAM_STYLES[0] || '',
+                        baseStyle: getSuggestedStyle(sim.base_style, entry.baseStyle),
                         selectedFlavorId: sim.id,
                         similarFlavors: [],
                       })
@@ -1891,9 +1884,7 @@ export default function LogScoopModal({
           <select
             required
             value={flavors[0].baseStyle}
-            onChange={(e) =>
-              updateFlavorEntry(flavors[0].id, { baseStyle: e.target.value })
-            }
+            onChange={(e) => milkshake.pickStyle(flavors[0].id, e.target.value)}
             className="field"
           >
             {ICE_CREAM_STYLES.map((s) => (
@@ -1910,7 +1901,7 @@ export default function LogScoopModal({
           <select
             required
             value={vessel}
-            onChange={(e) => setVessel(e.target.value)}
+            onChange={(e) => milkshake.pickVessel(e.target.value)}
             className="field"
           >
             {VESSELS.map((v) => (
@@ -1974,5 +1965,7 @@ export default function LogScoopModal({
         }
       />
     </ModalShell>
+    <MilkshakeSwitch milkshake={milkshake} />
+    </>
   )
 }

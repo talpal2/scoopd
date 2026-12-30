@@ -487,7 +487,10 @@ function ScoopCard({
   function renderNotes({ inPopout = false } = {}) {
     // The pop-out lists each flavor's own style, so it doesn't need "Various Styles"
     const style = inPopout && hasVariousStyles ? '' : getStyleLabel(item)
-    const details = [isCombo && 'Combo', style, ...detailsBesidesStyle].filter(Boolean)
+    // A milkshake's style and vessel are the same word, so each word shows once
+    const details = [
+      ...new Set([isCombo && 'Combo', style, ...detailsBesidesStyle].filter(Boolean)),
+    ]
 
     return (
       <>

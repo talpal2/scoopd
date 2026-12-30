@@ -1,3 +1,6 @@
+// Both a style and a vessel; `useMilkshake` keeps the two together
+export const MILKSHAKE = 'Milkshake'
+
 export const ICE_CREAM_STYLES = [
   'Traditional Scoop',
   'Gelato',
@@ -5,7 +8,7 @@ export const ICE_CREAM_STYLES = [
   'Custard',
   'Sorbet',
   'Frozen Yogurt',
-  'Milkshake',
+  MILKSHAKE,
 ]
 
 export const VESSELS = [
@@ -15,6 +18,7 @@ export const VESSELS = [
   'Cup',
   'Pint',
   'Sundae',
+  MILKSHAKE,
   'Tasting Flight',
   'Ice Cream Sandwich',
 ]
