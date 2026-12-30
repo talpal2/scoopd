@@ -69,9 +69,10 @@ test("opens and closes a shop's page", async ({ page, robot }) => {
 
   await tap(button(page, `${SHOP}, Testville`))
   await expect(heading(page, SHOP)).toBeVisible()
-  await expect(heading(page, 'Recent scoops 1')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Robot Vanilla/ })).toBeVisible()
 
-  // The X has to stay in reach at the bottom of the page too
+  // The X has to stay in reach at the bottom of the longest tab too
+  await tap(page.getByRole('tab', { name: 'Info' }))
   await button(page, 'Something wrong with this shop?').scrollIntoViewIfNeeded()
   await tap(button(page, 'Close'))
   await expect(heading(page, SHOP)).toBeHidden()
