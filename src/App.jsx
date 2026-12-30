@@ -8,6 +8,7 @@ import { clearSavedCopies, readSavedCopy, writeSavedCopy } from './lib/savedCopy
 import { preloadable } from './lib/preloadable'
 import AuthScreen, { AuthField } from './components/AuthScreen'
 import BirthdayPicker from './components/BirthdayPicker'
+import { CREATOR_ID } from './constants/creator'
 import ScoopCard from './components/ScoopCard'
 import NewBadgesBanner from './components/NewBadgesBanner'
 import WantToScoopNotice from './components/WantToScoopNotice'
@@ -1378,7 +1379,8 @@ export default function App() {
     {
       label: 'Follow a fellow scooper',
       hint: 'Their scoops fill your Feed',
-      done: followingIds.length > 0,
+      // Everyone starts out following the creator, so that alone doesn't count
+      done: followingIds.some((id) => id !== CREATOR_ID),
       onOpen: openFriends,
     },
   ]
