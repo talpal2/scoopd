@@ -197,7 +197,7 @@ function Pint({ flavors, className }) {
   )
 }
 
-// A footed glass dish, with fudge and a cherry on the top scoop
+// A footed glass dish, with a cherry on the top scoop
 function Sundae({ flavors, className }) {
   const rim = pileHeight(flavors) + 10
   const top = rim - 34 - (flavors.length - 1) * SCOOP_STEP
@@ -205,10 +205,6 @@ function Sundae({ flavors, className }) {
   return (
     <Picture height={base + 1} className={className}>
       <ScoopPile flavors={flavors} y={rim} />
-      <path
-        d={`M17 ${top + 14}C20 ${top + 4} 27 ${top - 1} 35 ${top - 1}S50 ${top + 4} 53 ${top + 14}c0 4-4 4-5 0-1 7-6 7-7 1-1 8-8 8-9 0-1 5-6 5-7-1-1 5-8 4-8 0Z`}
-        fill={COOKIE.fill}
-      />
       <path d={`M35 ${top - 6}Q36 ${top - 11} 41 ${top - 12}`} stroke="#7A3B2A" strokeWidth="1.5" fill="none" />
       <circle cx="35" cy={top - 2} r="5" fill="#D7263D" />
       <path
