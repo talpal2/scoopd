@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { couldSellIceCream, getIceCreamLabel, isIceCreamShop } from '../src/lib/iceCreamFilter'
 
 // Each line is a shop's name and what the map calls it
-describe('Nearby', () => {
+describe('Shops tab', () => {
   it.each([
     ["Joe's", 'ice_cream_shop'],
     ['Bi-Rite Creamery', 'dessert_shop'],

@@ -14,7 +14,7 @@ const MILES = {
   widestRadius: '2 miles',
 }
 
-// Nearby never looks further than 2 miles, so 3 km is the widest round number
+// The Shops tab never looks further than 2 miles, so 3 km is the widest round number
 const KILOMETERS = {
   name: 'km',
   meters: 1000,

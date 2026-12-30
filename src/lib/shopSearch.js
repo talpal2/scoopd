@@ -161,7 +161,7 @@ async function findShops({ query, makers, here, signal, onFirst }) {
  * come first, with their saved entry if they have one, then shops only typed in.
  * `searchingMap` is false at home and for the shop already picked. At home,
  * `brandsFirst` puts store-bought brands above the shops. `near` is a place to search
- * around instead of the person, like the city picked in Nearby.
+ * around instead of the person, like the city picked in the Shops tab.
  */
 export function useShopSearch({
   userId,
