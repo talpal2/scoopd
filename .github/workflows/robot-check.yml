@@ -2,7 +2,8 @@ name: Robot check
 
 # A robot uses the app on a phone-sized screen, with the practice database: it logs,
 # edits and deletes a scoop, opens and closes a shop's page, and uses the Want to
-# Scoop list. Runs for every pull request, and once it's on main.
+# Scoop list. It does all of it twice, as an Android phone (Chrome's engine) and as an
+# iPhone (Safari's engine). Runs for every pull request, and once it's on main.
 
 on:
   pull_request:
@@ -52,7 +53,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npx playwright install --with-deps --only-shell chromium webkit
       - run: npm run test:robot
       # What the robot saw when it got stuck. Pictures only, of made-up data
       - if: failure()

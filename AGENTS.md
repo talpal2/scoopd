@@ -15,7 +15,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 - **Frontend:** React + Vite + Tailwind CSS (v4) + `lucide-react`
 - **Backend / Auth / DB:** Supabase (`@supabase/supabase-js`, email auth/recovery, PostgreSQL with `JSONB` columns like `flavor_breakdown` and `tasting_notes`)
 - **Maps & Search:** Leaflet + CARTO basemap tiles (`VITE_CARTO_API_KEY` optional) + Geoapify primary geocoding with automatic fallback providers (OpenStreetMap / Overpass API / Nominatim)
-- **Hosting & CI:** Vercel (auto-deploys from `main`) + GitHub Actions (tests and privacy tests for every pull request, Supabase free-tier keep-alive cron every 3 days)
+- **Hosting & CI:** Vercel (auto-deploys from `main`) + GitHub Actions (tests, privacy tests and the robot check for every pull request, Supabase free-tier keep-alive cron every 3 days)
 
 ---
 
@@ -109,12 +109,12 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
   - The rules live in Supabase, not in this repository. Change them on practice first, run the privacy tests, then make the same change on live after the user says yes. Then run `scripts/privacy/fingerprint.sql` on both: the same code means live has the rules that were tested.
   - A new table, database function or kind of photo needs its own privacy test, and a new table goes in the "Without logging in" list. Check that the owner can do it as well as that others can't, and look at what is saved, because a blocked change often gives no error.
   - This repository is public: never describe an unfixed weakness here or in a pull request.
-- **Robot check:** `tests/robot/` opens the app in a real browser at phone size, logs in to the practice database as the made-up member `robot_rae`, and does three things: logs, edits and deletes a scoop; opens and closes a shop's page; and saves a shop to Want to Scoop, logs a scoop there and sees it come off the list. GitHub runs it for every pull request (`.github/workflows/robot-check.yml`). On a computer, set up `.env.privacy` as for the privacy tests, run `npx playwright install chromium` once, then `npm run test:robot`. Don't run it on a computer while GitHub is running it, since both use the same member.
+- **Robot check:** `tests/robot/` opens the app in a real browser at phone size, logs in to the practice database as the made-up member `robot_rae`, and does three things: logs, edits and deletes a scoop; opens and closes a shop's page; and saves a shop to Want to Scoop, logs a scoop there and sees it come off the list. It does all of it twice: as an Android phone in Chrome's engine, and as an iPhone in Safari's engine, which every browser on a US iPhone uses. GitHub runs it for every pull request (`.github/workflows/robot-check.yml`). On a computer, set up `.env.privacy` as for the privacy tests, run `npx playwright install chromium webkit` once, then `npm run test:robot` (add `-- --project=iPhone` or `-- --project=Android` for one of them). Don't run it on a computer while GitHub is running it, since both use the same member.
   - It finds buttons by their words and labels. If you change the words on a screen it uses, update `tests/robot/` in the same pull request.
   - Use `tap` for buttons that must be on the screen without scrolling, such as Save and Close.
   - It can't reach the live database or the map services (`playwright.config.js`, `tests/robot/robot.js`). "Robot Test Shop" stays on practice for it.
   - "Practice database is awake for the robot" failing means nothing was checked, not that the app is broken. When the robot itself fails, its run on GitHub has a picture of the screen under "robot-pictures".
-  - It covers only those three things, in Chrome's engine. iPhones use Safari's, so still try screen changes on a phone.
+  - It covers only those three things, and it isn't a real iPhone: the Home Screen version, the keyboard, the space around the clock and home bar, and notifications aren't checked. Still try screen changes on a phone.
 
 ---
 

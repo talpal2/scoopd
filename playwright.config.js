@@ -17,12 +17,17 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   reporter: 'list',
   use: {
-    ...devices['Pixel 7'],
     baseURL: APP,
     serviceWorkers: 'block',
     actionTimeout: 15000,
     screenshot: 'only-on-failure',
   },
+  // iPhones draw every page with Safari's engine (webkit), even in Chrome, so the robot
+  // does everything on both kinds of phone
+  projects: [
+    { name: 'Android', use: devices['Pixel 7'] },
+    { name: 'iPhone', use: devices['iPhone 15'] },
+  ],
   // Builds the app the way the live site is built, but on the practice database.
   // These settings win over the ones in .env, which can point at the live database.
   webServer: {
