@@ -61,7 +61,7 @@ Scoop'd! is a mobile-first Progressive Web App (PWA) deployed on Vercel (`https:
 
 - **`WalkthroughTour.jsx` (`src/components/WalkthroughTour.jsx`)** — The new-member welcome message and the six-stop guided tour (`TOUR_STOPS`). Each stop but the last points at the element with the matching `data-tour` attribute, and `App.jsx` opens the right screen for it (`goToTourStop`). If a button with a `data-tour` attribute moves or is replaced, keep the attribute on the new one. The Shops stop doesn't open Shops, because opening it asks for location. It shows by itself once per new account. Anyone can see it again with `Show Tour` at the very bottom of their own profile's Overview.
 - **`HomeScreenGuide.jsx` (`src/components/HomeScreenGuide.jsx`)** — The tour's last stop: how to add Scoop'd to the Home Screen from Safari or Chrome on iPhone and Chrome on Android. `homeScreen.js` (`src/lib/`) picks the directions for the device, and the stop is left out when the app was opened from the Home Screen. Browsers rename these buttons now and then, so check the wording against their current help pages.
-- **`GettingStartedCard.jsx` (`src/components/GettingStartedCard.jsx`)** — The optional to-do list on a new member's Feed (name, picture, first scoop, follow someone). Lines tick themselves off from the member's real data.
+- **`GettingStartedCard.jsx` (`src/components/GettingStartedCard.jsx`)** — The optional to-do list on a new member's Feed (name, picture, first scoop, follow someone). Lines tick themselves off from the member's real data. Following @talen doesn't tick "Follow a fellow scooper", because every new account already does.
 
 ### Core Libraries & Constants
 - **`badgeAttribution_2.js` (`src/lib/badgeAttribution.js`)** — Chronologically sorts a user's check-ins, evaluates badge prefixes to attribute newly unlocked badges to specific `checkin_id`s (skipping `Social & Community Badges`), and upserts `public.user_badges` idempotently on `(user_id, badge_key)`.
@@ -264,7 +264,7 @@ git status -s
 ## Supabase Data Model (Core Tables & Joins)
 
 * `profiles` — User profiles (`id`, `username`, `display_name`, `bio`, `go_to_order`, `avatar_url`, `want_to_scoop_public`)
-* `follows` — Social graph (`follower_id`, `following_id`)
+* `follows` — Social graph (`follower_id`, `following_id`). Every new account starts out following @talen, the app's creator, and can unfollow like anyone else. The sign-up function `handle_new_user()` does it (`scripts/auto-follow/setup.sql`), with the same id as `src/constants/creator.js`
 * `shop_directory` — The downloaded US shop list (`id`, `name`, `category`, `street`, `city`, `state`, `lat`, `lng`, `search_text`). Members can read it; only the monthly update can change it. Not in the backups
 * `makers` — Parlors and brands (`id`, `name`, `type` such as `'parlor'` or `'packaged_brand'`, `address`, `city`, `country`, `lat`, `lng`)
 * `flavors` — Flavors tied to a maker (`id`, `name`, `base_style`, `maker_id`)
