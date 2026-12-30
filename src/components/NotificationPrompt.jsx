@@ -5,12 +5,12 @@ export default function NotificationPrompt({ phoneNotifications }) {
   const { busy, error, turnOn, stopAsking } = phoneNotifications
 
   return (
-    <div ref={leaveSmoothly} className="sheet-backdrop fixed inset-0 z-[1300] flex items-end justify-center bg-black/55 sm:items-center sm:p-4">
+    <div ref={leaveSmoothly} className="dialog-backdrop card-space fixed inset-0 z-[1300] flex items-center justify-center bg-black/55">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="notification-prompt-title"
-        className="w-full max-w-lg rounded-t-3xl bg-white px-6 pt-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center shadow-xl sm:max-w-sm sm:rounded-3xl"
+        className="w-full max-w-sm rounded-3xl bg-white px-6 pt-7 pb-5 text-center shadow-xl"
       >
         <img src="/logo.svg" alt="" className="mx-auto mb-3 h-20 w-20 rounded-full object-cover" />
         <h2 id="notification-prompt-title" className="text-xl font-bold text-ink">

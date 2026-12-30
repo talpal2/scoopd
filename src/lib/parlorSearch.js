@@ -31,6 +31,15 @@ const MIN_PRIMARY_PARLOR_RESULTS = 5;
 // Overture's free plan is only 100 lookups a month (cut off at 200), shared by
 // everyone, so it's asked only when the free maps find almost nothing.
 const MIN_RESULTS_WITHOUT_OVERTURE = 3;
+// Asked for by name: "food_and_drink" stopped at the closest 100 places to eat,
+// before it got to every ice cream shop. Our own filter still checks what comes back.
+const OVERTURE_CATEGORIES = [
+  "ice_cream_shop",
+  "gelato_shop",
+  "frozen_yogurt_shop",
+  "shaved_ice_shop",
+  "dessert_shop",
+].join(",");
 const ENOUGH_PARLOR_RESULTS = 8;
 const OVERPASS_HEAD_START_MS = 2500;
 // Our own list is free to ask at every short pause in typing. Each map lookup uses
@@ -346,7 +355,7 @@ async function queryOverturePlaces({ lat, lng, radiusMeters, signal }) {
     lat: String(lat),
     lng: String(lng),
     radius: String(clampedRadius),
-    taxonomy: "food_and_drink",
+    categories: OVERTURE_CATEGORIES,
     format: "geojson",
     limit: "100",
   });

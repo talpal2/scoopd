@@ -18,7 +18,10 @@ const SAME_ADDRESS_METERS = 1000
 
 // Trucks, carts, head offices and shops that say they closed: nowhere to walk in for a scoop
 const NOT_A_SHOP_REGEX =
-  /\b(trucks?|mobile|vans?|catering|caterers?|concessions?|vending|wholesale|distribut\w*|warehouse|headquarters|corporate office|franchising|rentals?|kona ice|equipment|supply|supplies|repairs?|closed)\b/
+  /\b(trucks?|mobile|catering|caterers?|concessions?|vending|wholesale|distribut\w*|warehouse|headquarters|corporate office|franchising|rentals?|kona ice|equipment|supply|supplies|repairs?|closed)\b/
+
+// An ice cream van, but not "Van Leeuwen" or "Van's Frozen Custard"
+const VAN_REGEX = /\b(ice cream|gelato|soft serve) vans?\b|\bvans?$/
 
 const STATES = new Set(
   (
@@ -99,7 +102,8 @@ function toShop(raw) {
   if (shop.confidence < (isChain ? MIN_CHAIN_CONFIDENCE : MIN_CONFIDENCE)) return null
   // The app needs a street and a city to save a shop
   if (!shop.name || !/\d/.test(shop.street) || !shop.city || !STATES.has(shop.state)) return null
-  if (NOT_A_SHOP_REGEX.test(toPlainText(shop.name))) return null
+  const plainName = toPlainText(shop.name)
+  if (NOT_A_SHOP_REGEX.test(plainName) || VAN_REGEX.test(plainName)) return null
   if (/distributor|b2b|wholesale/.test(shop.category)) return null
   return isIceCreamShop({ name: shop.name, categories: [shop.category] }) ? shop : null
 }

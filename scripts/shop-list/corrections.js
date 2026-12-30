@@ -454,6 +454,9 @@ export const WRONG_LISTINGS = [
   { name: 'The Hotpot Icecream', street: '10839 Bellaire Blvd', city: 'Houston', state: 'TX' },
   { name: 'Coa Chocolate', street: '707 Bridgeway', city: 'Sausalito', state: 'CA' },
   { name: 'Palm Beach Exotic Ice Cream & Ices', street: '211 W El Dorado Blvd Ste D', city: 'Friendswood', state: 'TX' },
+  // Look like working dairy farms on country roads, not places to buy a scoop
+  { name: 'Van Beek Dairy', street: '213 W 400 S', city: 'Jerome', state: 'ID' },
+  { name: 'Van Beek Brothers Dairy', street: '14808 Road 152', city: 'Tipton', state: 'CA' },
 ]
 
 /** Chains with no shops left. Every shop whose name starts with one is left out. */

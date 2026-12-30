@@ -2,13 +2,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MAP_CREDITS } from "../constants/mapCredits";
-import { LocateFixed, MapPin, Plus, Search } from "lucide-react";
+import { LocateFixed, MapPin, Plus, Search, X } from "lucide-react";
 import { findNearbyShops } from "../lib/nearbyShops";
 import { geocodeLocationQuery } from "../lib/parlorSearch";
 import { getDistanceUnits } from "../lib/distanceUnits";
 import { rememberMyLocation } from "../lib/myLocation";
 import { getMapAppFor } from "../lib/shopMaps";
+import { useShopFinder } from "../lib/useShopFinder";
 import ShopMapLinks from "./ShopMapLinks";
+import ShopResults from "./ShopResults";
 import MapAppPicker from "./MapAppPicker";
 import { ReportShopLink } from "./ReportModal";
 import { ShopBookmark } from "./WantToScoopBookmark";
@@ -70,7 +72,9 @@ function createPopup(lines, spot, onAskForApp) {
 }
 
 export default function NearbyParlorsView({
+  userId,
   onSelectParlor,
+  onOpenShop,
   initialCenter = null,
   refreshKey = 0,
 }) {
@@ -98,6 +102,26 @@ export default function NearbyParlorsView({
   const [errorMessage, setErrorMessage] = useState("");
   // What a map pin should open ({ shop, kind }), while asking which map app to use
   const [pickingAppFor, setPickingAppFor] = useState(null);
+
+  // Any shop by name, however far away, on top of the ones narrowed down below
+  const finderRef = useRef(null);
+  const [finderUsed, setFinderUsed] = useState(false);
+  const [finderOpen, setFinderOpen] = useState(false);
+  const { results: foundShops, loading: findingShops } = useShopFinder({
+    userId,
+    query: searchQuery,
+    active: finderUsed,
+    // Without a place picked, the search goes by where the person was last
+    near: center === DEFAULT_CENTER ? null : center,
+  });
+
+  useEffect(() => {
+    const closeFinder = (event) => {
+      if (!finderRef.current?.contains(event.target)) setFinderOpen(false);
+    };
+    document.addEventListener("pointerdown", closeFinder);
+    return () => document.removeEventListener("pointerdown", closeFinder);
+  }, []);
 
   const visibleSpots = useMemo(() => {
     // Typing only narrows what's already loaded, so it never needs a lookup
@@ -372,11 +396,17 @@ export default function NearbyParlorsView({
     }
   };
 
-  // From the list, bring the map back into view so the picked spot can be seen
-  const handlePickFromList = (spotId) => {
-    tappedSpotIdRef.current = spotId;
-    setSelectedSpotId(spotId);
-    mapContainerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const handleOpenSpot = (spot) => {
+    // Also marks it on the map, for when the page is closed again
+    setSelectedSpotId(spot.id);
+    onOpenShop({ ...spot, id: spot.makerId || null, address: spot.street });
+  };
+
+  const handleOpenFoundShop = (shop) => {
+    setFinderOpen(false);
+    // Or the shops nearby would stay narrowed down to a shop that may be far away
+    setSearchQuery("");
+    onOpenShop({ ...shop, address: shop.address || shop.street });
   };
 
   return (
@@ -435,17 +465,40 @@ export default function NearbyParlorsView({
         </div>
       )}
 
-      <div className="flex items-center gap-2">
+      <div ref={finderRef} className="relative z-10 flex items-center gap-2">
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted" />
           <input
             type="text"
+            enterKeyHint="search"
+            autoComplete="off"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Name, gelato, froyo"
-            aria-label="Filter shops"
-            className="field rounded-full bg-white pl-11 shadow-xs"
+            onFocus={() => {
+              setFinderUsed(true);
+              setFinderOpen(true);
+            }}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setFinderOpen(true);
+            }}
+            onKeyDown={(e) => {
+              // Puts the phone's keyboard away, so more of the results show
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
+            placeholder="Find any shop"
+            aria-label="Find any shop by name"
+            className="field rounded-full bg-white pl-11 pr-10 shadow-xs"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-1 top-1/2 -translate-y-1/2 rounded-full p-2.5 text-muted hover:text-ink"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
         <div className="flex h-11 shrink-0 items-center rounded-full bg-white p-1 shadow-xs">
           {RADIUS_OPTIONS.map((opt) => {
@@ -465,6 +518,15 @@ export default function NearbyParlorsView({
             );
           })}
         </div>
+        {finderOpen && searchQuery.trim() && (
+          <div className="absolute inset-x-0 top-full mt-2 max-h-80 overflow-y-auto overscroll-contain rounded-[20px] bg-white shadow-xl ring-1 ring-black/5">
+            <ShopResults
+              results={foundShops}
+              loading={findingShops}
+              onPick={handleOpenFoundShop}
+            />
+          </div>
+        )}
       </div>
 
       {errorMessage && <div className="notice-error">{errorMessage}</div>}
@@ -519,14 +581,20 @@ export default function NearbyParlorsView({
             return (
               <li
                 key={spot.id}
-                onClick={() => handlePickFromList(spot.id)}
+                // Anywhere but the buttons, which keep their taps to themselves
+                onClick={() => handleOpenSpot(spot)}
                 className={`cursor-pointer px-4 py-3.5 transition ${
                   isSelected ? "bg-blush" : "hover:bg-cream"
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="text-base font-semibold leading-snug text-ink">{spot.name}</h3>
+                    <h3 className="text-base font-semibold leading-snug text-ink">
+                      {/* The row in a form that keyboards and screen readers can use */}
+                      <button type="button" className="text-left">
+                        {spot.name}
+                      </button>
+                    </h3>
                     <p className="text-[13px] text-muted first-letter:uppercase">
                       {spot.category || "Ice cream"}
                     </p>
@@ -576,9 +644,13 @@ export default function NearbyParlorsView({
                   <p className="mt-2 text-[13px] font-semibold text-berry">{scooperText}</p>
                 )}
                 {isSelected && (
-                  <div className="mt-2.5 space-y-1">
+                  // Only as wide as the buttons, so the space beside them opens the page too
+                  <div className="mt-2.5 w-fit space-y-1">
                     <ShopMapLinks shop={spot} />
-                    <ReportShopLink shop={spot} />
+                    {/* Its form opens inside the row, so taps there mustn't reach it */}
+                    <div className="w-fit" onClick={(e) => e.stopPropagation()}>
+                      <ReportShopLink shop={spot} />
+                    </div>
                   </div>
                 )}
               </li>

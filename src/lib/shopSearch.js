@@ -160,7 +160,8 @@ async function findShops({ query, makers, here, signal, onFirst }) {
  * phone gives its exact location. With none of those, shops from the list or the map
  * come first, with their saved entry if they have one, then shops only typed in.
  * `searchingMap` is false at home and for the shop already picked. At home,
- * `brandsFirst` puts store-bought brands above the shops.
+ * `brandsFirst` puts store-bought brands above the shops. `near` is a place to search
+ * around instead of the person, like the city picked in the Shops tab.
  */
 export function useShopSearch({
   userId,
@@ -170,8 +171,10 @@ export function useShopSearch({
   isOpen,
   searchingMap,
   brandsFirst = false,
+  near = null,
 }) {
-  const [here, setHere] = useState(getLastArea)
+  const [area, setHere] = useState(getLastArea)
+  const here = near || area
   const [found, setFound] = useState({ query: '', isDone: true, ...NOTHING_FOUND })
   const text = getFullName(query.trim())
   const canSearchMap =

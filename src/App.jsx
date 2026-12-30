@@ -69,7 +69,7 @@ async function preloadScreens() {
 
 const FEED_PAGE_SIZE = 25
 
-const TAB_TITLES = { feed: 'Feed', nearby: 'Nearby', friends: 'Friends', profile: 'Profile' }
+const TAB_TITLES = { feed: 'Feed', nearby: 'Shops', friends: 'Friends', profile: 'Profile' }
 
 const CHECK_IN_SELECT = `
   *,
@@ -963,6 +963,14 @@ export default function App() {
     })
   }
 
+  // A shop that isn't from a scoop. Without an `id`, nobody has logged there yet.
+  function openShop(shop) {
+    setSelectedCheckInForParlor({
+      id: `shop-${shop.id || `${shop.name}-${shop.lat}-${shop.lng}`}`,
+      flavors: { maker_id: shop.id, makers: shop },
+    })
+  }
+
   function openTab(tab) {
     rememberScrollPlace()
     setViewedUserId(null)
@@ -1548,6 +1556,8 @@ export default function App() {
               }
             >
               <NearbyParlorsView
+                userId={session.user.id}
+                onOpenShop={openShop}
                 refreshKey={refreshKey}
                 onSelectParlor={(parlor) => {
                   setPrefilledMakerName(parlor.name)
@@ -1643,7 +1653,7 @@ export default function App() {
           />
           <NavButton
             icon={MapPin}
-            label="Nearby"
+            label="Shops"
             tour="nearby-tab"
             active={activeTab === 'nearby'}
             onClick={() => openTab('nearby')}
@@ -1693,6 +1703,7 @@ export default function App() {
           <ParlorDetailModal
             key={selectedCheckInForParlor.id}
             checkIn={selectedCheckInForParlor}
+            currentUserId={session.user.id}
             onClose={() => setSelectedCheckInForParlor(null)}
             onSelectUser={handleOpenUserProfile}
             onOpenCheckIn={handleOpenShopScoop}

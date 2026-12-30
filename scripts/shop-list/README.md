@@ -1,7 +1,7 @@
 # The US shop list
 
 Scoop'd keeps its own copy of [Overture Maps'](https://overturemaps.org/) US ice cream shops in the
-`shop_directory` table, about 42,000 shops and 20 MB. Search, Nearby and the closest shops look there first, so
+`shop_directory` table, about 42,000 shops and 20 MB. Search, the Shops tab and the closest shops look there first, so
 they find shops the live map misses, need fewer map lookups and forgive typos.
 
 It is separate from `makers`. A shop is copied into `makers` only when someone logs a scoop there, so changing or

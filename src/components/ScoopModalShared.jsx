@@ -161,8 +161,8 @@ export function ModalShell({
   children,
 }) {
   return (
-    <div ref={leaveSmoothly} className="sheet-backdrop fixed inset-0 z-[1200] isolate bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="relative z-10 bg-white w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl shadow-xl">
+    <div ref={leaveSmoothly} className="dialog-backdrop card-space fixed inset-0 z-[1200] isolate bg-black/40 flex items-center justify-center">
+      <div className="relative z-10 bg-white w-full max-w-lg max-h-full flex flex-col overflow-hidden rounded-3xl shadow-xl">
         <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3">
           <div className="min-w-0">
             <h2 className="sheet-title">
@@ -197,7 +197,7 @@ export function ModalShell({
           {children}
         </form>
 
-        <div className="bg-white px-5 pt-3 shadow-[0_-1px_0_var(--color-line)] pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3.5">
+        <div className="bg-white px-5 py-3.5 shadow-[0_-1px_0_var(--color-line)]">
           <button
             type="button"
             disabled={submitting}

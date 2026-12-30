@@ -20,11 +20,11 @@ export const TOUR_STOPS = [
     body: 'Tap the + any time. Search around you to find the shop, then log the flavor and your rating!',
   },
   {
-    // Points at the tab without opening it, because opening Nearby asks for location
+    // Points at the tab without opening it, because opening Shops asks for location
     target: 'nearby-tab',
     screen: 'feed',
     title: 'Follow your cravings',
-    body: 'Nearby maps the ice cream close to you. It asks for your location when you open it. Say no and you can type a city instead.',
+    body: 'Shops maps the ice cream close to you and finds any shop by name. It asks for your location when you open it. Say no and you can type a city instead.',
   },
   {
     target: 'past-scoops-tab',
@@ -122,13 +122,13 @@ export function WalkthroughWelcome({ name, onStart, onSkip }) {
   const dialogRef = useTourKeys(onSkip)
 
   return (
-    <div ref={leaveSmoothly} className="sheet-backdrop fixed inset-0 z-[1400] bg-black/55 flex items-end sm:items-center justify-center sm:p-4">
+    <div ref={leaveSmoothly} className="dialog-backdrop card-space fixed inset-0 z-[1400] bg-black/55 flex items-center justify-center">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="walkthrough-welcome-title"
-        className="bg-white w-full max-w-lg sm:max-w-sm rounded-t-3xl sm:rounded-3xl shadow-xl px-6 pt-7 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center"
+        className="bg-white w-full max-w-sm rounded-3xl shadow-xl px-6 pt-7 pb-5 text-center"
       >
         <img
           src="/logo.svg"
