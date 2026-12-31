@@ -370,6 +370,8 @@ export default function ParlorDetailModal({
             here && !isStoreBought && hasValidCoords(maker.lat, maker.lng)
               ? distanceMeters(here.lat, here.lng, maker.lat, maker.lng)
               : null,
+          // A rough area is good enough for the order, but not for a number
+          showsDistance: Boolean(here) && !here.isRough,
         }
       })
       .filter((place) => place.count > 0)

@@ -15,7 +15,7 @@ export default function ChainShops({ places, formatAverage, onPick }) {
   const shown = showsAll ? places : places.slice(0, PLACES_SHOWN)
   return (
     <div className="divide-y divide-line">
-      {shown.map(({ maker, title, detail, count, average, meters }) => (
+      {shown.map(({ maker, title, detail, count, average, meters, showsDistance }) => (
         <button
           key={maker.id}
           type="button"
@@ -27,7 +27,11 @@ export default function ChainShops({ places, formatAverage, onPick }) {
               {title}
             </span>
             <span className="block text-[13px] text-muted break-words">
-              {[detail, formatDistance(meters), `${count} ${count === 1 ? 'scoop' : 'scoops'}`]
+              {[
+                detail,
+                showsDistance && formatDistance(meters),
+                `${count} ${count === 1 ? 'scoop' : 'scoops'}`,
+              ]
                 .filter(Boolean)
                 .join(' · ')}
             </span>
