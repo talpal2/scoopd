@@ -4,6 +4,7 @@ import { formatBirthday, parseBirthday, saveBirthday } from '../lib/birthday'
 import { compressScoopImage, PHOTO_CACHE_SECONDS, removeUnusedPhoto } from '../lib/imageUtils'
 import { Camera, Check, UserCheck, UserPlus, X } from 'lucide-react'
 import BirthdayPicker from './BirthdayPicker'
+import ProfilePicture from './ProfilePicture'
 
 const BIO_MAX_LENGTH = 150
 const GO_TO_MAX_LENGTH = 80
@@ -189,17 +190,14 @@ export default function ProfileHeaderCard({
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3.5 min-w-0 flex-1">
           <div className="relative shrink-0">
-            {displayedAvatar ? (
-              <img
-                src={displayedAvatar}
-                alt={activeName}
-                className="w-16 h-16 rounded-full object-cover"
-              />
-            ) : (
-              <div className="w-16 h-16 rounded-full bg-pink-100 text-pink-800 font-bold text-xl flex items-center justify-center">
-                {(profile?.display_name || profile?.username || 'S')[0].toUpperCase()}
-              </div>
-            )}
+            <ProfilePicture
+              key={userId}
+              url={displayedAvatar}
+              name={activeName}
+              username={profile?.username}
+              initial={(profile?.display_name || profile?.username || 'S')[0].toUpperCase()}
+              canOpen={!isEditing}
+            />
 
             {isOwnProfile && isEditing && (
               <label

@@ -12,11 +12,14 @@ create table public.shop_directory (
   state text not null,
   lat double precision not null,
   lng double precision not null,
-  search_text text not null
+  search_text text not null,
+  -- A chain's id in src/constants/shopChains.js, "website|name" (find-chains.js), or empty. Keep it last, as in shops.csv.
+  chain text not null default ''
 );
 
 create index shop_directory_lat_lng on public.shop_directory (lat, lng);
 create index shop_directory_search on public.shop_directory using gin (search_text gin_trgm_ops);
+create index shop_directory_chain on public.shop_directory (chain) where chain <> '';
 
 -- Members can read the list. Nobody can change it from the app.
 alter table public.shop_directory enable row level security;

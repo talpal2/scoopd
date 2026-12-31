@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { formatDistance } from '../lib/distanceUnits'
-import { getCoordsWithoutAsking, getLastArea, getLastScoopArea } from '../lib/myLocation'
+import { useMyArea } from '../lib/useMyArea'
 import { sortByDistance } from '../lib/shopSearch'
 import { supabase } from '../lib/supabase'
 import { useShopFinder } from '../lib/useShopFinder'
@@ -271,7 +271,7 @@ export default function WantToScoopList({
   const [failed, setFailed] = useState(false)
   const [show, setShow] = useState('all')
   const [openedId, setOpenedId] = useState(null)
-  const [here, setHere] = useState(getLastArea)
+  const here = useMyArea(own.userId, refreshKey)
 
   useEffect(() => {
     if (isOwn) return undefined
@@ -285,19 +285,6 @@ export default function WantToScoopList({
       active = false
     }
   }, [isOwn, userId, refreshKey])
-
-  // Never makes the phone ask for location
-  const viewerId = own.userId
-  useEffect(() => {
-    let active = true
-    getCoordsWithoutAsking().then(async (coords) => {
-      const area = coords || getLastArea() || (await getLastScoopArea(viewerId))
-      if (active && area) setHere(area)
-    })
-    return () => {
-      active = false
-    }
-  }, [viewerId, refreshKey])
 
   const wants = isOwn ? own.wants : theirs || NO_MAKERS
   const loaded = isOwn ? own.loaded : Boolean(theirs)

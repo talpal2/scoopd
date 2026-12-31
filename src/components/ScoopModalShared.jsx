@@ -97,6 +97,12 @@ export function sanitizeRating(value, fallback = 4.0) {
   return Math.round(clamped * 2) / 2
 }
 
+/** The average of the flavors' own ratings, to the nearest half. */
+export function getAverageOfFlavors(flavors) {
+  const ratings = flavors.map((flavor) => sanitizeRating(flavor.rating))
+  return sanitizeRating(ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length)
+}
+
 export function getDefaultAtHomeVessel() {
   if (VESSELS.includes('Pint')) return 'Pint'
   if (VESSELS.includes('Cup')) return 'Cup'
@@ -353,6 +359,7 @@ export function AcquisitionChannelControls({
   isHomemadeSelected,
   acquisitionChannel,
   onChangeChannel,
+  disabled = false,
   makers = [],
   selectedMakerId = '',
   sourceMakerId = '',
@@ -393,6 +400,7 @@ export function AcquisitionChannelControls({
         <div className="flex gap-2">
           <button
             type="button"
+            disabled={disabled}
             onClick={() => onChangeChannel('retail')}
             className={`chip ${
               activeChannel === 'retail'
@@ -404,6 +412,7 @@ export function AcquisitionChannelControls({
           </button>
           <button
             type="button"
+            disabled={disabled}
             onClick={() => onChangeChannel('parlor_takehome')}
             className={`chip ${
               activeChannel === 'parlor_takehome'

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { Loader2, MapPin, Navigation, RotateCcw } from 'lucide-react'
@@ -17,8 +17,8 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;')
 }
 
-/** Where a shop is, on the Info tab of its page: the address, a map with every branch, and map links. */
-export default function ShopLocation({ shop, relatedMakers, average }) {
+/** Where a shop is, on the Info tab of its page: the address, a map, and map links. */
+export default function ShopLocation({ shop, average }) {
   const mapContainerRef = useRef(null)
   const mapInstanceRef = useRef(null)
   const pinLayerRef = useRef(null)
@@ -27,43 +27,15 @@ export default function ShopLocation({ shop, relatedMakers, average }) {
 
   const address = formatStoreAddress(shop)
   const hasCoords = hasValidCoords(shop.lat, shop.lng)
-  const branchLocations = relatedMakers.filter((m) => m.address || m.city)
-
-  const branchPins = useMemo(() => {
-    const pins = []
-    const seen = new Set()
-
-    for (const m of relatedMakers) {
-      if (m.type === 'packaged_brand') continue
-      if (hasValidCoords(m.lat, m.lng)) {
-        const key = `${Number(m.lat).toFixed(5)},${Number(m.lng).toFixed(5)}`
-        if (!seen.has(key)) {
-          seen.add(key)
-          pins.push(m)
-        }
-      }
-    }
-
-    if (pins.length === 0 && hasCoords) {
-      pins.push(shop)
-    }
-    return pins
-  }, [relatedMakers, hasCoords, shop])
-
   const resetMapView = useCallback(() => {
     const map = mapInstanceRef.current
     if (!map) return
-    if (branchPins.length > 1) {
-      const bounds = L.latLngBounds(branchPins.map((p) => [p.lat, p.lng]))
-      map.fitBounds(bounds, { padding: [28, 28], maxZoom: 15 })
-    } else if (branchPins.length === 1) {
-      map.setView([branchPins[0].lat, branchPins[0].lng], 15, { animate: true })
-    } else if (hasCoords) {
+    if (hasCoords) {
       map.setView([shop.lat, shop.lng], 15, { animate: true })
     } else {
       map.setView([25, 10], 2, { animate: true })
     }
-  }, [branchPins, hasCoords, shop.lat, shop.lng])
+  }, [hasCoords, shop.lat, shop.lng])
 
   const handleGoToCurrentLocation = useCallback(() => {
     const map = mapInstanceRef.current
@@ -127,49 +99,31 @@ export default function ShopLocation({ shop, relatedMakers, average }) {
     if (!map || !pinLayer) return
 
     pinLayer.clearLayers()
+    if (!hasCoords) return
 
-    if (branchPins.length > 0) {
-      branchPins.forEach((pin) => {
-        const isCurrent = pin.id === shop.id
-        const addr = formatStoreAddress(pin)
-        const popupHtml = [
-          `<div style="min-width:150px">`,
-          `<strong>${escapeHtml(pin.name)}</strong>`,
-          addr
-            ? `<div style="color:#6b7280;font-size:11px;margin-top:2px">${escapeHtml(addr)}</div>`
-            : '',
-          average
-            ? `<div style="margin-top:4px;font-weight:700;color:#db2777">${escapeHtml(average)} avg</div>`
-            : '',
-          `</div>`,
-        ]
-          .filter(Boolean)
-          .join('')
+    const popupHtml = [
+      `<div style="min-width:150px">`,
+      `<strong>${escapeHtml(shop.name)}</strong>`,
+      address
+        ? `<div style="color:#6b7280;font-size:11px;margin-top:2px">${escapeHtml(address)}</div>`
+        : '',
+      average
+        ? `<div style="margin-top:4px;font-weight:700;color:#db2777">${escapeHtml(average)} avg</div>`
+        : '',
+      `</div>`,
+    ].join('')
 
-        const marker = L.circleMarker([pin.lat, pin.lng], {
-          radius: isCurrent ? 9 : 7,
-          color: '#9d174d',
-          weight: isCurrent ? 2.5 : 2,
-          fillColor: isCurrent ? '#ec4899' : '#f472b6',
-          fillOpacity: isCurrent ? 0.92 : 0.72,
-        }).bindPopup(popupHtml)
-
-        if (isCurrent) {
-          marker.openPopup()
-        }
-        marker.addTo(pinLayer)
-      })
-
-      if (branchPins.length > 1) {
-        map.fitBounds(
-          L.latLngBounds(branchPins.map((p) => [p.lat, p.lng])),
-          { padding: [28, 28], maxZoom: 15 }
-        )
-      } else {
-        map.setView([branchPins[0].lat, branchPins[0].lng], 15)
-      }
-    }
-  }, [branchPins, shop.id, average])
+    L.circleMarker([shop.lat, shop.lng], {
+      radius: 9,
+      color: '#9d174d',
+      weight: 2.5,
+      fillColor: '#ec4899',
+      fillOpacity: 0.92,
+    })
+      .bindPopup(popupHtml)
+      .addTo(pinLayer)
+    map.setView([shop.lat, shop.lng], 15)
+  }, [hasCoords, shop.lat, shop.lng, shop.name, address, average])
 
   return (
     <div className="space-y-3">
@@ -181,7 +135,7 @@ export default function ShopLocation({ shop, relatedMakers, average }) {
       )}
       <div className="flex items-center justify-between gap-2">
         <span className="text-base font-bold text-ink">
-          Location{branchPins.length > 1 ? `s (${branchPins.length})` : ''}
+          Location
         </span>
         <div className="flex items-center gap-4">
           <button
@@ -222,20 +176,7 @@ export default function ShopLocation({ shop, relatedMakers, average }) {
         <ShopMapLinks shop={{ ...shop, street: shop.address }} />
       )}
 
-      {branchLocations.length > 1 && (
-        <div className="flex flex-wrap gap-1.5">
-          {branchLocations.map((loc) => (
-            <span
-              key={loc.id}
-              className="rounded-full bg-cream px-3 py-1 text-[13px] text-ink"
-            >
-              {formatStoreAddress(loc) || loc.name}
-            </span>
-          ))}
-        </div>
-      )}
-
-      {branchPins.length === 0 && !hasCoords && (
+      {!hasCoords && (
         <p className="text-[13px] text-muted text-center">
           No map coordinates available for this shop yet.
         </p>

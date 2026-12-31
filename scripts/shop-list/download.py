@@ -6,9 +6,12 @@ the files that cover the US. It needs no key. clean.js decides what is a shop.
 """
 
 import json
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.fs as fs
 import pyarrow.parquet as pq
@@ -25,6 +28,7 @@ NAME = (
     r"|yogurtland|sweet ?frog|amorino|humphry|mcconnell|ample hills|caffe panna"
     r"|tipsy scoop|andy.?s frozen|kilwin|16 handles|tcby|freeze|orange leaf|h.agen"
 )
+CHAINS_FILE = Path(__file__).parents[2] / "src/constants/shopChains.js"
 COLUMNS = [
     "id",
     "names.primary",
@@ -34,10 +38,33 @@ COLUMNS = [
     "operating_status",
     "bbox.xmin",
     "bbox.ymin",
+    "websites",
 ]
 WEST, EAST, SOUTH, NORTH = -180, -64, 17, 72
 
 s3 = fs.S3FileSystem(anonymous=True, region="us-west-2")
+
+
+def get_chain_site_pattern():
+    """Matches any page on the website of a chain in src/constants/shopChains.js."""
+    lists = re.findall(r"\bsites: \[([^\]]+)\]", CHAINS_FILE.read_text("utf-8"))
+    sites = [site for found in lists for site in re.findall(r"'([^']+)'", found)]
+    if not sites:
+        raise ValueError(f"No chain websites found in {CHAINS_FILE}")
+    names = "|".join(re.escape(site) for site in sites)
+    return rf"(?i)^\s*(https?://)?([^/?#]*\.)?({names})([/:?#]|\s*$)"
+
+
+# Many chains are filed as burger places or bakeries, like nearly every Culver's, and
+# "Culver's" doesn't say ice cream either. Their own website gives them away.
+CHAIN_SITE = get_chain_site_pattern()
+
+
+def is_on_chain_site(websites):
+    websites = websites.combine_chunks()
+    on_site = pc.match_substring_regex(pc.list_flatten(websites), CHAIN_SITE)
+    rows = pc.list_parent_indices(websites).filter(pc.fill_null(on_site, False))
+    return pc.is_in(pa.array(range(len(websites)), rows.type), value_set=rows)
 
 
 def find_files():
@@ -80,6 +107,7 @@ def to_place(row):
         "lng": row["bbox"]["xmin"],
         "confidence": row["confidence"],
         "status": row["operating_status"],
+        "websites": row["websites"],
     }
 
 
@@ -102,6 +130,7 @@ def read_part(part, attempts=4):
         pc.fill_null(pc.match_substring_regex(category, CATEGORY), False),
         pc.fill_null(pc.match_substring_regex(name, NAME), False),
     )
+    matches = pc.or_(matches, is_on_chain_site(table["websites"]))
     return [p for p in map(to_place, table.filter(matches).to_pylist()) if p]
 
 

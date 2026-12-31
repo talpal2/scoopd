@@ -2,6 +2,7 @@ import { BIRTHDAY_BADGE_ID, isBirthdayOn } from './birthday'
 import { getCheckInStyles, getFlavorSummary } from './flavorBreakdown'
 import { getFlavorNames, isOddFlavor, isPlainVanilla } from './flavorKinds'
 import { HOLIDAYS, isSoon } from './holidays'
+import { getScoopDate, isScoopTimeKnown } from './scoopDate'
 
 // Shown as "???" until they are earned
 export const SECRET_CATEGORY = 'Secret Scoops'
@@ -94,13 +95,12 @@ function hasTastingNotes(checkIn) {
 }
 
 function getLocalHourAndDay(checkIn) {
-  const rawDate = checkIn?.created_at
-  if (!rawDate) return null
-  const d = new Date(rawDate)
-  if (Number.isNaN(d.getTime())) return null
+  const d = getScoopDate(checkIn)
+  if (!d) return null
   return {
     date: d,
-    hour: d.getHours(),
+    // NaN is neither early nor late, so a scoop without its time earns no time badge
+    hour: isScoopTimeKnown(checkIn) ? d.getHours() : NaN,
     day: d.getDay(),
   }
 }

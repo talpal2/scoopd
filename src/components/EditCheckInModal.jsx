@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAll'
+import { takeBadgesOffScoop } from '../lib/badgeAttribution'
 import { removeUnusedPhoto, uploadScoopPhoto } from '../lib/imageUtils'
 import {
   geocodeLocationQuery,
@@ -23,6 +24,7 @@ import {
   filterCatalogAgainstMakers,
   findCatalogBrandMatches,
   normalizeBrandKey,
+  getBrandOfShop,
   resolveCatalogBrandToMaker,
 } from '../lib/brandMatching'
 import {
@@ -30,9 +32,13 @@ import {
   isSameMakerLocation,
   makerTypeNeedsAddress,
 } from '../lib/makerMatching'
+import { getWhenHad, getWhenHadColumns, getWhenHadError } from '../lib/scoopDate'
 import { addTypedNote } from '../lib/tastingNotes'
+import { useMilkshake } from '../lib/useMilkshake'
 import { useWantToScoop } from '../lib/useWantToScoop'
 import { getNewInEdit } from '../lib/wantToScoop'
+import { MilkshakeSwitch, RatingModePicker } from './MilkshakeRating'
+import WhenHadPicker from './WhenHadPicker'
 import {
   ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
@@ -56,6 +62,7 @@ import {
   getDefaultAtHomeVessel,
   hasValidCoords,
   isCheckInAtHome,
+  getAverageOfFlavors,
   sanitizeRating,
 } from './ScoopModalShared'
 
@@ -199,6 +206,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   // False while the box only shows the name of the shop already picked
   const [searchTyped, setSearchTyped] = useState(false)
   const [resolvingBrand, setResolvingBrand] = useState(false)
+  // The shop that "Grocery store" swapped for its brand, to go back to
+  const swappedShopRef = useRef(null)
   const [selectingHomemade, setSelectingHomemade] = useState(false)
 
   const [showNearbyPicker, setShowNearbyPicker] = useState(false)
@@ -238,11 +247,22 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   const [comment, setComment] = useState(item.comment || '')
   const [photoUrl, setPhotoUrl] = useState(item.photo_url || null)
   const [photoFile, setPhotoFile] = useState(null)
+  // Null until they change it, so saving anything else leaves the date alone
+  const [whenHad, setWhenHad] = useState(null)
   const [saving, setSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
   const formRef = useRef(null)
   const isMultiFlavor = flavorRows.length > 1
+  const milkshake = useMilkshake({
+    flavors: flavorRows,
+    setFlavors: setFlavorRows,
+    vessel,
+    setVessel,
+    ratingMode,
+    setRatingMode,
+    onCombine: (rows) => setRating(getAverageOfFlavors(rows)),
+  })
 
   // Suggest nearby parlors as soon as the "Add New" form is open
   const suggestNearby =
@@ -326,19 +346,6 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     if (!incoming?.id) return prev
     const filtered = prev.filter((m) => m.id !== incoming.id)
     return [...filtered, incoming].sort((a, b) => a.name.localeCompare(b.name))
-  }
-
-  function findParentBrandId(makerName, currentMakers = makers) {
-    const key = normalizeBrandKey(makerName)
-    if (!key) return null
-    const parent = currentMakers.find(
-      (m) =>
-        normalizeBrandKey(m.name) === key &&
-        !m.parent_maker_id &&
-        !m.address &&
-        !m.city
-    )
-    return parent?.id || null
   }
 
   const filteredMakers = useMemo(() => {
@@ -459,6 +466,41 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     setShowMakerDropdown(false)
     setShowNewMaker(false)
     setShowNearbyPicker(false)
+  }
+
+  /** "Grocery store" or "From a shop". A grocery store's pint belongs to the brand. */
+  async function handleChangeChannel(nextChannel) {
+    const swapped = swappedShopRef.current
+    if (nextChannel === 'parlor_takehome') {
+      const shop = swapped?.brandId === selectedMakerId && makers.find((m) => m.id === swapped.shopId)
+      if (shop) handleSelectExistingMaker(shop)
+      setAcquisitionChannel(nextChannel)
+      return
+    }
+    setSourceMakerId('')
+    const shop = makers.find((m) => m.id === selectedMakerId)
+    if (!isShop(shop)) {
+      setAcquisitionChannel(nextChannel)
+      return
+    }
+    setErrorMsg('')
+    setResolvingBrand(true)
+    try {
+      const { maker } = await resolveCatalogBrandToMaker({
+        entry: getBrandOfShop(shop),
+        makers,
+        supabase,
+        userId,
+      })
+      setMakers((prev) => mergeMakerList(prev, maker))
+      handleSelectExistingMaker(maker)
+      setAcquisitionChannel(nextChannel)
+      swappedShopRef.current = { brandId: maker.id, shopId: shop.id }
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not switch to the store-bought brand.')
+    } finally {
+      setResolvingBrand(false)
+    }
   }
 
   async function handleSelectCatalogBrand(entry) {
@@ -659,13 +701,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         return
       }
 
-      const parentMakerId = findParentBrandId(candidate.name, makers)
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: candidate.name,
           type: pickedType,
-          parent_maker_id: parentMakerId,
           address: candidate.address,
           city: candidate.city,
           country: candidate.country,
@@ -897,16 +937,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           }))
       }
 
-      const parentMakerId = needsAddress
-        ? findParentBrandId(cleanName, makers)
-        : null
-
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: cleanName,
           type: newMakerType,
-          parent_maker_id: parentMakerId,
           address: cleanAddress || null,
           city: cleanCity || null,
           country: cleanCountry || null,
@@ -1053,6 +1088,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       return
     }
 
+    const whenHadError = whenHad ? getWhenHadError(whenHad) : ''
+    if (whenHadError) {
+      setErrorMsg(whenHadError)
+      return
+    }
+
     const activeMaker =
       makers.find((m) => m.id === selectedMakerId) || initialMaker || null
     if (!activeMaker?.id) {
@@ -1118,6 +1159,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         location_label: isAtHome ? SCOOPD_AT_HOME_LABEL : null,
         checkin_lat: isAtHome ? null : nextLat,
         checkin_lng: isAtHome ? null : nextLng,
+        ...(whenHad && getWhenHadColumns(whenHad, item)),
       }
 
       let updatePayload = null
@@ -1221,6 +1263,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         .eq('user_id', userId)
 
       if (updateError) throw updateError
+      if (whenHad) await takeBadgesOffScoop(userId, item.id)
       if (item.photo_url !== nextPhotoUrl) void removeUnusedPhoto(item.photo_url)
 
       await syncCheckInTags(
@@ -1272,6 +1315,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     : flavorRows[0]?.name.trim() || item.flavors?.name || 'Scoop'
 
   return (
+    <>
     <ModalShell
       title="Edit Scoop"
       subtitle={`${headerFlavorLabel} • ${activeMaker?.name || item.flavors?.makers?.name || ''} • ${formatAcquisitionChannelLabel(activeChannel)}`}
@@ -1281,7 +1325,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       onSubmit={handleSave}
       footerLabel="Save Changes"
       submittingLabel="Saving Changes..."
-      submitting={saving}
+      submitting={saving || resolvingBrand}
     >
       <div>
         <MakerToolbar
@@ -1419,10 +1463,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           isAtHome={isAtHome}
           isHomemadeSelected={isHomemadeSelected}
           acquisitionChannel={activeChannel}
-          onChangeChannel={(nextChannel) => {
-            setAcquisitionChannel(nextChannel)
-            if (nextChannel !== 'parlor_takehome') setSourceMakerId('')
-          }}
+          onChangeChannel={handleChangeChannel}
+          disabled={resolvingBrand}
           makers={makers}
           selectedMakerId={selectedMakerId}
           sourceMakerId={sourceMakerId}
@@ -1431,29 +1473,12 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
       </div>
 
       {isMultiFlavor && (
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setRatingMode('combo')}
-            className={`chip h-10 justify-center ${
-              ratingMode === 'combo'
-                ? 'chip-on'
-                : ''
-            }`}
-          >
-            Rate as a combo
-          </button>
-          <button
-            type="button"
-            onClick={() => setRatingMode('individual')}
-            className={`chip h-10 justify-center ${
-              ratingMode === 'individual'
-                ? 'chip-on'
-                : ''
-            }`}
-          >
-            Rate each one
-          </button>
+        <div className="space-y-2">
+          <RatingModePicker
+            ratingMode={ratingMode}
+            onPick={milkshake.pickRatingMode}
+            showComboOnly={milkshake.showComboOnly}
+          />
         </div>
       )}
 
@@ -1502,9 +1527,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
               <select
                 required
                 value={row.baseStyle}
-                onChange={(e) =>
-                  updateFlavorRow(row.id, { baseStyle: e.target.value })
-                }
+                onChange={(e) => milkshake.pickStyle(row.id, e.target.value)}
                 aria-label="Style"
                 className={`field ${isMultiFlavor ? 'bg-white' : ''}`}
               >
@@ -1551,7 +1574,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         <select
           required
           value={vessel}
-          onChange={(e) => setVessel(e.target.value)}
+          onChange={(e) => milkshake.pickVessel(e.target.value)}
           className="field"
         >
           {VESSELS.map((v) => (
@@ -1599,6 +1622,14 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           setPhotoFile(null)
         }}
       />
+
+      <WhenHadPicker
+        value={whenHad || getWhenHad(item)}
+        onChange={setWhenHad}
+        checkIn={item}
+      />
     </ModalShell>
+    <MilkshakeSwitch milkshake={milkshake} />
+    </>
   )
 }

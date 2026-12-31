@@ -19,11 +19,13 @@ import {
   splitComboName,
 } from '../lib/flavorBreakdown'
 import { computeCheckInBadgeMap } from '../lib/badgeAttribution'
+import { compareNewestFirst } from '../lib/scoopDate'
 import { evaluateBadges, getBadgeUnlockKey } from '../lib/badges'
 import { isCheckInAtHome } from '../lib/checkInPlace'
 import { removeUnusedPhoto } from '../lib/imageUtils'
 import BadgesSection from './BadgesSection'
 import EditCheckInModal from './EditCheckInModal'
+import FavoriteScoopsModal from './FavoriteScoopsModal'
 import FollowingListModal from './FollowingListModal'
 import PastScoopCard from './PastScoopCard'
 import PastScoopSocialRow from './PastScoopSocialRow'
@@ -165,6 +167,9 @@ export default function ProfileView({
   const [newBadgeKeys, setNewBadgeKeys] = useState([]) // Marked "New" until you leave
   const badgesRef = useRef(null)
   const [selectedStackBucket, setSelectedStackBucket] = useState(null)
+  // The favorite whose scoops are showing: { label, name, by: 'vessel' | 'style' }
+  const [openFavorite, setOpenFavorite] = useState(null)
+  const closeFavorite = useCallback(() => setOpenFavorite(null), [])
   const [showWorldMapModal, setShowWorldMapModal] = useState(false)
   const [sortBy, setSortBy] = useState('recent')
   const [searchQuery, setSearchQuery] = useState('')
@@ -337,7 +342,7 @@ export default function ProfileView({
         supabase
           .from('comments')
           .select(
-            'id, checkin_id, user_id, body, created_at, check_ins!inner(), profiles (id, username, display_name)'
+            'id, checkin_id, user_id, body, created_at, check_ins!inner(), profiles (id, username, display_name), comment_tags (tagged_user_id, username)'
           )
           .eq('check_ins.user_id', userId)
           .order('created_at', { ascending: true })
@@ -664,7 +669,7 @@ export default function ProfileView({
     if (sortBy === 'lowest') {
       return getOverallRating(a) - getOverallRating(b)
     }
-    return new Date(b.created_at) - new Date(a.created_at)
+    return compareNewestFirst(a, b)
   })
 
   const stackEntries = buildScoopStackEntries(userCheckIns)
@@ -672,7 +677,7 @@ export default function ProfileView({
   const stackBucketScoops = selectedStackBucket
     ? stackEntries
         .filter((entry) => entry.rating.toFixed(1) === selectedStackBucket)
-        .sort((a, b) => new Date(b.checkIn.created_at) - new Date(a.checkIn.created_at))
+        .sort((a, b) => compareNewestFirst(a.checkIn, b.checkIn))
     : []
 
   const avgRating = getAverageRating(userCheckIns)?.toFixed(2) ?? '—'
@@ -683,6 +688,16 @@ export default function ProfileView({
     (c) => c.vessel
   )
   const topStyle = getTopValue(userCheckIns.flatMap(getCheckInStyles), (style) => style)
+
+  const favoriteScoops = openFavorite
+    ? userCheckIns
+        .filter((c) =>
+          openFavorite.by === 'style'
+            ? getCheckInStyles(c).includes(openFavorite.name)
+            : c.vessel === openFavorite.name
+        )
+        .sort(compareNewestFirst)
+    : []
 
   const countries = new Set(
     userCheckIns
@@ -920,23 +935,30 @@ export default function ProfileView({
           {/* Favorites */}
           <section className="divide-y divide-line rounded-[20px] bg-white px-4 text-[15px] shadow-xs">
             {[
-              {
-                label: 'Most common vessel',
-                value: topVessel ? `${topVessel.label} (${topVessel.count})` : '—',
-              },
-              {
-                label: 'Favorite cone',
-                value: favoriteConeType
-                  ? `${favoriteConeType.label} (${favoriteConeType.count})`
-                  : '—',
-              },
-              { label: 'Go-to style', value: topStyle ? topStyle.label : '—' },
-            ].map(({ label, value }) => (
-              <div key={label} className="flex items-center justify-between gap-4 py-3.5">
-                <span className="text-muted">{label}</span>
-                <span className="text-right font-semibold text-ink">{value}</span>
-              </div>
-            ))}
+              { label: 'Most common vessel', top: topVessel, by: 'vessel', showCount: true },
+              { label: 'Favorite cone', top: favoriteConeType, by: 'vessel', showCount: true },
+              { label: 'Go-to style', top: topStyle, by: 'style' },
+            ].map(({ label, top, by, showCount }) =>
+              top ? (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => setOpenFavorite({ label, name: top.label, by })}
+                  className="flex w-full items-center justify-between gap-4 py-3.5 text-left"
+                >
+                  <span className="text-muted">{label}</span>
+                  <span className="flex items-center gap-1 text-right font-semibold text-ink">
+                    {showCount ? `${top.label} (${top.count})` : top.label}
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted" />
+                  </span>
+                </button>
+              ) : (
+                <div key={label} className="flex items-center justify-between gap-4 py-3.5">
+                  <span className="text-muted">{label}</span>
+                  <span className="font-semibold text-ink">—</span>
+                </div>
+              )
+            )}
             <button
               type="button"
               onClick={() => setShowWorldMapModal(true)}
@@ -1219,6 +1241,20 @@ export default function ProfileView({
             </div>
           )}
         </section>
+      )}
+
+      {openFavorite && (
+        <FavoriteScoopsModal
+          title={openFavorite.name}
+          label={openFavorite.label}
+          scoops={favoriteScoops}
+          canManage={isOwnProfile}
+          deletingId={deletingId}
+          onClose={closeFavorite}
+          onOpen={handleOpenScoop}
+          onEdit={setEditingScoop}
+          onDelete={handleDeleteScoop}
+        />
       )}
 
       {followModalMode && (

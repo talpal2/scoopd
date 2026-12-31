@@ -6,12 +6,12 @@ import { FlavorList, RatingPill } from './FlavorDisplay'
 import VesselPicture from './VesselPicture'
 import ScoopReactionButton from './ScoopReactionButton'
 import ScoopReactionsModal from './ScoopReactionsModal'
+import ScoopComments from './ScoopComments'
 import { ScoopBookmark } from './WantToScoopBookmark'
 import { getCheckInTags } from '../lib/checkinTags'
 import { removeUnusedPhoto } from '../lib/imageUtils'
 import {
   MessageCircle,
-  Send,
   Pencil,
   Trash2,
   MoreHorizontal,
@@ -21,17 +21,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
-
-function formatScoopDate(value) {
-  if (!value) return ''
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return ''
-  return parsed.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
-}
+import { formatScoopDate } from '../lib/scoopDate'
 
 function getBadgeTierLabel(badge) {
   if (!badge) return null
@@ -107,8 +97,6 @@ function ScoopCard({
   const [showAllExpandedBadges, setShowAllExpandedBadges] = useState(false)
   const [showBadgeDetails, setShowBadgeDetails] = useState(false) // On the Feed card itself
   const [expandedBadgeKey, setExpandedBadgeKey] = useState(null) // Badge whose details are open in the pop-out
-  const [commentText, setCommentText] = useState('')
-  const [postingComment, setPostingComment] = useState(false)
   const [reacting, setReacting] = useState(false)
   const [menuLocation, setMenuLocation] = useState(null) // null | 'card' | 'modal'
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -226,7 +214,7 @@ function ScoopCard({
   const formattedAddress = atHome ? '' : formatStoreAddress(item)
   const makerName = item.flavors?.makers?.name || ''
   const cityName = atHome ? '' : item.flavors?.makers?.city || ''
-  const scoopDateLabel = formatScoopDate(item.created_at)
+  const scoopDateLabel = formatScoopDate(item)
   const authorName =
     item.profiles?.display_name || `@${item.profiles?.username || 'scooper'}`
   const hasVariousStyles = getCheckInStyles(item).length > 1
@@ -322,27 +310,6 @@ function ScoopCard({
       }
     } finally {
       setDeleting(false)
-    }
-  }
-
-  async function handleAddComment(e) {
-    e.preventDefault()
-    const body = commentText.trim()
-    if (!body || postingComment) return
-    setPostingComment(true)
-    try {
-      const { error } = await supabase.from('comments').insert({
-        checkin_id: item.id,
-        user_id: currentUserId,
-        body,
-      })
-      if (!error) {
-        setCommentText('')
-        setShowComments(true)
-        onUpdated?.()
-      }
-    } finally {
-      setPostingComment(false)
     }
   }
 
@@ -487,7 +454,10 @@ function ScoopCard({
   function renderNotes({ inPopout = false } = {}) {
     // The pop-out lists each flavor's own style, so it doesn't need "Various Styles"
     const style = inPopout && hasVariousStyles ? '' : getStyleLabel(item)
-    const details = [isCombo && 'Combo', style, ...detailsBesidesStyle].filter(Boolean)
+    // A milkshake's style and vessel are the same word, so each word shows once
+    const details = [
+      ...new Set([isCombo && 'Combo', style, ...detailsBesidesStyle].filter(Boolean)),
+    ]
 
     return (
       <>
@@ -547,39 +517,20 @@ function ScoopCard({
 
   function renderComments({ inPopout = false } = {}) {
     return (
-      <div onClick={(e) => e.stopPropagation()} className="space-y-2.5 border-t border-line pt-3">
-        {comments.length === 0 ? (
-          <p className="text-sm text-muted">No comments yet. Add the first note below.</p>
-        ) : (
-          <ul className="space-y-2">
-            {comments.map((c) => (
-              <li key={c.id} className="text-sm leading-snug text-ink break-words">
-                {renderPersonButton(c.user_id, `@${c.profiles?.username || 'scooper'}`, inPopout)}{' '}
-                {c.body}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <form onSubmit={handleAddComment} className="flex gap-2">
-          <input
-            type="text"
-            aria-label="Write a comment"
-            placeholder="Write a comment..."
-            value={commentText}
-            onChange={(e) => setCommentText(e.target.value)}
-            className="h-10 min-w-0 flex-1 rounded-full bg-cream px-4 text-base text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-pink-400"
-          />
-          <button
-            type="submit"
-            aria-label="Send comment"
-            disabled={postingComment || !commentText.trim()}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-pink-600 text-white transition hover:bg-pink-700 disabled:opacity-40"
-          >
-            <Send className="h-4 w-4" />
-          </button>
-        </form>
-      </div>
+      <ScoopComments
+        checkInId={item.id}
+        comments={comments}
+        currentUserId={currentUserId}
+        emptyText="No comments yet. Add the first note below."
+        onSelectUser={(id) => {
+          if (inPopout) closeExpandedCard()
+          onSelectUser?.(id)
+        }}
+        onPosted={() => {
+          setShowComments(true)
+          onUpdated?.()
+        }}
+      />
     )
   }
 

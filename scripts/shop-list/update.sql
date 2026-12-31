@@ -42,7 +42,8 @@ on conflict (id) do update set
   state = excluded.state,
   lat = excluded.lat,
   lng = excluded.lng,
-  search_text = excluded.search_text
+  search_text = excluded.search_text,
+  chain = excluded.chain
 where (old.*) is distinct from (excluded.*);
 
 commit;

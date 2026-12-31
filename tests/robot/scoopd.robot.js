@@ -2,6 +2,7 @@ import {
   addScoop,
   expect,
   logInToApp,
+  savedDays,
   savedScoops,
   savedWants,
   SHOP,
@@ -53,6 +54,18 @@ test('logs, edits and deletes a scoop', async ({ page, robot }) => {
     expect(await savedScoops(robot)).toEqual([
       { rating: 2.5, comment: 'Does not compute', flavors: { name: 'Robot Vanilla' } },
     ])
+  })
+
+  await test.step('change the day it was had', async () => {
+    await button(card, 'Scoop options').click()
+    await tap(button(card, 'Edit scoop'))
+    await button(page, 'Change when you had this').click()
+    await page.getByLabel('Day', { exact: true }).fill('2026-07-04')
+    await tap(button(page, 'Save Changes'))
+
+    await expect(heading(page, 'Edit Scoop')).toBeHidden()
+    await expect(card).toContainText('Jul 4, 2026')
+    expect(await savedDays(robot)).toEqual([{ had_on: '2026-07-04', had_time: null }])
   })
 
   await test.step('delete', async () => {
@@ -143,11 +156,15 @@ test('looks up a shop by name in Shops', async ({ page, robot }) => {
     await expect(page.getByText('No flavors logged here yet. Be the first!')).toBeVisible()
   })
 
-  await test.step('one in the list, by tapping anywhere on it', async () => {
+  await test.step('one in the list: the first tap selects it, the second opens its page', async () => {
     await tap(button(page, 'Close'))
-    const row = page.getByRole('listitem').first()
+    // The first shop in the list starts out selected
+    const row = page.getByRole('listitem').nth(1)
     const name = await row.getByRole('heading').textContent()
     // The empty edge beside the text, below the rounded corner
+    await row.click({ position: { x: 6, y: 45 } })
+    await expect(button(row, "See the shop's page")).toBeVisible()
+    await expect(shopPage(page, name)).toBeHidden()
     await row.click({ position: { x: 6, y: 45 } })
     await expect(shopPage(page, name)).toBeVisible()
   })

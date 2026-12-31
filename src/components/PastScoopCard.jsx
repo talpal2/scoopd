@@ -6,6 +6,7 @@ import { FlavorList, RatingScoop } from './FlavorDisplay'
 import { formatStoreAddress } from '../lib/checkInPlace'
 import VesselPicture from './VesselPicture'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
+import { formatScoopDate } from '../lib/scoopDate'
 
 function ScoopMenu({ deleting, onEdit, onDelete }) {
   const [open, setOpen] = useState(false)
@@ -119,14 +120,11 @@ export default function PastScoopCard({
   const makerName = item.flavors?.makers?.name
   const formattedAddress = formatStoreAddress(item)
   const tastingNotes = Array.isArray(item.tasting_notes) ? item.tasting_notes : []
-  const details = [isCombo && 'Combo', baseStyle, item.vessel, ...tastingNotes].filter(Boolean)
-  const dateLabel = item.created_at
-    ? new Date(item.created_at).toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      })
-    : ''
+  // A milkshake's style and vessel are the same word, so each word shows once
+  const details = [
+    ...new Set([isCombo && 'Combo', baseStyle, item.vessel, ...tastingNotes].filter(Boolean)),
+  ]
+  const dateLabel = formatScoopDate(item)
 
   function handleCardClick(e) {
     if (e.target.closest('button, a, input, form')) return

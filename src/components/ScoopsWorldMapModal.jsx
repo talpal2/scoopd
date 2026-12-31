@@ -8,6 +8,7 @@ import { formatStoreAddress, isCheckInAtHome } from '../lib/checkInPlace'
 import { Loader2, Navigation, RotateCcw, X } from 'lucide-react'
 import { rememberMyLocation } from '../lib/myLocation'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
+import { formatScoopDate } from '../lib/scoopDate'
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -302,13 +303,7 @@ export default function ScoopsWorldMapModal({ title, scoops, countriesList, onCl
 
       const locationText = formatStoreAddress(item)
 
-      const dateLabel = item.created_at
-        ? new Date(item.created_at).toLocaleDateString(undefined, {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-          })
-        : ''
+      const dateLabel = formatScoopDate(item)
 
       const entries = getCheckInFlavorEntries(item)
       const isIndividual =

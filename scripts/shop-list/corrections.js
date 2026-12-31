@@ -2,6 +2,24 @@
 // each time, so a mistake doesn't come back. Check a shop's own website or a second
 // source first, and say what was wrong.
 
+/**
+ * Names and websites that must never become a chain by themselves (find-chains.js),
+ * because unrelated shops use them. Names in lower case, without punctuation.
+ */
+export const NOT_CHAINS = [
+  // Hundreds of unrelated paleta shops, and one meat market's website is listed for many
+  'michoacana',
+  'michoacan',
+  // A diner with hundreds of places, of which only three are listed here
+  'huddlehouse.com',
+  // The same with smoothies
+  'planetsmoothie.com',
+  // Two in North Carolina, and one in Missouri that doesn't seem to be theirs
+  'alexsgrillandicecream.com',
+  // A real chain in Georgia, but "All Scoops" on a shop's page would read as every scoop
+  'scoopsicecream.com',
+]
+
 /** Listings to leave out: renamed, closed or at the wrong address. */
 export const WRONG_LISTINGS = [
   // Renamed Lana's in 2020 (lanasoakland.com/about-us)

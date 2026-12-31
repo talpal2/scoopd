@@ -197,7 +197,7 @@ function Pint({ flavors, className }) {
   )
 }
 
-// A footed glass dish, with fudge and a cherry on the top scoop
+// A footed glass dish, with a cherry on the top scoop
 function Sundae({ flavors, className }) {
   const rim = pileHeight(flavors) + 10
   const top = rim - 34 - (flavors.length - 1) * SCOOP_STEP
@@ -205,10 +205,6 @@ function Sundae({ flavors, className }) {
   return (
     <Picture height={base + 1} className={className}>
       <ScoopPile flavors={flavors} y={rim} />
-      <path
-        d={`M17 ${top + 14}C20 ${top + 4} 27 ${top - 1} 35 ${top - 1}S50 ${top + 4} 53 ${top + 14}c0 4-4 4-5 0-1 7-6 7-7 1-1 8-8 8-9 0-1 5-6 5-7-1-1 5-8 4-8 0Z`}
-        fill={COOKIE.fill}
-      />
       <path d={`M35 ${top - 6}Q36 ${top - 11} 41 ${top - 12}`} stroke="#7A3B2A" strokeWidth="1.5" fill="none" />
       <circle cx="35" cy={top - 2} r="5" fill="#D7263D" />
       <path
@@ -219,6 +215,63 @@ function Sundae({ flavors, className }) {
         strokeLinejoin="round"
       />
       <path d={`M16 ${rim + 4}Q19 ${rim + 13} 27 ${rim + 18}`} stroke="#fff" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+    </Picture>
+  )
+}
+
+// A tall, ridged soda fountain glass on a domed foot, with whipped cream, a cherry and a straw. Its flavors are blended and
+// share one rating, so the whole shake is one color.
+function Milkshake({ flavors, className }) {
+  const { fill, edge } = getRatingColor(flavors[0]?.rating)
+  return (
+    <Picture height={122} className={className}>
+      <path d="M44 38L52 5" stroke={PAPER.edge} strokeWidth="6.5" strokeLinecap="round" />
+      <path d="M44 38L52 5" stroke={PAPER.fill} strokeWidth="4" strokeLinecap="round" />
+      <path d="M44 38L52 5" stroke="#F26CA2" strokeWidth="4" strokeDasharray="4 4" />
+      <path
+        d="M15 37C10 29 17 23 23 25C22 17 30 13 35 17C42 14 48 19 46 25C53 23 60 29 55 37Z"
+        fill="#FFFDF8"
+        stroke={PAPER.edge}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M23 25Q28 30 35 27M46 25Q42 31 36 30" stroke={PAPER.edge} strokeWidth="1.3" strokeLinecap="round" fill="none" />
+      <path d="M31 11Q31 5 36 3" stroke="#7A3B2A" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+      <circle cx="31" cy="14.5" r="5" fill="#D7263D" />
+      <circle cx="29.3" cy="12.8" r="1.2" fill="#fff" opacity="0.8" />
+      <path
+        d="M13 37H57C57 62 51 84 41 101H29C19 84 13 62 13 37Z"
+        fill={GLASS.fill}
+        stroke={GLASS.edge}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16.5 40H53.5C53 62 47.5 80 39 96H31C22.5 80 17 62 16.5 40Z"
+        fill={fill}
+        stroke={edge}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M28.7 42C29 62 30.5 79 33 92M41.3 42C41 62 39.5 79 37 92"
+        stroke={edge}
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        opacity="0.6"
+        fill="none"
+      />
+      <path d="M21.7 46C22.3 58 24.5 69 27.7 79" stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity="0.7" fill="none" />
+      <path
+        d="M29 105H41C49 107 54 113 54 119Q54 121 52 121H18Q16 121 16 119C16 113 21 107 29 105Z"
+        fill={GLASS.fill}
+        stroke={GLASS.edge}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path d="M31 107Q26 112 25 119M35 107V119M39 107Q44 112 45 119" stroke={GLASS.edge} strokeWidth="1.1" strokeLinecap="round" fill="none" />
+      <rect x="27" y="100" width="16" height="5.5" rx="2.75" fill={GLASS.fill} stroke={GLASS.edge} strokeWidth="1.5" />
+      <rect x="10" y="34" width="50" height="6" rx="3" fill={GLASS.fill} stroke={GLASS.edge} strokeWidth="1.5" />
     </Picture>
   )
 }
@@ -312,6 +365,7 @@ const PICTURES = {
   Cup,
   Pint,
   Sundae,
+  Milkshake,
   'Tasting Flight': TastingFlight,
   'Ice Cream Sandwich': IceCreamSandwich,
 }

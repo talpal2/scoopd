@@ -3,7 +3,8 @@ name: Robot check
 # A robot uses the app on a phone-sized screen, with the practice database: it logs,
 # edits and deletes a scoop, opens and closes a shop's page, uses the Want to
 # Scoop list, and looks up shops in the Shops tab. It does all of it twice, as an Android phone (Chrome's engine) and as an
-# iPhone (Safari's engine). Runs for every pull request, and once it's on main.
+# iPhone (Safari's engine). Runs for every pull request, and again once it's on main
+# if the files aren't the same ones it already checked.
 
 on:
   pull_request:
@@ -13,39 +14,51 @@ on:
 
 permissions:
   contents: read
-
-# The runs share the same made-up member, so only one at a time
-concurrency:
-  group: robot-check
-  queue: max
+  # To look for the note a passed run leaves behind
+  actions: read
 
 env:
   PRACTICE_KEY: ${{ secrets.PRACTICE_KEY }}
   PRACTICE_TESTER_PASSWORD: ${{ secrets.PRACTICE_TESTER_PASSWORD }}
 
 jobs:
-  # Separate, so a sleeping database shows as this failing and the robot as skipped,
-  # never as a broken app
-  ready:
-    name: Practice database is awake for the robot
-    # Pull requests from copies of this repository can't use the secrets
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+  # A change usually reaches main with exactly the files its pull request was checked
+  # with, and then the robot doesn't need to do it all again. If other changes went live
+  # in between, the files differ and it does. When in doubt, the robot runs.
+  repeat:
+    name: Same files already checked?
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
+    outputs:
+      checked: ${{ steps.look.outputs.checked }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: node tests/privacy/checkReady.js
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          checked=false
+          if files=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha) &&
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=robot-passed-$files" --jq '[.artifacts[] | select(.expired | not)] | length') &&
+            [ "$found" -gt 0 ]; then
+            checked=true
+          fi
+          echo "Already checked: $checked"
+          echo "checked=$checked" >> "$GITHUB_OUTPUT"
 
   robot:
     name: Robot uses the app
-    needs: ready
+    needs: repeat
+    # Pull requests from copies of this repository can't use the secrets
+    if: >-
+      !cancelled() && needs.repeat.outputs.checked != 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The runs share the same made-up member, so only one at a time
+    concurrency:
+      group: robot-check
+      queue: max
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -53,8 +66,23 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Its own step, so a sleeping database shows as this failing, never as a broken app
+      - name: Practice database is awake
+        run: node tests/privacy/checkReady.js
       - run: npx playwright install --with-deps --only-shell chromium webkit
       - run: npm run test:robot
+      # A note named after the exact files that passed, for "Same files already checked?"
+      - id: files
+        run: |
+          echo "id=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+          echo "The robot passed with these files" > "$RUNNER_TEMP/robot-passed.txt"
+      - uses: actions/upload-artifact@v4
+        # Without the note the robot only runs once more, so this never fails the check
+        continue-on-error: true
+        with:
+          name: robot-passed-${{ steps.files.outputs.id }}
+          path: ${{ runner.temp }}/robot-passed.txt
+          retention-days: 30
       # What the robot saw when it got stuck. Pictures only, of made-up data
       - if: failure()
         uses: actions/upload-artifact@v4

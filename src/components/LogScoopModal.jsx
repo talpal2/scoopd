@@ -27,10 +27,16 @@ import {
   filterCatalogAgainstMakers,
   findCatalogBrandMatches,
   normalizeBrandKey,
+  getBrandOfShop,
   resolveCatalogBrandToMaker,
 } from '../lib/brandMatching'
+import { getWhenHad, getWhenHadColumns, getWhenHadError } from '../lib/scoopDate'
 import { addTypedNote } from '../lib/tastingNotes'
+import { getSuggestedStyle } from '../lib/milkshake'
+import { useMilkshake } from '../lib/useMilkshake'
 import { useWantToScoop } from '../lib/useWantToScoop'
+import { MilkshakeSwitch, RatingModePicker } from './MilkshakeRating'
+import WhenHadPicker from './WhenHadPicker'
 import {
   ADDRESS_REQUIRED_MESSAGE,
   AcquisitionChannelControls,
@@ -55,6 +61,7 @@ import {
   getDefaultAtHomeVessel,
   hasValidCoords,
   parseCityAndCountry,
+  getAverageOfFlavors,
   sanitizeRating,
 } from './ScoopModalShared'
 
@@ -90,6 +97,8 @@ export default function LogScoopModal({
   // False while the box only shows the name of the shop already picked
   const [searchTyped, setSearchTyped] = useState(false)
   const [resolvingBrand, setResolvingBrand] = useState(false)
+  // The shop that "Grocery store" swapped for its brand, to go back to
+  const swappedShopRef = useRef(null)
 
   const [isAtHome, setIsAtHome] = useState(initialAtHome)
   const [acquisitionChannel, setAcquisitionChannel] = useState(() =>
@@ -144,6 +153,8 @@ export default function LogScoopModal({
   const [typedNote, setTypedNote] = useState('')
   const [comment, setComment] = useState('')
   const [photoFile, setPhotoFile] = useState(null)
+  // Null until they change it, so a card left open past midnight still means now
+  const [whenHad, setWhenHad] = useState(null)
 
   const [creatingMaker, setCreatingMaker] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -155,6 +166,15 @@ export default function LogScoopModal({
   const formRef = useRef(null)
 
   const isMultiFlavor = flavors.length > 1
+  const milkshake = useMilkshake({
+    flavors,
+    setFlavors,
+    vessel,
+    setVessel,
+    ratingMode,
+    setRatingMode,
+    onCombine: (entries) => setComboRating(getAverageOfFlavors(entries)),
+  })
   const targetMakerName = (
     selectedParlor?.name ||
     initialMakerName ||
@@ -290,19 +310,6 @@ export default function LogScoopModal({
     return [...filtered, incoming].sort((a, b) => a.name.localeCompare(b.name))
   }
 
-  function findParentBrandId(makerName, currentMakers = makers) {
-    const key = normalizeBrandKey(makerName)
-    if (!key) return null
-    const parent = currentMakers.find(
-      (m) =>
-        normalizeBrandKey(m.name) === key &&
-        !m.parent_maker_id &&
-        !m.address &&
-        !m.city
-    )
-    return parent?.id || null
-  }
-
   function handleToggleAtHome() {
     const next = !isAtHome
     setIsAtHome(next)
@@ -393,6 +400,41 @@ export default function LogScoopModal({
     setShowMakerDropdown(false)
     setShowNewMaker(false)
     setShowNearbyPicker(false)
+  }
+
+  /** "Grocery store" or "From a shop". A grocery store's pint belongs to the brand. */
+  async function handleChangeChannel(nextChannel) {
+    const swapped = swappedShopRef.current
+    if (nextChannel === 'parlor_takehome') {
+      const shop = swapped?.brandId === selectedMakerId && makers.find((m) => m.id === swapped.shopId)
+      if (shop) handleSelectExistingMaker(shop)
+      setAcquisitionChannel(nextChannel)
+      return
+    }
+    setSourceMakerId('')
+    const shop = makers.find((m) => m.id === selectedMakerId)
+    if (!isShop(shop)) {
+      setAcquisitionChannel(nextChannel)
+      return
+    }
+    setErrorMsg('')
+    setResolvingBrand(true)
+    try {
+      const { maker } = await resolveCatalogBrandToMaker({
+        entry: getBrandOfShop(shop),
+        makers,
+        supabase,
+        userId,
+      })
+      setMakers((prev) => mergeMakerList(prev, maker))
+      handleSelectExistingMaker(maker)
+      setAcquisitionChannel(nextChannel)
+      swappedShopRef.current = { brandId: maker.id, shopId: shop.id }
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not switch to the store-bought brand.')
+    } finally {
+      setResolvingBrand(false)
+    }
   }
 
   async function handleSelectCatalogBrand(entry) {
@@ -769,20 +811,11 @@ export default function LogScoopModal({
 
       const resolvedType = isAtHome ? 'packaged_brand' : 'parlor'
 
-      const isBrandEntry =
-        isAtHome ||
-        resolvedType === 'packaged_brand' ||
-        (!incomingAddress && !selectedParlor?.city && !resolvedCoords)
-      const parentMakerId = isBrandEntry
-        ? null
-        : findParentBrandId(nameToMatch, currentMakers)
-
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: nameToMatch.trim(),
           type: resolvedType,
-          parent_maker_id: parentMakerId,
           address: isAtHome ? null : incomingAddress,
           city: isAtHome ? null : selectedParlor?.city || null,
           country: isAtHome ? null : selectedParlor?.country || null,
@@ -1033,13 +1066,11 @@ export default function LogScoopModal({
         resolvedCoords = await resolveCityLevelCoords(spot.city, spot.country)
       }
 
-      const parentMakerId = findParentBrandId(candidate.name, makers)
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: candidate.name,
           type: pickedType,
-          parent_maker_id: parentMakerId,
           address: spotAddress,
           city: spot.city || null,
           country: spot.country || null,
@@ -1204,16 +1235,11 @@ export default function LogScoopModal({
           (await resolveCityLevelCoords(cleanCity, cleanCountry))
       }
 
-      const parentMakerId = needsAddress
-        ? findParentBrandId(cleanName, makers)
-        : null
-
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: cleanName,
           type: newMakerType,
-          parent_maker_id: parentMakerId,
           address: cleanAddress || null,
           city: cleanCity || null,
           country: cleanCountry || null,
@@ -1343,6 +1369,12 @@ export default function LogScoopModal({
       return
     }
 
+    const whenHadError = whenHad ? getWhenHadError(whenHad) : ''
+    if (whenHadError) {
+      setErrorMsg(whenHadError)
+      return
+    }
+
     setSaving(true)
     try {
       let photoUrl = null
@@ -1391,6 +1423,7 @@ export default function LogScoopModal({
         location_label: isAtHome ? SCOOPD_AT_HOME_LABEL : null,
         checkin_lat: isAtHome ? null : (shopCoords?.lat ?? null),
         checkin_lng: isAtHome ? null : (shopCoords?.lng ?? null),
+        ...(whenHad && getWhenHadColumns(whenHad)),
       }
 
       let createdCheckInId = null
@@ -1522,6 +1555,7 @@ export default function LogScoopModal({
   })
 
   return (
+    <>
     <ModalShell
       title="Log a Scoop"
       subtitle={
@@ -1535,7 +1569,7 @@ export default function LogScoopModal({
       onSubmit={handleSubmit}
       footerLabel="Post Scoop!"
       submittingLabel="Saving Scoop..."
-      submitting={saving}
+      submitting={saving || resolvingBrand}
     >
       <div>
         <MakerToolbar
@@ -1711,10 +1745,8 @@ export default function LogScoopModal({
           isAtHome={isAtHome}
           isHomemadeSelected={isHomemadeSelected}
           acquisitionChannel={activeChannel}
-          onChangeChannel={(nextChannel) => {
-            setAcquisitionChannel(nextChannel)
-            if (nextChannel !== 'parlor_takehome') setSourceMakerId('')
-          }}
+          onChangeChannel={handleChangeChannel}
+          disabled={resolvingBrand}
           makers={makers}
           selectedMakerId={selectedMakerId}
           sourceMakerId={sourceMakerId}
@@ -1724,30 +1756,11 @@ export default function LogScoopModal({
 
       {isMultiFlavor && (
         <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setRatingMode('combo')}
-              className={`chip h-10 justify-center ${
-                ratingMode === 'combo'
-                  ? 'chip-on'
-                  : ''
-              }`}
-            >
-              Rate as a combo
-            </button>
-            <button
-              type="button"
-              onClick={() => setRatingMode('individual')}
-              className={`chip h-10 justify-center ${
-                ratingMode === 'individual'
-                  ? 'chip-on'
-                  : ''
-              }`}
-            >
-              Rate each one
-            </button>
-          </div>
+          <RatingModePicker
+            ratingMode={ratingMode}
+            onPick={milkshake.pickRatingMode}
+            showComboOnly={milkshake.showComboOnly}
+          />
           {ratingMode === 'individual' && (
             <p className="text-[13px] text-muted">
               Average {individualAvgRating?.toFixed(2)} (saved as{' '}
@@ -1816,9 +1829,7 @@ export default function LogScoopModal({
                 <select
                   required
                   value={entry.baseStyle}
-                  onChange={(e) =>
-                    updateFlavorEntry(entry.id, { baseStyle: e.target.value })
-                  }
+                  onChange={(e) => milkshake.pickStyle(entry.id, e.target.value)}
                   className="field bg-white"
                 >
                   {ICE_CREAM_STYLES.map((s) => (
@@ -1839,7 +1850,7 @@ export default function LogScoopModal({
                     onClick={() =>
                       updateFlavorEntry(entry.id, {
                         name: sim.name,
-                        baseStyle: sim.base_style || ICE_CREAM_STYLES[0] || '',
+                        baseStyle: getSuggestedStyle(sim.base_style, entry.baseStyle),
                         selectedFlavorId: sim.id,
                         similarFlavors: [],
                       })
@@ -1891,9 +1902,7 @@ export default function LogScoopModal({
           <select
             required
             value={flavors[0].baseStyle}
-            onChange={(e) =>
-              updateFlavorEntry(flavors[0].id, { baseStyle: e.target.value })
-            }
+            onChange={(e) => milkshake.pickStyle(flavors[0].id, e.target.value)}
             className="field"
           >
             {ICE_CREAM_STYLES.map((s) => (
@@ -1910,7 +1919,7 @@ export default function LogScoopModal({
           <select
             required
             value={vessel}
-            onChange={(e) => setVessel(e.target.value)}
+            onChange={(e) => milkshake.pickVessel(e.target.value)}
             className="field"
           >
             {VESSELS.map((v) => (
@@ -1973,6 +1982,10 @@ export default function LogScoopModal({
           </span>
         }
       />
+
+      <WhenHadPicker value={whenHad || getWhenHad()} onChange={setWhenHad} />
     </ModalShell>
+    <MilkshakeSwitch milkshake={milkshake} />
+    </>
   )
 }
