@@ -28,7 +28,7 @@ test('logs, edits and deletes a scoop', async ({ page, robot }) => {
     await shopInSearch(page).click()
     await flavorBox(page).fill('Robot Vanilla')
     await page.getByLabel('Rating', { exact: true }).fill('4.5')
-    await page.getByPlaceholder('How did it taste?').fill('Beep boop')
+    await page.getByLabel('Comment', { exact: true }).fill('Beep boop')
     await tap(button(page, 'Post Scoop!'))
 
     await expect(heading(page, 'Log a Scoop')).toBeHidden()
@@ -45,7 +45,7 @@ test('logs, edits and deletes a scoop', async ({ page, robot }) => {
     await tap(button(card, 'Edit scoop'))
     await expect(heading(page, 'Edit Scoop')).toBeVisible()
     await page.getByLabel('Rating', { exact: true }).fill('2.5')
-    await page.getByPlaceholder('Update your tasting notes...').fill('Does not compute')
+    await page.getByLabel('Comment', { exact: true }).fill('Does not compute')
     await tap(button(page, 'Save Changes'))
 
     await expect(heading(page, 'Edit Scoop')).toBeHidden()
