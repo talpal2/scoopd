@@ -109,14 +109,17 @@ $$;
 revoke all on function public.get_push_public_key() from public, anon;
 grant execute on function public.get_push_public_key() to authenticated;
 
--- Runs after each new comment, tag, follow and reaction. The wording follows
--- the bell's (src/components/NotificationsMenu.jsx).
+-- Runs after each new comment, tag (in a scoop or a comment), follow and reaction.
+-- The wording follows the bell's (src/components/NotificationsMenu.jsx). Tags in
+-- comments get their table and trigger from scripts/comment-tags/setup.sql.
 create function public.send_push_notification() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
   recipient uuid;
   actor uuid;
   scoop_id uuid;
+  owner uuid;
+  comment_text text;
   flavor text;
   actor_name text;
   body text;
@@ -130,21 +133,38 @@ begin
     recipient := new.following_id;
     event_key := 'follow-' || actor;
   else
-    scoop_id := new.checkin_id;
+    if tg_table_name = 'comment_tags' then
+      select c.checkin_id, c.user_id, c.body into scoop_id, actor, comment_text
+        from public.comments c where c.id = new.comment_id;
+    else
+      scoop_id := new.checkin_id;
+    end if;
     select c.user_id, coalesce(c.flavor_breakdown -> 'items' -> 0 ->> 'name', f.name)
-      into recipient, flavor
+      into owner, flavor
       from public.check_ins c
       left join public.flavors f on f.id = c.flavor_id
       where c.id = scoop_id;
     if tg_table_name = 'check_in_tags' then
       -- Only a scoop's owner can add tags, so the owner is who tagged you
-      actor := recipient;
+      actor := owner;
       recipient := new.tagged_user_id;
       event_key := 'tag-' || scoop_id;
+    elsif tg_table_name = 'comment_tags' then
+      recipient := new.tagged_user_id;
+      event_key := 'comment-tag-' || new.comment_id;
+      -- On your own scoop, the comment itself already sends one, unless you
+      -- turned those off
+      if recipient = owner and not exists (
+        select 1 from public.push_preferences p where p.user_id = owner and not p.comments
+      ) then
+        return null;
+      end if;
     else
       actor := new.user_id;
+      recipient := owner;
       event_key := case tg_table_name when 'comments' then 'comment-' || new.id
         else 'reaction-' || scoop_id || '-' || actor end;
+      if tg_table_name = 'comments' then comment_text := new.body; end if;
     end if;
   end if;
 
@@ -159,13 +179,14 @@ begin
     where p.user_id = recipient and not case tg_table_name
       when 'comments' then p.comments
       when 'check_in_tags' then p.tags
+      when 'comment_tags' then p.tags
       when 'follows' then p.follows
       else p.reactions end
   ) then
     return null;
   end if;
 
-  if tg_table_name <> 'comments' then
+  if tg_table_name not in ('comments', 'comment_tags') then
     insert into public.push_recent as r (user_id, event) values (recipient, event_key)
       on conflict (user_id, event) do update set sent_at = now()
       where r.sent_at < now() - interval '1 day';
@@ -179,7 +200,9 @@ begin
   -- Only the name goes in the title, because phones cut long titles short
   body := case tg_table_name
     when 'comments' then 'Commented on ' || coalesce(flavor, 'your scoop')
-      || ': "' || left(trim(to_jsonb(new) ->> 'body'), 200) || '"'
+      || ': "' || left(trim(comment_text), 200) || '"'
+    when 'comment_tags' then 'Tagged you in a comment on ' || coalesce(flavor, 'a scoop')
+      || ': "' || left(trim(comment_text), 200) || '"'
     when 'check_in_tags' then 'Tagged you in their scoop' || coalesce(' of ' || flavor, '')
     when 'follows' then 'Started following you'
     else 'Gave a Scoop! to ' || coalesce(flavor, 'your scoop')

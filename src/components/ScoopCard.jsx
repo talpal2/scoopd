@@ -6,12 +6,12 @@ import { FlavorList, RatingPill } from './FlavorDisplay'
 import VesselPicture from './VesselPicture'
 import ScoopReactionButton from './ScoopReactionButton'
 import ScoopReactionsModal from './ScoopReactionsModal'
+import ScoopComments from './ScoopComments'
 import { ScoopBookmark } from './WantToScoopBookmark'
 import { getCheckInTags } from '../lib/checkinTags'
 import { removeUnusedPhoto } from '../lib/imageUtils'
 import {
   MessageCircle,
-  Send,
   Pencil,
   Trash2,
   MoreHorizontal,
@@ -97,8 +97,6 @@ function ScoopCard({
   const [showAllExpandedBadges, setShowAllExpandedBadges] = useState(false)
   const [showBadgeDetails, setShowBadgeDetails] = useState(false) // On the Feed card itself
   const [expandedBadgeKey, setExpandedBadgeKey] = useState(null) // Badge whose details are open in the pop-out
-  const [commentText, setCommentText] = useState('')
-  const [postingComment, setPostingComment] = useState(false)
   const [reacting, setReacting] = useState(false)
   const [menuLocation, setMenuLocation] = useState(null) // null | 'card' | 'modal'
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -315,27 +313,6 @@ function ScoopCard({
     }
   }
 
-  async function handleAddComment(e) {
-    e.preventDefault()
-    const body = commentText.trim()
-    if (!body || postingComment) return
-    setPostingComment(true)
-    try {
-      const { error } = await supabase.from('comments').insert({
-        checkin_id: item.id,
-        user_id: currentUserId,
-        body,
-      })
-      if (!error) {
-        setCommentText('')
-        setShowComments(true)
-        onUpdated?.()
-      }
-    } finally {
-      setPostingComment(false)
-    }
-  }
-
   function renderPersonButton(id, name, inPopout) {
     return (
       <button
@@ -540,39 +517,20 @@ function ScoopCard({
 
   function renderComments({ inPopout = false } = {}) {
     return (
-      <div onClick={(e) => e.stopPropagation()} className="space-y-2.5 border-t border-line pt-3">
-        {comments.length === 0 ? (
-          <p className="text-sm text-muted">No comments yet. Add the first note below.</p>
-        ) : (
-          <ul className="space-y-2">
-            {comments.map((c) => (
-              <li key={c.id} className="text-sm leading-snug text-ink break-words">
-                {renderPersonButton(c.user_id, `@${c.profiles?.username || 'scooper'}`, inPopout)}{' '}
-                {c.body}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <form onSubmit={handleAddComment} className="flex gap-2">
-          <input
-            type="text"
-            aria-label="Write a comment"
-            placeholder="Write a comment..."
-            value={commentText}
-            onChange={(e) => setCommentText(e.target.value)}
-            className="h-10 min-w-0 flex-1 rounded-full bg-cream px-4 text-base text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-pink-400"
-          />
-          <button
-            type="submit"
-            aria-label="Send comment"
-            disabled={postingComment || !commentText.trim()}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-pink-600 text-white transition hover:bg-pink-700 disabled:opacity-40"
-          >
-            <Send className="h-4 w-4" />
-          </button>
-        </form>
-      </div>
+      <ScoopComments
+        checkInId={item.id}
+        comments={comments}
+        currentUserId={currentUserId}
+        emptyText="No comments yet. Add the first note below."
+        onSelectUser={(id) => {
+          if (inPopout) closeExpandedCard()
+          onSelectUser?.(id)
+        }}
+        onPosted={() => {
+          setShowComments(true)
+          onUpdated?.()
+        }}
+      />
     )
   }
 

@@ -11,7 +11,7 @@ import {
 } from '../lib/notificationMarks'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
 
-// Newest follows, reactions, comments, and tags loaded, each
+// Newest follows, reactions, comments, tags in scoops and tags in comments loaded, each
 const MAX_PER_TYPE = 100
 const REFRESH_INTERVAL_MS = 60 * 1000
 
@@ -243,7 +243,7 @@ export default function NotificationsMenu({
       const since = marksRef.current.clearedAt
       const onlyUncleared = (query) => (since ? query.gt('created_at', since) : query)
 
-      const [followsRes, reactionsRes, commentsRes, tagsRes] = await Promise.all([
+      const [followsRes, reactionsRes, commentsRes, tagsRes, commentTagsRes] = await Promise.all([
         onlyUncleared(
           supabase
             .from('follows')
@@ -281,10 +281,23 @@ export default function NotificationsMenu({
         )
           .order('created_at', { ascending: false })
           .limit(MAX_PER_TYPE),
+        // Not on your own scoops, where the comment itself is already in the list
+        onlyUncleared(
+          supabase
+            .from('comment_tags')
+            .select(
+              'id, created_at, comments!inner(checkin_id, user_id, body, check_ins!inner(user_id, flavor_breakdown, flavors(name)))'
+            )
+            .eq('tagged_user_id', userId)
+            .neq('comments.check_ins.user_id', userId)
+        )
+          .order('created_at', { ascending: false })
+          .limit(MAX_PER_TYPE),
       ])
+      const loaded = [followsRes, reactionsRes, commentsRes, tagsRes, commentTagsRes]
 
       // Keep the current list if any part failed, rather than showing it half empty
-      if (followsRes.error || reactionsRes.error || commentsRes.error || tagsRes.error) return
+      if (loaded.some((res) => res.error)) return
 
       const actorIds = new Set()
       for (const f of followsRes.data || []) {
@@ -298,6 +311,9 @@ export default function NotificationsMenu({
       }
       for (const t of tagsRes.data || []) {
         if (t.check_ins?.user_id) actorIds.add(t.check_ins.user_id)
+      }
+      for (const t of commentTagsRes.data || []) {
+        if (t.comments?.user_id) actorIds.add(t.comments.user_id)
       }
 
       const profileMap = new Map()
@@ -369,12 +385,21 @@ export default function NotificationsMenu({
         })
       }
 
+      for (const t of commentTagsRes.data || []) {
+        const name = profileMap.get(t.comments?.user_id) || 'Someone'
+        const scoopLabel = getScoopLabel(t.comments?.check_ins, 'a scoop')
+        next.push({
+          id: `comment-tag-${t.id}`,
+          type: 'tag',
+          actorId: t.comments?.user_id,
+          checkInId: t.comments?.checkin_id,
+          text: `${name} tagged you in a comment on ${scoopLabel}: "${String(t.comments?.body || '').trim()}"`,
+          createdAt: t.created_at,
+        })
+      }
+
       setSocialItems(next)
-      setHasMore(
-        [followsRes, reactionsRes, commentsRes, tagsRes].some(
-          (res) => res.data.length === MAX_PER_TYPE
-        )
-      )
+      setHasMore(loaded.some((res) => res.data.length === MAX_PER_TYPE))
 
       if (savedMarks) {
         await saveNotificationMarks(
