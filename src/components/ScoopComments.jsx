@@ -80,6 +80,11 @@ function CommentBox({ checkInId, currentUserId, onPosted }) {
   const matches = tag && people ? matchPeople(people, tag.query) : []
   // With the whole username typed, Enter sends the comment instead of picking
   const isTyped = matches.some((person) => person.username.toLowerCase() === tag?.query)
+  // Pink as soon as the name is someone who will really be tagged
+  const parts = splitComment(
+    text,
+    people?.map((person) => ({ username: person.username, tagged_user_id: person.id }))
+  )
 
   async function loadPeople() {
     if (peopleAskedRef.current) return
@@ -109,7 +114,15 @@ function CommentBox({ checkInId, currentUserId, onPosted }) {
   }
 
   function handleKeyDown(e) {
-    if (!tag) return
+    // Return sends the comment, as it would in a one-line box
+    const isSend = e.key === 'Enter' && !e.nativeEvent.isComposing
+    if (!tag) {
+      if (isSend) {
+        e.preventDefault()
+        e.currentTarget.form.requestSubmit()
+      }
+      return
+    }
     if (e.key === 'Escape') {
       // Closes only the list, not the scoop
       e.stopPropagation()
@@ -118,9 +131,10 @@ function CommentBox({ checkInId, currentUserId, onPosted }) {
       e.preventDefault()
       const step = e.key === 'ArrowDown' ? 1 : -1
       setHighlighted((highlighted + step + matches.length) % matches.length)
-    } else if (matches.length > 0 && !isTyped && e.key === 'Enter') {
+    } else if (isSend) {
       e.preventDefault()
-      pickPerson(matches[highlighted] || matches[0])
+      if (matches.length > 0 && !isTyped) pickPerson(matches[highlighted] || matches[0])
+      else e.currentTarget.form.requestSubmit()
     }
   }
 
@@ -144,7 +158,7 @@ function CommentBox({ checkInId, currentUserId, onPosted }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="relative flex gap-2">
+    <form onSubmit={handleSubmit} className="relative flex items-end gap-2">
       {tag && people && (
         <div
           role="listbox"
@@ -178,23 +192,42 @@ function CommentBox({ checkInId, currentUserId, onPosted }) {
           )}
         </div>
       )}
-      <input
-        ref={inputRef}
-        type="text"
-        aria-label="Write a comment"
-        placeholder="Comment, or @ to tag a friend"
-        autoComplete="off"
-        value={text}
-        onFocus={loadPeople}
-        onBlur={() => setTag(null)}
-        onChange={(e) => {
-          setText(e.target.value)
-          followCursor(e.target)
-        }}
-        onSelect={(e) => followCursor(e.target)}
-        onKeyDown={handleKeyDown}
-        className="h-10 min-w-0 flex-1 rounded-full bg-cream px-4 text-base text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-pink-400"
-      />
+      {/* A text box can only have one color, so its own words are see-through and the
+          same words are drawn behind it, with tags in pink. Both must keep the same size,
+          weight and spacing, or the cursor drifts away from the words. */}
+      <div className="relative min-w-0 flex-1 rounded-[20px] bg-cream focus-within:ring-2 focus-within:ring-pink-400">
+        <div
+          aria-hidden="true"
+          className="min-h-10 whitespace-pre-wrap break-words px-4 py-2 text-base leading-6 text-ink"
+        >
+          {parts.map((part, idx) => (
+            <span key={idx} className={part.userId ? 'text-berry' : undefined}>
+              {part.text}
+            </span>
+          ))}
+          {/* Keeps the last line's height when it is empty */}
+          {'\u200b'}
+        </div>
+        <textarea
+          ref={inputRef}
+          rows={1}
+          enterKeyHint="send"
+          aria-label="Write a comment"
+          placeholder="Comment, or @ to tag a friend"
+          autoComplete="off"
+          value={text}
+          onFocus={loadPeople}
+          onBlur={() => setTag(null)}
+          onChange={(e) => {
+            // Pasted line breaks become spaces, so a comment stays one paragraph
+            setText(e.target.value.replace(/[\r\n]+/g, ' '))
+            followCursor(e.target)
+          }}
+          onSelect={(e) => followCursor(e.target)}
+          onKeyDown={handleKeyDown}
+          className="comment-input absolute inset-y-0 h-full resize-none overflow-hidden whitespace-pre-wrap break-words bg-transparent px-4 py-2 text-base leading-6 text-transparent caret-ink placeholder:text-muted focus:outline-none"
+        />
+      </div>
       <button
         type="submit"
         aria-label="Send comment"
