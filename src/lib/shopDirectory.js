@@ -1,4 +1,5 @@
 import { formatDistance } from './distanceUnits'
+import { fetchAllRows } from './fetchAll'
 import { distanceMeters } from './geoDistance'
 import { getIceCreamLabel } from './iceCreamFilter'
 import { getSimilarityScore } from './makerMatching'
@@ -67,6 +68,58 @@ export async function findListedShops({ lat, lng, radiusMeters, signal }) {
       .filter((shop) => shop.distanceMeters <= radiusMeters)
       .sort((a, b) => a.distanceMeters - b.distanceMeters)
   )
+}
+
+/**
+ * The listings of a checked chain (src/constants/shopChains.js) at or next to the given
+ * shops. None if the database didn't answer, so shops are never grouped on a guess.
+ */
+export async function findChainListings(chainId, shops) {
+  const AROUND = 0.003 // degrees, about 300 meters
+  const SHOPS_PER_REQUEST = 40
+  const requests = []
+  for (let i = 0; i < shops.length; i += SHOPS_PER_REQUEST) {
+    const areas = shops.slice(i, i + SHOPS_PER_REQUEST).map(({ lat, lng }) => {
+      const [y, x] = [Number(lat), Number(lng)]
+      const width = AROUND / Math.max(Math.cos((y * Math.PI) / 180), 0.01)
+      return `and(lat.gte.${y - AROUND},lat.lte.${y + AROUND},lng.gte.${x - width},lng.lte.${x + width})`
+    })
+    requests.push(
+      getRows(
+        supabase.from('shop_directory').select(COLUMNS).eq('chain', chainId).or(areas.join(','))
+      ).catch(() => null)
+    )
+  }
+  const rows = (await Promise.all(requests)).flatMap((found) => found || [])
+  return rows.map((row) => ({ ...row, address: row.street, country: COUNTRY }))
+}
+
+/** How many listings a checked chain has, or 0 if the database didn't answer. */
+export async function countChainListings(chainId) {
+  const { count, error } = await supabase
+    .from('shop_directory')
+    .select('id', { count: 'exact', head: true })
+    .eq('chain', chainId)
+    .abortSignal(AbortSignal.timeout(TIMEOUT_MS))
+  return error ? 0 : count || 0
+}
+
+/**
+ * Every listing of a checked chain, as { data, error }. Dairy Queen has thousands, so
+ * only load this for someone who wants to see the chain's shops.
+ */
+export async function loadChainListings(chainId) {
+  const { data, error } = await fetchAllRows(() =>
+    supabase
+      .from('shop_directory')
+      .select('id, name, street, city, state, lat, lng')
+      .eq('chain', chainId)
+      .order('id')
+  )
+  return {
+    data: data && data.map((row) => ({ ...row, address: row.street, country: COUNTRY })),
+    error,
+  }
 }
 
 /** Same format as the map's results, so both can go in one list. */

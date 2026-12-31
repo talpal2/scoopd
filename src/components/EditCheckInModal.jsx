@@ -345,19 +345,6 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
     return [...filtered, incoming].sort((a, b) => a.name.localeCompare(b.name))
   }
 
-  function findParentBrandId(makerName, currentMakers = makers) {
-    const key = normalizeBrandKey(makerName)
-    if (!key) return null
-    const parent = currentMakers.find(
-      (m) =>
-        normalizeBrandKey(m.name) === key &&
-        !m.parent_maker_id &&
-        !m.address &&
-        !m.city
-    )
-    return parent?.id || null
-  }
-
   const filteredMakers = useMemo(() => {
     const q = makerSearchQuery.trim().toLowerCase()
     const activeObj = makers.find((m) => m.id === selectedMakerId)
@@ -676,13 +663,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
         return
       }
 
-      const parentMakerId = findParentBrandId(candidate.name, makers)
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: candidate.name,
           type: pickedType,
-          parent_maker_id: parentMakerId,
           address: candidate.address,
           city: candidate.city,
           country: candidate.country,
@@ -914,16 +899,11 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           }))
       }
 
-      const parentMakerId = needsAddress
-        ? findParentBrandId(cleanName, makers)
-        : null
-
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: cleanName,
           type: newMakerType,
-          parent_maker_id: parentMakerId,
           address: cleanAddress || null,
           city: cleanCity || null,
           country: cleanCountry || null,

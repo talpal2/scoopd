@@ -11,6 +11,9 @@ import {
   isCheckInAtHome,
   SCOOPD_AT_HOME_LABEL,
 } from '../lib/checkInPlace'
+import { useMyArea } from '../lib/useMyArea'
+import { loadChain, loadUnsavedChainShops } from '../lib/chainShops'
+import ChainShops from './ChainShops'
 import { RatingScoop } from './FlavorDisplay'
 import { ReportShopLink } from './ReportModal'
 import ShopLocation from './ShopLocation'
@@ -18,7 +21,7 @@ import ShopMapLinks from './ShopMapLinks'
 import ShopPhotos from './ShopPhotos'
 import VesselPicture from './VesselPicture'
 import { ShopBookmark } from './WantToScoopBookmark'
-import { ChevronRight, Home, Loader2, MapPin, Plus, X } from 'lucide-react'
+import { ChevronRight, Home, Loader2, MapPin, Plus, Store, X } from 'lucide-react'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
 import { compareNewestFirst, formatScoopDate, getScoopDate } from '../lib/scoopDate'
 
@@ -68,6 +71,24 @@ function getRowRatingValue(row) {
   return Number(row?.rating ?? 0)
 }
 
+const getMakerId = (row) => row?.flavors?.maker_id || row?.flavors?.makers?.id
+
+function getAverage(rows) {
+  if (rows.length === 0) return null
+  return rows.reduce((sum, row) => sum + getRowRatingValue(row), 0) / rows.length
+}
+
+/** "2 shops and at home" */
+function describePlaces(places, shopCount = 0) {
+  const logged = places.filter((place) => !place.isStoreBought).length
+  const shops = Math.max(logged, shopCount)
+  const parts = [
+    shops > 0 && `${shops.toLocaleString('en-US')} ${shops === 1 ? 'shop' : 'shops'}`,
+    logged < places.length && 'at home',
+  ].filter(Boolean)
+  return parts.join(' and ')
+}
+
 /** One of the three numbers under a shop's name. */
 function ShopStat({ label, children }) {
   return (
@@ -90,7 +111,7 @@ export default function ParlorDetailModal({
   refreshKey = 0,
 }) {
   const makerFromProp = checkIn?.flavors?.makers || {}
-  const openedFromAtHomeCheckIn = isCheckInAtHome(checkIn)
+  const startedAtHome = isCheckInAtHome(checkIn)
   const initialMakerId =
     checkIn?.flavors?.maker_id ||
     makerFromProp?.id ||
@@ -98,7 +119,7 @@ export default function ParlorDetailModal({
     null
 
   const initialCanShowMap =
-    !openedFromAtHomeCheckIn &&
+    !startedAtHome &&
     makerFromProp?.type !== 'packaged_brand' &&
     String(makerFromProp?.name || '').trim().toLowerCase() !==
       HOMEMADE_MAKER_NAME.toLowerCase()
@@ -127,9 +148,16 @@ export default function ParlorDetailModal({
           : null,
   }))
 
-  const [relatedMakers, setRelatedMakers] = useState([])
+  // The chain this shop is part of, once confirmed: { chain, members, shopCount }
+  const [chainInfo, setChainInfo] = useState(null)
+  // Its shops nobody has logged at, loaded when the Shops tab opens: { data, regions, error }
+  const [unsavedShops, setUnsavedShops] = useState(null)
+  // Another shop of the chain was picked, so how this page was opened no longer matters
+  const [hasPickedShop, setHasPickedShop] = useState(false)
+  const openedFromAtHomeCheckIn = startedAtHome && !hasPickedShop
+  const here = useMyArea(currentUserId, refreshKey)
   const [allGroupCheckIns, setAllGroupCheckIns] = useState([])
-  const [rollupAllLocations, setRollupAllLocations] = useState(false)
+  const [isWholeChain, setIsWholeChain] = useState(false)
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState('')
   const [selectedFlavorKey, setSelectedFlavorKey] = useState('all')
@@ -181,8 +209,7 @@ export default function ParlorDetailModal({
               : null,
         }
 
-        let groupMakers = []
-        let groupIds = resolvedMakerId ? [resolvedMakerId] : []
+        let foundChain = null
 
         if (resolvedMakerId) {
           const { data: dbMaker } = await supabase
@@ -210,25 +237,18 @@ export default function ParlorDetailModal({
             }
           }
 
-          const rootId = latestMaker.parent_maker_id || latestMaker.id
-          const { data: familyRows } = await supabase
-            .from('makers')
-            .select('*')
-            .or(`id.eq.${rootId},parent_maker_id.eq.${rootId}`)
-
-          if (Array.isArray(familyRows) && familyRows.length > 0) {
-            groupMakers = familyRows
-            groupIds = Array.from(new Set(familyRows.map((m) => m.id).filter(Boolean)))
-          }
-
-          const { data: rows, error: rowsError } = await fetchShopCheckIns(groupIds)
+          foundChain = await loadChain(latestMaker)
+          const makerIds = foundChain
+            ? foundChain.members.map((maker) => maker.id)
+            : [resolvedMakerId]
+          const { data: rows, error: rowsError } = await fetchShopCheckIns(makerIds)
 
           if (rowsError) throw rowsError
 
           const list = Array.isArray(rows) ? rows : []
           if (active) {
             setAllGroupCheckIns(list)
-            setRelatedMakers(groupMakers)
+            setChainInfo(foundChain)
           }
 
           const isHomemade =
@@ -236,9 +256,12 @@ export default function ParlorDetailModal({
             HOMEMADE_MAKER_NAME.toLowerCase()
           const isBrandOnly = latestMaker.type === 'packaged_brand'
 
-          if (!openedFromAtHomeCheckIn && !isHomemade && !isBrandOnly && !hasValidCoords(latestMaker.lat, latestMaker.lng)) {
+          if (!startedAtHome && !isHomemade && !isBrandOnly && !hasValidCoords(latestMaker.lat, latestMaker.lng)) {
             const nonHomeRowWithCoords = list.find(
-              (r) => !isCheckInAtHome(r) && hasValidCoords(r.checkin_lat, r.checkin_lng)
+              (r) =>
+                getMakerId(r) === resolvedMakerId &&
+                !isCheckInAtHome(r) &&
+                hasValidCoords(r.checkin_lat, r.checkin_lng)
             )
             if (nonHomeRowWithCoords) {
               latestMaker.lat = nonHomeRowWithCoords.checkin_lat
@@ -257,7 +280,7 @@ export default function ParlorDetailModal({
             .join(', ')
 
           if (
-            !openedFromAtHomeCheckIn &&
+            !startedAtHome &&
             !isHomemade &&
             !isBrandOnly &&
             !hasValidCoords(latestMaker.lat, latestMaker.lng) &&
@@ -281,7 +304,17 @@ export default function ParlorDetailModal({
         } else if (checkIn?.user_id && active) {
           // A scoop without a shop. A shop nobody has logged at has no scoops to show.
           setAllGroupCheckIns([checkIn])
-          setRelatedMakers([])
+        } else {
+          // Nobody has logged at this shop, but maybe at others of its chain
+          foundChain = await loadChain(latestMaker)
+          if (foundChain?.members.length > 0) {
+            const { data: rows, error: rowsError } = await fetchShopCheckIns(
+              foundChain.members.map((maker) => maker.id)
+            )
+            if (rowsError) throw rowsError
+            if (active) setAllGroupCheckIns(rows)
+          }
+          if (active) setChainInfo(foundChain)
         }
 
         if (active) {
@@ -302,7 +335,7 @@ export default function ParlorDetailModal({
     return () => {
       active = false
     }
-  }, [checkIn, initialMakerId, initialCanShowMap, openedFromAtHomeCheckIn])
+  }, [checkIn, initialMakerId, initialCanShowMap, startedAtHome])
 
   // After a scoop opened from here is edited, deleted or reacted to, load only the scoops
   // again, so the page keeps its place and the map stays put
@@ -311,25 +344,54 @@ export default function ParlorDetailModal({
     if (shownRefreshKeyRef.current === refreshKey) return
     shownRefreshKeyRef.current = refreshKey
     const makerIds =
-      relatedMakers.length > 0
-        ? relatedMakers.map((m) => m.id)
+      chainInfo?.members.length > 0
+        ? chainInfo.members.map((maker) => maker.id)
         : [makerDetails.id].filter(Boolean)
     if (makerIds.length === 0) return
     void fetchShopCheckIns(makerIds).then(({ data, error }) => {
       if (!error && Array.isArray(data)) setAllGroupCheckIns(data)
     })
-  }, [refreshKey, relatedMakers, makerDetails.id])
+  }, [refreshKey, chainInfo, makerDetails.id])
 
-  const hasMultipleLocations = relatedMakers.length > 1
+  // The shops and pints of the chain that have scoops
+  const chainPlaces = useMemo(() => {
+    if (!chainInfo) return []
+    return chainInfo.members
+      .map((maker) => {
+        const rows = allGroupCheckIns.filter((row) => getMakerId(row) === maker.id)
+        return {
+          maker,
+          isStoreBought: maker.type === 'packaged_brand',
+          count: rows.length,
+          average: getAverage(rows),
+        }
+      })
+      .filter((place) => place.count > 0)
+  }, [chainInfo, allGroupCheckIns])
+
+  // With no other shops, the chain would only repeat this one
+  const canShowChain =
+    chainInfo?.shopCount > 1 || chainPlaces.some((place) => place.maker.id !== makerDetails.id)
+  const showsChain = canShowChain && isWholeChain
+
+  const needsUnsavedShops = showsChain && tab === 'shops' && !unsavedShops
+  useEffect(() => {
+    if (!needsUnsavedShops) return undefined
+    let active = true
+    loadUnsavedChainShops(chainInfo)
+      .catch((error) => ({ data: null, regions: {}, error }))
+      .then((loaded) => {
+        if (active) setUnsavedShops(loaded)
+      })
+    return () => {
+      active = false
+    }
+  }, [needsUnsavedShops, chainInfo])
 
   const parlorCheckIns = useMemo(() => {
-    if (rollupAllLocations || !makerDetails.id || !hasMultipleLocations) {
-      return allGroupCheckIns
-    }
-    return allGroupCheckIns.filter(
-      (row) => (row?.flavors?.maker_id || row?.flavors?.makers?.id) === makerDetails.id
-    )
-  }, [allGroupCheckIns, rollupAllLocations, makerDetails.id, hasMultipleLocations])
+    if (showsChain || !chainInfo) return allGroupCheckIns
+    return allGroupCheckIns.filter((row) => getMakerId(row) === makerDetails.id)
+  }, [allGroupCheckIns, showsChain, chainInfo, makerDetails.id])
 
   const aggregatedFlavors = useMemo(() => {
     const map = new Map()
@@ -374,10 +436,12 @@ export default function ParlorDetailModal({
             totalRating: item.rating,
             count: 1,
             latestTs: ts,
+            makerIds: new Set([getMakerId(row)]),
           })
         } else {
           existing.totalRating += item.rating
           existing.count += 1
+          existing.makerIds.add(getMakerId(row))
           if (!existing.baseStyle && item.baseStyle) {
             existing.baseStyle = item.baseStyle
           }
@@ -431,8 +495,7 @@ export default function ParlorDetailModal({
 
   const overallParlorAvg = useMemo(() => {
     if (parlorCheckIns.length === 0) return null
-    const sum = parlorCheckIns.reduce((acc, r) => acc + getRowRatingValue(r), 0)
-    return formatRatingValue(sum / parlorCheckIns.length)
+    return formatRatingValue(getAverage(parlorCheckIns))
   }, [parlorCheckIns])
 
   const isHomemadeMaker =
@@ -457,8 +520,36 @@ export default function ParlorDetailModal({
     { id: 'flavors', label: 'Flavors' },
     { id: 'scoops', label: 'Scoops' },
     // Only a shop has a place to show, not a brand or homemade ice cream
-    ...(shouldShowMap ? [{ id: 'info', label: 'Info' }] : []),
+    ...(shouldShowMap && !showsChain ? [{ id: 'info', label: 'Info' }] : []),
+    ...(showsChain ? [{ id: 'shops', label: 'Shops' }] : []),
   ]
+
+  const chainName = chainInfo?.chain.name
+  const thisPlaceName = isPackagedBrand ? 'Store-bought' : cityName || 'This shop'
+
+  function showChain(isWhole) {
+    setIsWholeChain(isWhole)
+    setSelectedFlavorKey('all')
+    setShowAllCheckIns(false)
+    // Info is about one shop, and Shops about the chain
+    if (tab === 'info' || tab === 'shops') setTab('flavors')
+  }
+
+  function pickShop(maker) {
+    setHasPickedShop(true)
+    setMakerDetails(maker)
+    showChain(false)
+    scrollerRef.current.scrollTop = 0
+  }
+
+  /** "at 2 shops", "in Raleigh" or "at home": where a flavor of the chain was had. */
+  function describeFlavorPlaces(flavor) {
+    const places = chainPlaces.filter((place) => flavor.makerIds.has(place.maker.id))
+    if (places.length !== 1) return `at ${describePlaces(places)}`.replace('at at', 'at')
+    const [{ maker, isStoreBought }] = places
+    if (isStoreBought) return 'at home'
+    return maker.city ? `in ${maker.city}` : 'at 1 shop'
+  }
 
   function handleRowClick(e, row) {
     if (e.target.closest('button, a')) return
@@ -522,7 +613,7 @@ export default function ParlorDetailModal({
         <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <ShopPhotos
             // Starts again at the first photo when the scoops shown change
-            key={rollupAllLocations ? 'all' : 'one'}
+            key={showsChain ? 'all' : makerDetails.id || 'one'}
             scoops={parlorCheckIns}
             bestFlavors={bestFlavors}
             loading={loading}
@@ -534,7 +625,16 @@ export default function ParlorDetailModal({
               <h2 className="text-[23px] font-bold leading-tight text-ink break-words">
                 {makerDetails.name}
               </h2>
-              {shouldShowMap ? (
+              {showsChain ? (
+                <button
+                  type="button"
+                  onClick={() => openTab('shops')}
+                  className="-mb-1 flex items-start gap-1.5 py-1.5 text-left text-sm font-semibold text-berry hover:text-pink-800"
+                >
+                  <Store className="mt-0.5 w-4 h-4 shrink-0" />
+                  <span>{describePlaces(chainPlaces, chainInfo.shopCount)}</span>
+                </button>
+              ) : shouldShowMap ? (
                 <button
                   type="button"
                   aria-label={`${subtitleText}, show on the map`}
@@ -552,24 +652,24 @@ export default function ParlorDetailModal({
               )}
             </div>
 
-            {hasMultipleLocations && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  aria-pressed={!rollupAllLocations}
-                  onClick={() => setRollupAllLocations(false)}
-                  className={`chip ${!rollupAllLocations ? 'chip-on' : ''}`}
-                >
-                  This location
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={rollupAllLocations}
-                  onClick={() => setRollupAllLocations(true)}
-                  className={`chip ${rollupAllLocations ? 'chip-on' : ''}`}
-                >
-                  All locations ({allGroupCheckIns.length})
-                </button>
+            {canShowChain && (
+              <div className="grid grid-cols-2 rounded-full bg-blush p-1 text-sm font-semibold">
+                {[
+                  { isWhole: false, label: thisPlaceName },
+                  { isWhole: true, label: `All ${chainName}` },
+                ].map(({ isWhole, label }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={showsChain === isWhole}
+                    onClick={() => showChain(isWhole)}
+                    className={`min-w-0 truncate rounded-full px-3 py-2 transition ${
+                      showsChain === isWhole ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             )}
 
@@ -592,7 +692,7 @@ export default function ParlorDetailModal({
               <ShopStat label="by you">{loading ? '–' : myScoopCount}</ShopStat>
             </dl>
 
-            {!isHomemadeMaker && (
+            {!isHomemadeMaker && !showsChain && (
               <div className="flex gap-2">
                 {hasCoords && (
                   <div className="flex-1">
@@ -648,7 +748,6 @@ export default function ParlorDetailModal({
               <div className="space-y-4 pt-1">
                 <ShopLocation
                   shop={makerDetails}
-                  relatedMakers={relatedMakers}
                   average={overallParlorAvg}
                 />
                 <div className="text-center">
@@ -660,6 +759,16 @@ export default function ParlorDetailModal({
                 <Loader2 className="w-4 h-4 animate-spin text-pink-500" />
                 <span>Loading scoops...</span>
               </div>
+            ) : tab === 'shops' ? (
+              <ChainShops
+                places={chainPlaces}
+                members={chainInfo.members}
+                unsavedShops={unsavedShops}
+                here={here}
+                openedShop={makerDetails}
+                formatAverage={formatRatingValue}
+                onPick={pickShop}
+              />
             ) : tab === 'flavors' ? (
               aggregatedFlavors.length === 0 ? (
                 <div className="mt-1 rounded-2xl bg-cream p-4 text-center text-sm text-muted">
@@ -705,8 +814,11 @@ export default function ParlorDetailModal({
                           <span className="block text-[13px] text-muted">
                             {[
                               flavor.isCombo && 'Combo',
-                              flavor.baseStyle,
-                              `${flavor.count} ${flavor.count === 1 ? 'scoop' : 'scoops'}`,
+                              // Leaves room for where it was had
+                              !showsChain && flavor.baseStyle,
+                              `${flavor.count} ${flavor.count === 1 ? 'scoop' : 'scoops'}${
+                                showsChain ? ` ${describeFlavorPlaces(flavor)}` : ''
+                              }`,
                             ]
                               .filter(Boolean)
                               .join(' · ')}
@@ -756,7 +868,7 @@ export default function ParlorDetailModal({
                     const rowMaker = row?.flavors?.makers
                     const details = [
                       formatScoopDate(row),
-                      hasMultipleLocations && rowMaker?.address,
+                      showsChain && rowMaker?.city,
                       isCheckInAtHome(row) && (row.location_label || SCOOPD_AT_HOME_LABEL),
                     ].filter(Boolean)
 
@@ -862,7 +974,13 @@ export default function ParlorDetailModal({
               className="btn-primary w-full h-12 text-base"
             >
               <Plus className="w-5 h-5" />
-              <span>Log a scoop here</span>
+              <span className="min-w-0 truncate">
+                {!showsChain
+                  ? 'Log a scoop here'
+                  : isPackagedBrand
+                    ? 'Log a scoop at home'
+                    : `Log a scoop in ${cityName || 'this shop'}`}
+              </span>
             </button>
           </div>
         )}
