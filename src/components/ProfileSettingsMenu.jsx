@@ -40,6 +40,7 @@ export default function ProfileSettingsMenu({ userId, phoneNotifications, onLogO
       <button
         type="button"
         aria-label="Settings"
+        data-tour="settings"
         aria-expanded={open}
         onClick={() => {
           setLinkStatus(null)
