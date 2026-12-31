@@ -1,4 +1,5 @@
 import { isIceCreamShop } from '../../src/lib/iceCreamFilter.js'
+import { SHOP_CHAINS } from '../../src/constants/shopChains.js'
 import { findListedChain } from '../../src/lib/shopChains.js'
 import { ADDED_SHOPS, CLOSED_CHAINS, WRONG_LISTINGS } from './corrections.js'
 
@@ -12,7 +13,12 @@ const MIN_CONFIDENCE = 0.8
 // bar, their counts come out close to the number of branches they really have.
 const MIN_CHAIN_CONFIDENCE = 0.95
 const CHAIN_REGEX =
-  /\b(baskin ?robbins|cold stone|dairy queen|tcby|maggie ?moos?|carvel|ben (and|n) jerrys|marble slab|dippin dots|haagen dazs|pinkberry|red mango|friendlys|orange julius|ritas (italian )?(ice|water ice|frozen custard)|brusters|menchies|yogurtland|orange leaf|sweet ?frog)\b/
+  /\b(baskin ?robbins|cold stone|dairy queen|dq|braums|tcby|maggie ?moos?|carvel|ben (and|n) jerrys|marble slab|dippin dots|haagen dazs|pinkberry|red mango|friendlys|orange julius|ritas (italian )?(ice|water ice|frozen custard)|brusters|menchies|yogurtland|orange leaf|sweet ?frog)\b/
+
+// What Overture calls shops of a checked chain that it doesn't file under ice cream.
+// Restaurants count only for chains with `servesMeals`, like Culver's, and nothing else
+// does: "Rita's Grill" and "Ritas Hair Design" link to Rita's Italian Ice by mistake.
+const CHAIN_CATEGORY_REGEX = /^(shopping|frozen_foods_store|chocolatier|dessert_shop)?$/
 
 const SAME_SHOP_METERS = 150
 const SAME_ADDRESS_METERS = 1000
@@ -107,7 +113,12 @@ function toShop(raw) {
   const plainName = toPlainText(shop.name)
   if (NOT_A_SHOP_REGEX.test(plainName) || VAN_REGEX.test(plainName)) return null
   if (/distributor|b2b|wholesale/.test(shop.category)) return null
-  return isIceCreamShop({ name: shop.name, categories: [shop.category] }) ? shop : null
+  if (isIceCreamShop({ name: shop.name, categories: [shop.category] })) return shop
+  const isChainShop =
+    CHAIN_CATEGORY_REGEX.test(shop.category) ||
+    (/(^|_)(restaurant|diner)$/.test(shop.category) &&
+      SHOP_CHAINS.some((chain) => chain.id === shop.chain && chain.servesMeals))
+  return shop.chain && isChainShop ? shop : null
 }
 
 /** The same name at the same address, whatever the pins on the map say. */

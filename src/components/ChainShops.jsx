@@ -1,14 +1,21 @@
+import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
+import { formatDistance } from '../lib/distanceUnits'
 import { RatingScoop } from './FlavorDisplay'
 
+// How many places are listed before "Show all"
+const PLACES_SHOWN = 10
+
 /**
- * The Shops tab of a chain: every shop with scoops, and store-bought pints on their own
- * line. Tapping one shows that shop.
+ * The Shops tab of a chain: store-bought pints on their own line, then every shop with
+ * scoops, in the order given. Tapping one shows that shop.
  */
 export default function ChainShops({ places, formatAverage, onPick }) {
+  const [showsAll, setShowsAll] = useState(false)
+  const shown = showsAll ? places : places.slice(0, PLACES_SHOWN)
   return (
     <div className="divide-y divide-line">
-      {places.map(({ maker, title, detail, count, average }) => (
+      {shown.map(({ maker, title, detail, count, average, meters }) => (
         <button
           key={maker.id}
           type="button"
@@ -20,7 +27,9 @@ export default function ChainShops({ places, formatAverage, onPick }) {
               {title}
             </span>
             <span className="block text-[13px] text-muted break-words">
-              {[detail, `${count} ${count === 1 ? 'scoop' : 'scoops'}`].filter(Boolean).join(' · ')}
+              {[detail, formatDistance(meters), `${count} ${count === 1 ? 'scoop' : 'scoops'}`]
+                .filter(Boolean)
+                .join(' · ')}
             </span>
           </span>
           <span className="flex shrink-0 items-center gap-1.5 text-[15px] font-bold tabular-nums text-ink">
@@ -30,6 +39,11 @@ export default function ChainShops({ places, formatAverage, onPick }) {
           </span>
         </button>
       ))}
+      {places.length > PLACES_SHOWN && (
+        <button type="button" onClick={() => setShowsAll((prev) => !prev)} className="btn-text py-2">
+          {showsAll ? 'Show fewer' : `Show all ${places.length} places`}
+        </button>
+      )}
     </div>
   )
 }

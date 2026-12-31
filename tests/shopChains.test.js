@@ -105,6 +105,21 @@ describe('the chain of a listed shop', () => {
     expect(kept.chain).toBe('jenis')
   })
 
+  it.each([
+    ["Culver's", 'burger_restaurant', 'https://www.culvers.com/restaurants/phoenix-metro', 'culvers'],
+    ["Bahama Buck's", 'dessert_shop', 'https://bahamabucks.com', 'bahama-bucks'],
+    // Not on the chain's website, so nothing says it sells ice cream
+    ["Culver's", 'burger_restaurant', 'https://facebook.com/culvers', undefined],
+    // Real listings that link to Rita's Italian Ice by mistake
+    ["Rita's Grill", 'barbecue_restaurant', 'http://www.ritasfranchises.com', undefined],
+    ['Ritas Hair Design', 'beauty_salon', 'http://www.ritasice.com/', undefined],
+  ])('lists %s, a %s with %s, as "%s"', (name, category, website, chain) => {
+    const found = cleanShops([
+      { id: 'x', name, category, street: '1 Test St', city: 'Testville', state: 'OH', lat: 40.5, lng: -83.5, confidence: 0.99, status: 'open', websites: [website] },
+    ]).find((s) => s.id === 'x')
+    expect(found?.chain).toBe(chain)
+  })
+
   it('counts only pints with exactly the brand’s name', () => {
     expect(getChainOfBrand('Jenis')?.id).toBe('jenis')
     expect(getChainOfBrand("Jeni's Pies")).toBeNull()
@@ -114,7 +129,7 @@ describe('the chain of a listed shop', () => {
   it('has one id per chain and plain website names', () => {
     expect(new Set(SHOP_CHAINS.map((chain) => chain.id)).size).toBe(SHOP_CHAINS.length)
     for (const site of SHOP_CHAINS.flatMap((chain) => chain.sites)) {
-      expect(site).toMatch(/^[a-z0-9-]+\.[a-z]+$/)
+      expect(site).toMatch(/^([a-z0-9-]+\.)+[a-z]+$/)
     }
   })
 })

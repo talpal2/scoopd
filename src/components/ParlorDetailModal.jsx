@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAll'
 import { getCheckInFlavorEntries, getFlavorSummary } from '../lib/flavorBreakdown'
-import { hasValidCoords } from '../lib/geoDistance'
+import { distanceMeters, hasValidCoords } from '../lib/geoDistance'
 import { getSmallPhotoUrl } from '../lib/imageUtils'
 import { geocodeLocationQuery } from '../lib/parlorSearch'
 import {
@@ -11,6 +11,7 @@ import {
   isCheckInAtHome,
   SCOOPD_AT_HOME_LABEL,
 } from '../lib/checkInPlace'
+import { useMyArea } from '../lib/useMyArea'
 import { loadChain } from '../lib/chainShops'
 import ChainShops from './ChainShops'
 import { RatingScoop } from './FlavorDisplay'
@@ -151,6 +152,7 @@ export default function ParlorDetailModal({
   // Another shop of the chain was picked, so how this page was opened no longer matters
   const [hasPickedShop, setHasPickedShop] = useState(false)
   const openedFromAtHomeCheckIn = startedAtHome && !hasPickedShop
+  const here = useMyArea(currentUserId, refreshKey)
   const [allGroupCheckIns, setAllGroupCheckIns] = useState([])
   const [isWholeChain, setIsWholeChain] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -350,7 +352,7 @@ export default function ParlorDetailModal({
     })
   }, [refreshKey, chainInfo, makerDetails.id])
 
-  // The shops and pints of the chain that have scoops, the most logged first
+  // The shops and pints of the chain that have scoops: store-bought first, then the closest
   const chainPlaces = useMemo(() => {
     if (!chainInfo) return []
     return chainInfo.members
@@ -364,11 +366,20 @@ export default function ParlorDetailModal({
           detail: isStoreBought ? 'Store-bought pints' : maker.address,
           count: rows.length,
           average: getAverage(rows),
+          meters:
+            here && !isStoreBought && hasValidCoords(maker.lat, maker.lng)
+              ? distanceMeters(here.lat, here.lng, maker.lat, maker.lng)
+              : null,
         }
       })
       .filter((place) => place.count > 0)
-      .sort((a, b) => a.isStoreBought - b.isStoreBought || b.count - a.count)
-  }, [chainInfo, allGroupCheckIns])
+      .sort(
+        (a, b) =>
+          b.isStoreBought - a.isStoreBought ||
+          (a.meters ?? Infinity) - (b.meters ?? Infinity) ||
+          b.count - a.count
+      )
+  }, [chainInfo, allGroupCheckIns, here])
 
   // With scoops nowhere else, the chain would only repeat this shop
   const canShowChain = chainPlaces.some((place) => place.maker.id !== makerDetails.id)
