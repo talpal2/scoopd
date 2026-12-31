@@ -13,7 +13,7 @@ create table public.shop_directory (
   lat double precision not null,
   lng double precision not null,
   search_text text not null,
-  -- A chain's id in src/constants/shopChains.js, or empty. Keep it last, as in shops.csv.
+  -- A chain's id in src/constants/shopChains.js, "website|name" (find-chains.js), or empty. Keep it last, as in shops.csv.
   chain text not null default ''
 );
 

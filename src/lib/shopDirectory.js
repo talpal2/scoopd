@@ -71,8 +71,8 @@ export async function findListedShops({ lat, lng, radiusMeters, signal }) {
 }
 
 /**
- * The listings of a checked chain (src/constants/shopChains.js) at or next to the given
- * shops. None if the database didn't answer, so shops are never grouped on a guess.
+ * The listings of a chain at or next to the given shops, or without a chain, of any that
+ * the monthly update found by itself (scripts/shop-list/find-chains.js). None if the database didn't answer, so shops are never grouped on a guess.
  */
 export async function findChainListings(chainId, shops) {
   const AROUND = 0.003 // degrees, about 300 meters
@@ -86,7 +86,11 @@ export async function findChainListings(chainId, shops) {
     })
     requests.push(
       getRows(
-        supabase.from('shop_directory').select(COLUMNS).eq('chain', chainId).or(areas.join(','))
+        supabase
+          .from('shop_directory')
+          .select(`${COLUMNS}, chain`)
+          [chainId ? 'eq' : 'like']('chain', chainId || '%|%')
+          .or(areas.join(','))
       ).catch(() => null)
     )
   }
@@ -94,7 +98,7 @@ export async function findChainListings(chainId, shops) {
   return rows.map((row) => ({ ...row, address: row.street, country: COUNTRY }))
 }
 
-/** How many listings a checked chain has, or 0 if the database didn't answer. */
+/** How many listings a chain has, or 0 if the database didn't answer. */
 export async function countChainListings(chainId) {
   const { count, error } = await supabase
     .from('shop_directory')
@@ -105,7 +109,7 @@ export async function countChainListings(chainId) {
 }
 
 /**
- * Every listing of a checked chain, as { data, error }. Dairy Queen has thousands, so
+ * Every listing of a chain, as { data, error }. Dairy Queen has thousands, so
  * only load this for someone who wants to see the chain's shops.
  */
 export async function loadChainListings(chainId) {

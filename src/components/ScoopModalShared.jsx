@@ -359,6 +359,7 @@ export function AcquisitionChannelControls({
   isHomemadeSelected,
   acquisitionChannel,
   onChangeChannel,
+  disabled = false,
   makers = [],
   selectedMakerId = '',
   sourceMakerId = '',
@@ -399,6 +400,7 @@ export function AcquisitionChannelControls({
         <div className="flex gap-2">
           <button
             type="button"
+            disabled={disabled}
             onClick={() => onChangeChannel('retail')}
             className={`chip ${
               activeChannel === 'retail'
@@ -410,6 +412,7 @@ export function AcquisitionChannelControls({
           </button>
           <button
             type="button"
+            disabled={disabled}
             onClick={() => onChangeChannel('parlor_takehome')}
             className={`chip ${
               activeChannel === 'parlor_takehome'
