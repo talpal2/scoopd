@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MAP_CREDITS } from "../constants/mapCredits";
-import { LocateFixed, MapPin, Plus, Search, X } from "lucide-react";
+import { ChevronRight, LocateFixed, MapPin, Plus, Search, X } from "lucide-react";
 import { findNearbyShops } from "../lib/nearbyShops";
 import { geocodeLocationQuery } from "../lib/parlorSearch";
 import { getDistanceUnits } from "../lib/distanceUnits";
@@ -396,11 +396,28 @@ export default function NearbyParlorsView({
     }
   };
 
-  const handleOpenSpot = (spot) => {
-    // Also marks it on the map, for when the page is closed again
+  // Where the tapped row was on the screen, to keep it there while the rows change size
+  const tappedRowRef = useRef(null);
+
+  // The first tap selects a shop, here and on the map. A tap on the selected one opens
+  // its page.
+  const handleTapSpot = (spot, row) => {
+    if (spot.id === selectedSpotId) {
+      onOpenShop({ ...spot, id: spot.makerId || null, address: spot.street });
+      return;
+    }
+    tappedRowRef.current = { row, top: row.getBoundingClientRect().top };
+    tappedSpotIdRef.current = spot.id;
     setSelectedSpotId(spot.id);
-    onOpenShop({ ...spot, id: spot.makerId || null, address: spot.street });
   };
+
+  // The row selected before gets shorter, which would move the tapped one up and put
+  // something else under the finger for the second tap
+  useLayoutEffect(() => {
+    const tapped = tappedRowRef.current;
+    tappedRowRef.current = null;
+    if (tapped) window.scrollBy(0, tapped.row.getBoundingClientRect().top - tapped.top);
+  }, [selectedSpotId]);
 
   const handleOpenFoundShop = (shop) => {
     setFinderOpen(false);
@@ -573,7 +590,7 @@ export default function NearbyParlorsView({
               : `No spots to show right now. Try ${RADIUS_OPTIONS[1].label}, or search another area.`}
         </div>
       ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-white shadow-xs">
+        <ul className="divide-y divide-line [overflow-anchor:none] overflow-hidden rounded-3xl bg-white shadow-xs">
           {visibleSpots.map((spot) => {
             const isSelected = spot.id === selectedSpotId;
             const scooperText = getScooperText(spot);
@@ -582,7 +599,7 @@ export default function NearbyParlorsView({
               <li
                 key={spot.id}
                 // Anywhere but the buttons, which keep their taps to themselves
-                onClick={() => handleOpenSpot(spot)}
+                onClick={(e) => handleTapSpot(spot, e.currentTarget)}
                 className={`cursor-pointer px-4 py-3.5 transition ${
                   isSelected ? "bg-blush" : "hover:bg-cream"
                 }`}
@@ -647,6 +664,11 @@ export default function NearbyParlorsView({
                   // Only as wide as the buttons, so the space beside them opens the page too
                   <div className="mt-2.5 w-fit space-y-1">
                     <ShopMapLinks shop={spot} />
+                    {/* Says what a second tap does. The row handles the tap itself. */}
+                    <button type="button" className="btn-text py-2">
+                      See the shop&apos;s page
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
                     {/* Its form opens inside the row, so taps there mustn't reach it */}
                     <div className="w-fit" onClick={(e) => e.stopPropagation()}>
                       <ReportShopLink shop={spot} />
