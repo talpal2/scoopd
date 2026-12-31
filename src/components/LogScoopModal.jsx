@@ -27,6 +27,7 @@ import {
   filterCatalogAgainstMakers,
   findCatalogBrandMatches,
   normalizeBrandKey,
+  getBrandOfShop,
   resolveCatalogBrandToMaker,
 } from '../lib/brandMatching'
 import { getWhenHad, getWhenHadColumns, getWhenHadError } from '../lib/scoopDate'
@@ -97,6 +98,8 @@ export default function LogScoopModal({
   // False while the box only shows the name of the shop already picked
   const [searchTyped, setSearchTyped] = useState(false)
   const [resolvingBrand, setResolvingBrand] = useState(false)
+  // The shop that "Grocery store" swapped for its brand, to go back to
+  const swappedShopRef = useRef(null)
 
   const [isAtHome, setIsAtHome] = useState(initialAtHome)
   const [acquisitionChannel, setAcquisitionChannel] = useState(() =>
@@ -398,6 +401,41 @@ export default function LogScoopModal({
     setShowMakerDropdown(false)
     setShowNewMaker(false)
     setShowNearbyPicker(false)
+  }
+
+  /** "Grocery store" or "From a shop". A grocery store's pint belongs to the brand. */
+  async function handleChangeChannel(nextChannel) {
+    const swapped = swappedShopRef.current
+    if (nextChannel === 'parlor_takehome') {
+      const shop = swapped?.brandId === selectedMakerId && makers.find((m) => m.id === swapped.shopId)
+      if (shop) handleSelectExistingMaker(shop)
+      setAcquisitionChannel(nextChannel)
+      return
+    }
+    setSourceMakerId('')
+    const shop = makers.find((m) => m.id === selectedMakerId)
+    if (!isShop(shop)) {
+      setAcquisitionChannel(nextChannel)
+      return
+    }
+    setErrorMsg('')
+    setResolvingBrand(true)
+    try {
+      const { maker } = await resolveCatalogBrandToMaker({
+        entry: getBrandOfShop(shop),
+        makers,
+        supabase,
+        userId,
+      })
+      setMakers((prev) => mergeMakerList(prev, maker))
+      handleSelectExistingMaker(maker)
+      setAcquisitionChannel(nextChannel)
+      swappedShopRef.current = { brandId: maker.id, shopId: shop.id }
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not switch to the store-bought brand.')
+    } finally {
+      setResolvingBrand(false)
+    }
   }
 
   async function handleSelectCatalogBrand(entry) {
@@ -1532,7 +1570,7 @@ export default function LogScoopModal({
       onSubmit={handleSubmit}
       footerLabel="Post Scoop!"
       submittingLabel="Saving Scoop..."
-      submitting={saving}
+      submitting={saving || resolvingBrand}
     >
       <div>
         <MakerToolbar
@@ -1708,10 +1746,8 @@ export default function LogScoopModal({
           isAtHome={isAtHome}
           isHomemadeSelected={isHomemadeSelected}
           acquisitionChannel={activeChannel}
-          onChangeChannel={(nextChannel) => {
-            setAcquisitionChannel(nextChannel)
-            if (nextChannel !== 'parlor_takehome') setSourceMakerId('')
-          }}
+          onChangeChannel={handleChangeChannel}
+          disabled={resolvingBrand}
           makers={makers}
           selectedMakerId={selectedMakerId}
           sourceMakerId={sourceMakerId}

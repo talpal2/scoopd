@@ -2,7 +2,7 @@ import { CHECKED_SHOPS } from '../constants/shopChains'
 import { fetchAllRows } from './fetchAll'
 import { distanceMeters, hasValidCoords } from './geoDistance'
 import { isLikelySameShop } from './makerMatching'
-import { getChainOfBrand, getPossibleChain } from './shopChains'
+import { getChainOfBrand, getPossibleChain, parseFoundChain } from './shopChains'
 import { countChainListings, findChainListings, loadChainListings } from './shopDirectory'
 import { supabase } from './supabase'
 
@@ -13,7 +13,7 @@ async function keepChainMembers(chain, makers) {
     (maker) =>
       !isBrand(maker) &&
       hasValidCoords(maker.lat, maker.lng) &&
-      getPossibleChain(maker.name)?.id === chain.id
+      (chain.isFound || getPossibleChain(maker.name)?.id === chain.id)
   )
   const listings = [
     ...CHECKED_SHOPS.filter((shop) => shop.chain === chain.id),
@@ -26,6 +26,16 @@ async function keepChainMembers(chain, makers) {
   )
 }
 
+/** The chain the monthly update put this shop in by itself, or null when that's unclear. */
+async function findUncheckedChain(shop) {
+  if (!hasValidCoords(shop?.lat, shop?.lng)) return null
+  const listings = (await findChainListings(null, [shop])).filter((listing) =>
+    isLikelySameShop(shop, listing)
+  )
+  const ids = new Set(listings.map((listing) => listing.chain))
+  return ids.size === 1 ? parseFoundChain([...ids][0]) : null
+}
+
 /**
  * The chain a shop or brand is part of, with every saved shop and brand of that chain:
  * { chain, members, shopCount }, or null when it isn't in one or we can't be sure.
@@ -33,7 +43,9 @@ async function keepChainMembers(chain, makers) {
  */
 export async function loadChain(shop) {
   const chain =
-    shop?.type === 'packaged_brand' ? getChainOfBrand(shop.name) : getPossibleChain(shop?.name)
+    shop?.type === 'packaged_brand'
+      ? getChainOfBrand(shop.name)
+      : getPossibleChain(shop?.name) || (await findUncheckedChain(shop))
   if (!chain) return null
   // The longest word finds every spelling, since punctuation differs ("Ben&Jerry’s")
   const word = chain.names[0]

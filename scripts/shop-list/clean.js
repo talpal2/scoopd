@@ -1,6 +1,7 @@
 import { isIceCreamShop } from '../../src/lib/iceCreamFilter.js'
 import { SHOP_CHAINS } from '../../src/constants/shopChains.js'
 import { findListedChain } from '../../src/lib/shopChains.js'
+import { findChains } from './find-chains.js'
 import { ADDED_SHOPS, CLOSED_CHAINS, WRONG_LISTINGS } from './corrections.js'
 
 // Turns Overture's raw US places into the list the app searches: real, open ice
@@ -185,5 +186,6 @@ export function cleanShops(rawPlaces) {
     const { confidence: _, ...saved } = shop
     kept.push({ ...saved, chain: shop.chain || '', search_text: toSearchText(shop) })
   }
-  return kept
+  const chains = findChains(kept, rawPlaces)
+  return kept.map((shop) => ({ ...shop, chain: shop.chain || chains.get(shop.id) || '' }))
 }

@@ -18,11 +18,12 @@ vi.mock('../src/lib/supabase', () => ({
         ilike: () => query,
         order: () => query,
         or: () => query,
-        eq: (_, chain) => ((query.chain = chain), query),
+        eq: (_, chain) => ((query.isMatch = (row) => row.chain === chain), query),
+        like: () => ((query.isMatch = (row) => row.chain.includes('|')), query),
         range: async () => rows(),
         abortSignal: async () => {
           const { data, error } = rows()
-          return { data: data?.filter((row) => row.chain === query.chain), error }
+          return { data: data?.filter(query.isMatch), error }
         },
       }
       return query
@@ -66,6 +67,20 @@ describe('which shops are grouped as a chain', () => {
       shop('b', 'The Corner Creamery', 'Shrub Oak', '1143 E Main St', 41.329, -73.831),
     ]
     expect(await loadChain(db.makers[0])).toBeNull()
+  })
+
+  it('groups a chain the monthly update found, and only its own shops', async () => {
+    const abbotts = "Abbott's Frozen Custard"
+    db.makers = [
+      shop('a', abbotts, 'Rochester', '4791 Lake Ave', 43.258, -77.61),
+      shop('b', abbotts, 'Lexington', '1 Main St', 42.44, -71.22),
+      shop('c', abbotts, 'Portland', '9 Pine St', 45.52, -122.67),
+    ]
+    db.listings = db.makers.slice(0, 2).map((s) => listing("abbottscustard.com|Abbott's", s))
+    const found = await loadChain(db.makers[0])
+    expect(found.chain.name).toBe("Abbott's")
+    expect(idsOf(found)).toEqual(['a', 'b'])
+    expect(await loadChain(db.makers[2])).toBeNull()
   })
 
   it('groups nothing when the shop list doesn’t answer', async () => {
