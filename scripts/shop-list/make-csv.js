@@ -3,7 +3,7 @@ import { cleanShops } from './clean.js'
 
 // Usage: node make-csv.js places.jsonl shops.csv
 
-const COLUMNS = ['id', 'name', 'category', 'street', 'city', 'state', 'lat', 'lng', 'search_text']
+const COLUMNS = ['id', 'name', 'category', 'street', 'city', 'state', 'lat', 'lng', 'search_text', 'chain']
 
 const [input, output] = process.argv.slice(2)
 const places = readFileSync(input, 'utf8').trim().split('\n').map((line) => JSON.parse(line))

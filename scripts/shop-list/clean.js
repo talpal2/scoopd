@@ -1,4 +1,5 @@
 import { isIceCreamShop } from '../../src/lib/iceCreamFilter.js'
+import { findListedChain } from '../../src/lib/shopChains.js'
 import { ADDED_SHOPS, CLOSED_CHAINS, WRONG_LISTINGS } from './corrections.js'
 
 // Turns Overture's raw US places into the list the app searches: real, open ice
@@ -96,6 +97,7 @@ function toShop(raw) {
     lat: Math.round(raw.lat * 1e5) / 1e5,
     lng: Math.round(raw.lng * 1e5) / 1e5,
     confidence: raw.confidence || 0,
+    chain: findListedChain({ name: raw.name, websites: raw.websites }),
   }
   if (/closed/.test(raw.status || '')) return null
   const isChain = CHAIN_REGEX.test(toPlainText(shop.name))
@@ -170,7 +172,7 @@ export function cleanShops(rawPlaces) {
     listings.add(listing)
     squares.set(`${x},${y}`, [...(squares.get(`${x},${y}`) || []), keyed])
     const { confidence: _, ...saved } = shop
-    kept.push({ ...saved, search_text: toSearchText(shop) })
+    kept.push({ ...saved, chain: shop.chain || '', search_text: toSearchText(shop) })
   }
   return kept
 }

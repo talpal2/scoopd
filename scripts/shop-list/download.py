@@ -34,6 +34,7 @@ COLUMNS = [
     "operating_status",
     "bbox.xmin",
     "bbox.ymin",
+    "websites",
 ]
 WEST, EAST, SOUTH, NORTH = -180, -64, 17, 72
 
@@ -80,6 +81,7 @@ def to_place(row):
         "lng": row["bbox"]["xmin"],
         "confidence": row["confidence"],
         "status": row["operating_status"],
+        "websites": row["websites"],
     }
 
 

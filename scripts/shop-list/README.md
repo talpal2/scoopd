@@ -14,6 +14,10 @@ removing shops here never touches anyone's scoops, even when a shop closes.
   `src/lib/iceCreamFilter.js`, so the list and the live map follow the same rules. `make-csv.js` runs it.
 - `corrections.js` is where we fix Overture's mistakes by hand, such as a shop that has a new name. `clean.js`
   applies it on every update.
+- `src/constants/shopChains.js` in the app lists the chains we checked. `clean.js` puts a shop in one when its name and
+  its website both match, so new branches join by themselves. To add a chain, check that every shop with that name and
+  website really is part of it, add it there, publish, and run the update.
+- `add-chains.sql` adds the column for that to a database made before it existed.
 - `update.sql` replaces the table's contents, all or nothing. It stops and changes nothing when the new list looks
   wrong: under 30,000 shops, 15% smaller, 25% bigger, or more than a quarter of the shops gone.
 - `setup.sql` makes the table and its search function. Run it once per database.

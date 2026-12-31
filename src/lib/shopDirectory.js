@@ -69,6 +69,30 @@ export async function findListedShops({ lat, lng, radiusMeters, signal }) {
   )
 }
 
+/**
+ * The listings of a checked chain (src/constants/shopChains.js) at or next to the given
+ * shops. None if the database didn't answer, so shops are never grouped on a guess.
+ */
+export async function findChainListings(chainId, shops) {
+  const AROUND = 0.003 // degrees, about 300 meters
+  const SHOPS_PER_REQUEST = 40
+  const requests = []
+  for (let i = 0; i < shops.length; i += SHOPS_PER_REQUEST) {
+    const areas = shops.slice(i, i + SHOPS_PER_REQUEST).map(({ lat, lng }) => {
+      const [y, x] = [Number(lat), Number(lng)]
+      const width = AROUND / Math.max(Math.cos((y * Math.PI) / 180), 0.01)
+      return `and(lat.gte.${y - AROUND},lat.lte.${y + AROUND},lng.gte.${x - width},lng.lte.${x + width})`
+    })
+    requests.push(
+      getRows(
+        supabase.from('shop_directory').select(COLUMNS).eq('chain', chainId).or(areas.join(','))
+      ).catch(() => null)
+    )
+  }
+  const rows = (await Promise.all(requests)).flatMap((found) => found || [])
+  return rows.map((row) => ({ ...row, address: row.street, country: COUNTRY }))
+}
+
 /** Same format as the map's results, so both can go in one list. */
 function toPlace(row) {
   return {

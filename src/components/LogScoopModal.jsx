@@ -307,19 +307,6 @@ export default function LogScoopModal({
     return [...filtered, incoming].sort((a, b) => a.name.localeCompare(b.name))
   }
 
-  function findParentBrandId(makerName, currentMakers = makers) {
-    const key = normalizeBrandKey(makerName)
-    if (!key) return null
-    const parent = currentMakers.find(
-      (m) =>
-        normalizeBrandKey(m.name) === key &&
-        !m.parent_maker_id &&
-        !m.address &&
-        !m.city
-    )
-    return parent?.id || null
-  }
-
   function handleToggleAtHome() {
     const next = !isAtHome
     setIsAtHome(next)
@@ -786,20 +773,11 @@ export default function LogScoopModal({
 
       const resolvedType = isAtHome ? 'packaged_brand' : 'parlor'
 
-      const isBrandEntry =
-        isAtHome ||
-        resolvedType === 'packaged_brand' ||
-        (!incomingAddress && !selectedParlor?.city && !resolvedCoords)
-      const parentMakerId = isBrandEntry
-        ? null
-        : findParentBrandId(nameToMatch, currentMakers)
-
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: nameToMatch.trim(),
           type: resolvedType,
-          parent_maker_id: parentMakerId,
           address: isAtHome ? null : incomingAddress,
           city: isAtHome ? null : selectedParlor?.city || null,
           country: isAtHome ? null : selectedParlor?.country || null,
@@ -1050,13 +1028,11 @@ export default function LogScoopModal({
         resolvedCoords = await resolveCityLevelCoords(spot.city, spot.country)
       }
 
-      const parentMakerId = findParentBrandId(candidate.name, makers)
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: candidate.name,
           type: pickedType,
-          parent_maker_id: parentMakerId,
           address: spotAddress,
           city: spot.city || null,
           country: spot.country || null,
@@ -1221,16 +1197,11 @@ export default function LogScoopModal({
           (await resolveCityLevelCoords(cleanCity, cleanCountry))
       }
 
-      const parentMakerId = needsAddress
-        ? findParentBrandId(cleanName, makers)
-        : null
-
       const { data, error } = await supabase
         .from('makers')
         .insert({
           name: cleanName,
           type: newMakerType,
-          parent_maker_id: parentMakerId,
           address: cleanAddress || null,
           city: cleanCity || null,
           country: cleanCountry || null,
