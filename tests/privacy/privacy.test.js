@@ -118,7 +118,7 @@ afterAll(async () => {
 
 describe('Without logging in', () => {
   test.each([
-    'profiles', 'check_ins', 'comments', 'reactions', 'follows', 'check_in_tags', 'user_badges',
+    'profiles', 'check_ins', 'comments', 'reactions', 'follows', 'check_in_tags', 'comment_tags', 'user_badges',
     'want_to_scoop', 'makers', 'flavors', 'shop_directory', 'flavor_stats', 'user_tagged_scoop_stats',
     'reports', 'notification_marks', 'push_preferences', 'push_subscriptions', 'push_recent',
   ])('nobody can read %s', async (table) => {
@@ -239,6 +239,45 @@ describe('Tags', () => {
 
     await ok(cleo.db.from('check_in_tags').delete().eq('checkin_id', scoop.id))
     expect(await tagsOn(scoop.id)).toEqual([])
+  })
+})
+
+describe('Tags in comments', () => {
+  const comment = (member, body) =>
+    ok(
+      member.db
+        .from('comments')
+        .insert({ checkin_id: scoop.id, user_id: member.id, body })
+        .select('id')
+        .single()
+    )
+  const tagsOn = (id) =>
+    ok(ava.db.from('comment_tags').select('tagged_user_id, username').eq('comment_id', id))
+
+  test('tag only people who follow each other', async () => {
+    const avas = await comment(ava, 'Try this @privacy_cleo, @privacy_ben and @privacy_ava')
+    expect(await tagsOn(avas.id)).toEqual([{ tagged_user_id: cleo.id, username: 'privacy_cleo' }])
+
+    const bens = await comment(ben, '@privacy_ava @privacy_cleo')
+    expect(await tagsOn(bens.id)).toEqual([])
+  })
+
+  test("nobody can add, change or remove a tag, whatever the comment's words are", async () => {
+    const { id } = await comment(ava, 'Hello @privacy_cleo')
+    await expectRefused(
+      ava.db
+        .from('comment_tags')
+        .insert({ comment_id: id, tagged_user_id: ben.id, username: 'privacy_ben' })
+    )
+    await ben.db.from('comment_tags').update({ username: 'changed' }).eq('comment_id', id)
+    await ben.db.from('comment_tags').delete().eq('comment_id', id)
+    expect(await tagsOn(id)).toEqual([{ tagged_user_id: cleo.id, username: 'privacy_cleo' }])
+  })
+
+  test('go away with the comment', async () => {
+    const { id } = await comment(ava, 'Hello @privacy_cleo')
+    await ok(ava.db.from('comments').delete().eq('id', id))
+    expect(await tagsOn(id)).toEqual([])
   })
 })
 

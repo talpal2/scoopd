@@ -155,7 +155,7 @@ export function readNotificationTarget(url) {
 export const NOTIFICATION_TYPES = [
   { id: 'comments', label: 'Someone comments on my scoop' },
   { id: 'reactions', label: 'Someone gives me a Scoop!' },
-  { id: 'tags', label: 'Someone tags me in a scoop' },
+  { id: 'tags', label: 'Someone tags me in a scoop or comment' },
   { id: 'follows', label: 'Someone follows me' },
 ]
 
