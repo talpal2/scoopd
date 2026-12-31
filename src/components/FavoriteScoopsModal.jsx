@@ -19,6 +19,7 @@ export default function FavoriteScoopsModal({
   deletingId = null,
   onClose,
   onOpen,
+  onSelectUser,
   onEdit,
   onDelete,
 }) {
@@ -101,6 +102,7 @@ export default function FavoriteScoopsModal({
                 canManage={canManage}
                 deleting={deletingId === item.id}
                 onOpen={() => onOpen(item)}
+                onSelectUser={onSelectUser}
                 onEdit={() => onEdit(item)}
                 onDelete={() => onDelete(item.id)}
               />

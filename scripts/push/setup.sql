@@ -111,7 +111,8 @@ grant execute on function public.get_push_public_key() to authenticated;
 
 -- Runs after each new comment, tag (in a scoop or a comment), follow and reaction.
 -- The wording follows the bell's (src/components/NotificationsMenu.jsx). Tags in
--- comments get their table and trigger from scripts/comment-tags/setup.sql.
+-- comments get their table and trigger from scripts/comment-tags/setup.sql, and
+-- mentions in a scoop's own comment from scripts/scoop-mentions/setup.sql.
 create function public.send_push_notification() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -139,13 +140,14 @@ begin
     else
       scoop_id := new.checkin_id;
     end if;
-    select c.user_id, coalesce(c.flavor_breakdown -> 'items' -> 0 ->> 'name', f.name)
-      into owner, flavor
+    select c.user_id, coalesce(comment_text, c.comment), coalesce(c.flavor_breakdown -> 'items' -> 0 ->> 'name', f.name)
+      into owner, comment_text, flavor
       from public.check_ins c
       left join public.flavors f on f.id = c.flavor_id
       where c.id = scoop_id;
-    if tg_table_name = 'check_in_tags' then
-      -- Only a scoop's owner can add tags, so the owner is who tagged you
+    if tg_table_name in ('check_in_tags', 'check_in_mentions') then
+      -- Only a scoop's owner can add these, so the owner is who tagged you. They share
+      -- one key, so being tagged and mentioned in the same scoop sends one, not two
       actor := owner;
       recipient := new.tagged_user_id;
       event_key := 'tag-' || scoop_id;
@@ -179,6 +181,7 @@ begin
     where p.user_id = recipient and not case tg_table_name
       when 'comments' then p.comments
       when 'check_in_tags' then p.tags
+      when 'check_in_mentions' then p.tags
       when 'comment_tags' then p.tags
       when 'follows' then p.follows
       else p.reactions end
@@ -202,6 +205,8 @@ begin
     when 'comments' then 'Commented on ' || coalesce(flavor, 'your scoop')
       || ': "' || left(trim(comment_text), 200) || '"'
     when 'comment_tags' then 'Tagged you in a comment on ' || coalesce(flavor, 'a scoop')
+      || ': "' || left(trim(comment_text), 200) || '"'
+    when 'check_in_mentions' then 'Mentioned you in their scoop' || coalesce(' of ' || flavor, '')
       || ': "' || left(trim(comment_text), 200) || '"'
     when 'check_in_tags' then 'Tagged you in their scoop' || coalesce(' of ' || flavor, '')
     when 'follows' then 'Started following you'

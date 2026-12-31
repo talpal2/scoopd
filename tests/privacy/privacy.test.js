@@ -118,7 +118,7 @@ afterAll(async () => {
 
 describe('Without logging in', () => {
   test.each([
-    'profiles', 'check_ins', 'comments', 'reactions', 'follows', 'check_in_tags', 'comment_tags', 'user_badges',
+    'profiles', 'check_ins', 'comments', 'reactions', 'follows', 'check_in_tags', 'comment_tags', 'check_in_mentions', 'user_badges',
     'want_to_scoop', 'makers', 'flavors', 'shop_directory', 'flavor_stats', 'user_tagged_scoop_stats',
     'reports', 'notification_marks', 'push_preferences', 'push_subscriptions', 'push_recent',
   ])('nobody can read %s', async (table) => {
@@ -278,6 +278,47 @@ describe('Tags in comments', () => {
     const { id } = await comment(ava, 'Hello @privacy_cleo')
     await ok(ava.db.from('comments').delete().eq('id', id))
     expect(await tagsOn(id)).toEqual([])
+  })
+})
+
+describe("Mentions in a scoop's own comment", () => {
+  const mentionsIn = (id) =>
+    ok(ava.db.from('check_in_mentions').select('id, username').eq('checkin_id', id))
+  const names = async (id) => (await mentionsIn(id)).map((mention) => mention.username)
+
+  test('mention only people who follow each other, and never tag them', async () => {
+    const avas = await logScoop(ava, { comment: 'For @privacy_cleo, @privacy_ben, @privacy_ava' })
+    expect(await names(avas.id)).toEqual(['privacy_cleo'])
+    expect(await ok(ava.db.from('check_in_tags').select().eq('checkin_id', avas.id))).toEqual([])
+
+    const bens = await logScoop(ben, { comment: '@privacy_ava @privacy_cleo' })
+    expect(await names(bens.id)).toEqual([])
+  })
+
+  test('follow the comment when it is edited', async () => {
+    const edit = (changes) => ok(ava.db.from('check_ins').update(changes).eq('id', scoop.id))
+    await edit({ comment: 'Hi @privacy_cleo' })
+    const [first] = await mentionsIn(scoop.id)
+    await edit({ comment: 'Hello again @privacy_cleo', rating: 3 })
+    // The same one as before, so she isn't notified twice
+    expect(await mentionsIn(scoop.id)).toEqual([first])
+    await edit({ comment: 'Hello' })
+    expect(await names(scoop.id)).toEqual([])
+    await edit({ comment: 'Hi @privacy_cleo' })
+    await edit({ comment: null })
+    expect(await names(scoop.id)).toEqual([])
+  })
+
+  test('nobody can add, change or remove one directly', async () => {
+    await ok(ava.db.from('check_ins').update({ comment: '@privacy_cleo' }).eq('id', scoop.id))
+    await expectRefused(
+      ava.db
+        .from('check_in_mentions')
+        .insert({ checkin_id: scoop.id, tagged_user_id: ben.id, username: 'privacy_ben' })
+    )
+    await ben.db.from('check_in_mentions').update({ username: 'x' }).eq('checkin_id', scoop.id)
+    await ben.db.from('check_in_mentions').delete().eq('checkin_id', scoop.id)
+    expect(await names(scoop.id)).toEqual(['privacy_cleo'])
   })
 })
 
