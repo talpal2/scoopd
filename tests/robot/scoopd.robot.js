@@ -156,11 +156,15 @@ test('looks up a shop by name in Shops', async ({ page, robot }) => {
     await expect(page.getByText('No flavors logged here yet. Be the first!')).toBeVisible()
   })
 
-  await test.step('one in the list, by tapping anywhere on it', async () => {
+  await test.step('one in the list: the first tap selects it, the second opens its page', async () => {
     await tap(button(page, 'Close'))
-    const row = page.getByRole('listitem').first()
+    // The first shop in the list starts out selected
+    const row = page.getByRole('listitem').nth(1)
     const name = await row.getByRole('heading').textContent()
     // The empty edge beside the text, below the rounded corner
+    await row.click({ position: { x: 6, y: 45 } })
+    await expect(button(row, "See the shop's page")).toBeVisible()
+    await expect(shopPage(page, name)).toBeHidden()
     await row.click({ position: { x: 6, y: 45 } })
     await expect(shopPage(page, name)).toBeVisible()
   })
