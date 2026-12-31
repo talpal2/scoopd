@@ -38,6 +38,12 @@ export const TOUR_STOPS = [
     title: 'Ice cream is better with friends',
     body: 'Find fellow scoopers here. Their scoops show up in your Feed.',
   },
+  {
+    target: 'settings',
+    screen: 'profile',
+    title: 'Hit a rocky road?',
+    body: 'Tap the gear on your profile, then "Report a bug or idea". Suggestions are always welcome!',
+  },
   // Left out for anyone who already opened Scoop'd from their Home Screen
   ...(isOnHomeScreen()
     ? []
