@@ -63,6 +63,7 @@ import {
   getAverageOfFlavors,
   sanitizeRating,
 } from './ScoopModalShared'
+import MentionTextBox from './MentionTextBox'
 
 function createFlavorEntry(overrides = {}) {
   return {
@@ -1914,13 +1915,17 @@ export default function LogScoopModal({
         <label className="field-label mb-1.5">
           Comment <span className="text-muted font-normal">(optional)</span>
         </label>
-        <textarea
-          rows={2}
-          placeholder="How did it taste?"
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-          className="field"
-        />
+        <div className="relative">
+          <MentionTextBox
+            value={comment}
+            onChange={setComment}
+            people={mutualCandidates}
+            label="Comment"
+            placeholder="How did it taste? Type @ to mention a friend"
+            boxClassName="rounded-2xl"
+            textClassName="min-h-17 py-2.5"
+          />
+        </div>
       </div>
 
       <PhotoUploadRow

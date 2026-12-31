@@ -7,6 +7,7 @@ import VesselPicture from './VesselPicture'
 import ScoopReactionButton from './ScoopReactionButton'
 import ScoopReactionsModal from './ScoopReactionsModal'
 import ScoopComments from './ScoopComments'
+import { TaggedWords } from './MentionTextBox'
 import { ScoopBookmark } from './WantToScoopBookmark'
 import { getCheckInTags } from '../lib/checkinTags'
 import { removeUnusedPhoto } from '../lib/imageUtils'
@@ -313,14 +314,18 @@ function ScoopCard({
     }
   }
 
+  function openPerson(id, inPopout) {
+    if (inPopout) closeExpandedCard()
+    onSelectUser?.(id)
+  }
+
   function renderPersonButton(id, name, inPopout) {
     return (
       <button
         type="button"
         onClick={(e) => {
           e.stopPropagation()
-          if (inPopout) closeExpandedCard()
-          onSelectUser?.(id)
+          openPerson(id, inPopout)
         }}
         className="font-semibold text-ink hover:underline"
       >
@@ -341,8 +346,7 @@ function ScoopCard({
           aria-hidden="true"
           onClick={(e) => {
             e.stopPropagation()
-            if (inPopout) closeExpandedCard()
-            onSelectUser?.(item.user_id)
+            openPerson(item.user_id, inPopout)
           }}
           className="shrink-0"
         >
@@ -462,7 +466,13 @@ function ScoopCard({
     return (
       <>
         {item.comment && (
-          <p className="text-[15px] leading-snug text-ink break-words">{item.comment}</p>
+          <p className="text-[15px] leading-snug text-ink break-words">
+            <TaggedWords
+              text={item.comment}
+              tags={item.check_in_mentions}
+              onSelectUser={(id) => openPerson(id, inPopout)}
+            />
+          </p>
         )}
         {details.length > 0 && (
           <p className="text-[13px] leading-snug text-muted">{details.join(' · ')}</p>
@@ -522,10 +532,7 @@ function ScoopCard({
         comments={comments}
         currentUserId={currentUserId}
         emptyText="No comments yet. Add the first note below."
-        onSelectUser={(id) => {
-          if (inPopout) closeExpandedCard()
-          onSelectUser?.(id)
-        }}
+        onSelectUser={(id) => openPerson(id, inPopout)}
         onPosted={() => {
           setShowComments(true)
           onUpdated?.()

@@ -4,6 +4,7 @@ import { getSmallPhotoUrl } from '../lib/imageUtils'
 import { formatRating } from '../lib/flavorBreakdown'
 import { FlavorList, RatingScoop } from './FlavorDisplay'
 import { formatStoreAddress } from '../lib/checkInPlace'
+import { TaggedWords } from './MentionTextBox'
 import VesselPicture from './VesselPicture'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
 import { formatScoopDate } from '../lib/scoopDate'
@@ -113,6 +114,7 @@ export default function PastScoopCard({
   canManage = false,
   deleting = false,
   onOpen,
+  onSelectUser,
   onEdit,
   onDelete,
   renderActions,
@@ -178,7 +180,13 @@ export default function PastScoopCard({
       )}
 
       {item.comment && (
-        <p className="text-[15px] leading-snug text-ink break-words">{item.comment}</p>
+        <p className="text-[15px] leading-snug text-ink break-words">
+          <TaggedWords
+            text={item.comment}
+            tags={item.check_in_mentions}
+            onSelectUser={onSelectUser}
+          />
+        </p>
       )}
 
       {formattedAddress && (
