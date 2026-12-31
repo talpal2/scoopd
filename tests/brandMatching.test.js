@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveCatalogBrandToMaker } from '../src/lib/brandMatching'
+import { getBrandOfShop, resolveCatalogBrandToMaker } from '../src/lib/brandMatching'
 
 const name = "Jeni's Splendid Ice Creams"
 const houston = { id: 'h', name, type: 'parlor', address: '375 W 19th St', city: 'Houston' }
@@ -44,5 +44,15 @@ describe('picking a store-bought brand', () => {
   it('says so when it can’t be saved, instead of using a shop', async () => {
     const supabase = makeDatabase([houston], { code: '23505' })
     await expect(resolveCatalogBrandToMaker({ entry: { name }, supabase })).rejects.toBeTruthy()
+  })
+})
+
+describe('the brand of a shop’s store-bought pints', () => {
+  it.each([
+    ['Van Leeuwen Ice Cream', 'Van Leeuwen'],
+    ['Salt and Straw', 'Salt & Straw'],
+    ["Joe's Tiny Creamery", "Joe's Tiny Creamery"],
+  ])('%s is %s', (shop, brand) => {
+    expect(getBrandOfShop({ name: shop }).name).toBe(brand)
   })
 })

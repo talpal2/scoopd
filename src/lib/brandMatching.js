@@ -98,6 +98,16 @@ export function filterCatalogAgainstMakers(
   })
 }
 
+/** The brand of a shop's store-bought pints, for resolveCatalogBrandToMaker. */
+export function getBrandOfShop(shop) {
+  const key = normalizeBrandKey(shop.name)
+  return (
+    PACKAGED_BRAND_CATALOG.find((entry) =>
+      [entry.name, ...(entry.aliases || [])].some((name) => normalizeBrandKey(name) === key)
+    ) || { name: shop.name }
+  )
+}
+
 /**
  * Resolves a catalog/suggestion brand entry into a canonical `public.makers` row:
  * 1. Prefers an existing canonical (non-branch) row in `makers` state.
