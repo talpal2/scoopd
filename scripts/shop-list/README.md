@@ -18,6 +18,10 @@ removing shops here never touches anyone's scoops, even when a shop closes.
   its website both match, so new branches join by themselves. Those are kept even if Overture calls them burger places,
   like Culver's. To add a chain, compare the number of shops found with how many it really has, and check that every shop
   with that name and website really is part of it. Then add it there, publish, and run the update.
+- `find-chains.js` makes chains from shops that aren't in one of those, without anyone checking: three or more shops at
+  different addresses with the same name and the same website, which has that name in it and is hardly used by others.
+  The update's page on GitHub lists them. If one is wrong, add its website or name to `NOT_CHAINS` in `corrections.js`,
+  publish, and run the update.
 - `add-chains.sql` adds the column for that to a database made before it existed.
 - `update.sql` replaces the table's contents, all or nothing. It stops and changes nothing when the new list looks
   wrong: under 30,000 shops, 15% smaller, 25% bigger, or more than a quarter of the shops gone.

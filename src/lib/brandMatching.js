@@ -149,15 +149,15 @@ export async function resolveCatalogBrandToMaker({
     .from('makers')
     .select('*')
     .ilike('name', `%${canonicalName}%`)
+    .is('lat', null)
     .limit(20)
 
   if (lookupError) throw lookupError
 
-  const matchingRows = (existingRows || []).filter((m) =>
-    candidateKeys.has(normalizeBrandKey(m?.name))
+  // Never one of the brand's shops: a pint saved there would count in that shop's rating
+  const dbCanonicalMatch = (existingRows || []).find(
+    (m) => candidateKeys.has(normalizeBrandKey(m?.name)) && isCanonicalBrandRow(m)
   )
-  const dbCanonicalMatch =
-    matchingRows.find(isCanonicalBrandRow) || matchingRows[0]
   if (dbCanonicalMatch) {
     return { maker: dbCanonicalMatch, created: false }
   }
@@ -181,13 +181,11 @@ export async function resolveCatalogBrandToMaker({
         .from('makers')
         .select('*')
         .ilike('name', canonicalName)
+        .is('lat', null)
         .limit(10)
 
-      if (!raceLookupError && racedRows?.length) {
-        const racedMatch =
-          racedRows.find(isCanonicalBrandRow) || racedRows[0]
-        return { maker: racedMatch, created: false }
-      }
+      const racedMatch = !raceLookupError && racedRows?.find(isCanonicalBrandRow)
+      if (racedMatch) return { maker: racedMatch, created: false }
     }
     throw insertError
   }
