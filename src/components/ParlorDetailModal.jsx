@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAll'
 import { getCheckInFlavorEntries, getFlavorSummary } from '../lib/flavorBreakdown'
-import { distanceMeters, hasValidCoords } from '../lib/geoDistance'
+import { hasValidCoords } from '../lib/geoDistance'
 import { getSmallPhotoUrl } from '../lib/imageUtils'
 import { geocodeLocationQuery } from '../lib/parlorSearch'
 import {
@@ -12,7 +12,7 @@ import {
   SCOOPD_AT_HOME_LABEL,
 } from '../lib/checkInPlace'
 import { useMyArea } from '../lib/useMyArea'
-import { loadChain } from '../lib/chainShops'
+import { loadChain, loadUnsavedChainShops } from '../lib/chainShops'
 import ChainShops from './ChainShops'
 import { RatingScoop } from './FlavorDisplay'
 import { ReportShopLink } from './ReportModal'
@@ -79,11 +79,12 @@ function getAverage(rows) {
 }
 
 /** "2 shops and at home" */
-function describePlaces(places) {
-  const shops = places.filter((place) => !place.isStoreBought).length
+function describePlaces(places, shopCount = 0) {
+  const logged = places.filter((place) => !place.isStoreBought).length
+  const shops = Math.max(logged, shopCount)
   const parts = [
-    shops > 0 && `${shops} ${shops === 1 ? 'shop' : 'shops'}`,
-    shops < places.length && 'at home',
+    shops > 0 && `${shops.toLocaleString('en-US')} ${shops === 1 ? 'shop' : 'shops'}`,
+    logged < places.length && 'at home',
   ].filter(Boolean)
   return parts.join(' and ')
 }
@@ -147,8 +148,10 @@ export default function ParlorDetailModal({
           : null,
   }))
 
-  // The chain this shop is part of, once confirmed: { chain, members }
+  // The chain this shop is part of, once confirmed: { chain, members, shopCount }
   const [chainInfo, setChainInfo] = useState(null)
+  // Its shops nobody has logged at, loaded when the Shops tab opens: { data, regions, error }
+  const [unsavedShops, setUnsavedShops] = useState(null)
   // Another shop of the chain was picked, so how this page was opened no longer matters
   const [hasPickedShop, setHasPickedShop] = useState(false)
   const openedFromAtHomeCheckIn = startedAtHome && !hasPickedShop
@@ -309,11 +312,9 @@ export default function ParlorDetailModal({
               foundChain.members.map((maker) => maker.id)
             )
             if (rowsError) throw rowsError
-            if (active) {
-              setAllGroupCheckIns(rows)
-              setChainInfo(foundChain)
-            }
+            if (active) setAllGroupCheckIns(rows)
           }
+          if (active) setChainInfo(foundChain)
         }
 
         if (active) {
@@ -352,40 +353,40 @@ export default function ParlorDetailModal({
     })
   }, [refreshKey, chainInfo, makerDetails.id])
 
-  // The shops and pints of the chain that have scoops: store-bought first, then the closest
+  // The shops and pints of the chain that have scoops
   const chainPlaces = useMemo(() => {
     if (!chainInfo) return []
     return chainInfo.members
       .map((maker) => {
         const rows = allGroupCheckIns.filter((row) => getMakerId(row) === maker.id)
-        const isStoreBought = maker.type === 'packaged_brand'
         return {
           maker,
-          isStoreBought,
-          title: isStoreBought ? 'At home' : maker.city || maker.name,
-          detail: isStoreBought ? 'Store-bought pints' : maker.address,
+          isStoreBought: maker.type === 'packaged_brand',
           count: rows.length,
           average: getAverage(rows),
-          meters:
-            here && !isStoreBought && hasValidCoords(maker.lat, maker.lng)
-              ? distanceMeters(here.lat, here.lng, maker.lat, maker.lng)
-              : null,
-          // A rough area is good enough for the order, but not for a number
-          showsDistance: Boolean(here) && !here.isRough,
         }
       })
       .filter((place) => place.count > 0)
-      .sort(
-        (a, b) =>
-          b.isStoreBought - a.isStoreBought ||
-          (a.meters ?? Infinity) - (b.meters ?? Infinity) ||
-          b.count - a.count
-      )
-  }, [chainInfo, allGroupCheckIns, here])
+  }, [chainInfo, allGroupCheckIns])
 
-  // With scoops nowhere else, the chain would only repeat this shop
-  const canShowChain = chainPlaces.some((place) => place.maker.id !== makerDetails.id)
+  // With no other shops, the chain would only repeat this one
+  const canShowChain =
+    chainInfo?.shopCount > 1 || chainPlaces.some((place) => place.maker.id !== makerDetails.id)
   const showsChain = canShowChain && isWholeChain
+
+  const needsUnsavedShops = showsChain && tab === 'shops' && !unsavedShops
+  useEffect(() => {
+    if (!needsUnsavedShops) return undefined
+    let active = true
+    loadUnsavedChainShops(chainInfo)
+      .catch((error) => ({ data: null, regions: {}, error }))
+      .then((loaded) => {
+        if (active) setUnsavedShops(loaded)
+      })
+    return () => {
+      active = false
+    }
+  }, [needsUnsavedShops, chainInfo])
 
   const parlorCheckIns = useMemo(() => {
     if (showsChain || !chainInfo) return allGroupCheckIns
@@ -631,7 +632,7 @@ export default function ParlorDetailModal({
                   className="-mb-1 flex items-start gap-1.5 py-1.5 text-left text-sm font-semibold text-berry hover:text-pink-800"
                 >
                   <Store className="mt-0.5 w-4 h-4 shrink-0" />
-                  <span>{describePlaces(chainPlaces)}</span>
+                  <span>{describePlaces(chainPlaces, chainInfo.shopCount)}</span>
                 </button>
               ) : shouldShowMap ? (
                 <button
@@ -761,6 +762,10 @@ export default function ParlorDetailModal({
             ) : tab === 'shops' ? (
               <ChainShops
                 places={chainPlaces}
+                members={chainInfo.members}
+                unsavedShops={unsavedShops}
+                here={here}
+                openedShop={makerDetails}
                 formatAverage={formatRatingValue}
                 onPick={pickShop}
               />

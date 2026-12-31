@@ -1,4 +1,5 @@
 import { formatDistance } from './distanceUnits'
+import { fetchAllRows } from './fetchAll'
 import { distanceMeters } from './geoDistance'
 import { getIceCreamLabel } from './iceCreamFilter'
 import { getSimilarityScore } from './makerMatching'
@@ -91,6 +92,34 @@ export async function findChainListings(chainId, shops) {
   }
   const rows = (await Promise.all(requests)).flatMap((found) => found || [])
   return rows.map((row) => ({ ...row, address: row.street, country: COUNTRY }))
+}
+
+/** How many listings a checked chain has, or 0 if the database didn't answer. */
+export async function countChainListings(chainId) {
+  const { count, error } = await supabase
+    .from('shop_directory')
+    .select('id', { count: 'exact', head: true })
+    .eq('chain', chainId)
+    .abortSignal(AbortSignal.timeout(TIMEOUT_MS))
+  return error ? 0 : count || 0
+}
+
+/**
+ * Every listing of a checked chain, as { data, error }. Dairy Queen has thousands, so
+ * only load this for someone who wants to see the chain's shops.
+ */
+export async function loadChainListings(chainId) {
+  const { data, error } = await fetchAllRows(() =>
+    supabase
+      .from('shop_directory')
+      .select('id, name, street, city, state, lat, lng')
+      .eq('chain', chainId)
+      .order('id')
+  )
+  return {
+    data: data && data.map((row) => ({ ...row, address: row.street, country: COUNTRY })),
+    error,
+  }
 }
 
 /** Same format as the map's results, so both can go in one list. */

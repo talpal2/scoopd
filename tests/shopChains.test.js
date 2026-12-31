@@ -29,7 +29,7 @@ vi.mock('../src/lib/supabase', () => ({
     },
   },
 }))
-const { loadChain } = await import('../src/lib/chainShops')
+const { loadChain, loadUnsavedChainShops } = await import('../src/lib/chainShops')
 
 const shop = (id, name, city, address, lat, lng) => ({ id, name, city, address, lat, lng, type: 'parlor' })
 const brand = (id, name) => ({ id, name, type: 'packaged_brand' })
@@ -78,6 +78,25 @@ describe('which shops are grouped as a chain', () => {
     db.makers = [raleigh]
     db.listings = [listing('jenis', houston), listing('jenis', raleigh)]
     expect(idsOf(await loadChain({ ...houston, id: undefined }))).toEqual(['r'])
+  })
+})
+
+describe('the shops of a chain nobody has logged at', () => {
+  afterEach(() => Object.assign(db, { makers: [], listings: [], isDown: false }))
+  const westheimer = shop('w', "Jeni's Splendid Ice Creams", 'Houston', '1 Westheimer Rd', 29.742, -95.39)
+
+  it('leaves out the ones already saved', async () => {
+    db.listings = [listing('jenis', houston), listing('jenis', westheimer)]
+    const { data } = await loadUnsavedChainShops({ chain: { id: 'jenis' }, members: [houston, pints] })
+    expect(data.map((found) => found.address)).toEqual(['1 Westheimer Rd'])
+    expect(data[0].id).toBeUndefined()
+  })
+
+  it('says so when the shop list doesn’t answer', async () => {
+    db.isDown = true
+    const { data, error } = await loadUnsavedChainShops({ chain: { id: 'jenis' }, members: [houston] })
+    expect(data).toBeNull()
+    expect(error).toBeTruthy()
   })
 })
 
