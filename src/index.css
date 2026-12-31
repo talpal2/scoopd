@@ -26,6 +26,18 @@
     background-repeat: no-repeat;
     background-size: 1rem;
   }
+  /* The see-through box over the words of a comment (ScoopComments). iPhones add 3px on
+     each side inside a textarea, so it is that much wider there to line up. */
+  .comment-input {
+    left: 0;
+    width: 100%;
+  }
+  @supports (-webkit-touch-callout: none) {
+    .comment-input {
+      left: -3px;
+      width: calc(100% + 6px);
+    }
+  }
   .field-label {
     @apply block text-sm font-semibold text-ink;
   }
