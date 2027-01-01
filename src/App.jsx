@@ -17,6 +17,7 @@ import ProfileSettingsMenu from './components/ProfileSettingsMenu'
 import PullToRefresh from './components/PullToRefresh'
 import NotificationPrompt from './components/NotificationPrompt'
 import GettingStartedCard from './components/GettingStartedCard'
+import HomeScreenModal from './components/HomeScreenModal'
 import WalkthroughTour, { TOUR_STOPS, WalkthroughWelcome } from './components/WalkthroughTour'
 import { useWalkthrough } from './lib/useWalkthrough'
 import { useWantToScoopList, WantToScoopProvider } from './lib/useWantToScoop'
@@ -225,10 +226,13 @@ export default function App() {
     showWelcome,
     showChecklist,
     nameSaved,
+    homeScreenAdded,
     markTourSeen,
     closeChecklist,
     markNameSaved,
+    markHomeScreenAdded,
   } = useWalkthrough(session?.user)
+  const [showHomeScreenGuide, setShowHomeScreenGuide] = useState(false)
   // The tour stop being shown, or null when the tour is closed
   const [tourStop, setTourStop] = useState(null)
   // New members get the welcome message first, and the notification question at a later open
@@ -1421,6 +1425,12 @@ export default function App() {
       done: followingIds.some((id) => id !== CREATOR_ID),
       onOpen: openFriends,
     },
+    {
+      label: "Add Scoop'd! to your Home Screen",
+      hint: 'One tap and it opens like an app',
+      done: homeScreenAdded,
+      onOpen: () => setShowHomeScreenGuide(true),
+    },
   ]
 
   return (
@@ -1808,6 +1818,16 @@ export default function App() {
         />
       )}
 
+      {showHomeScreenGuide && (
+        <HomeScreenModal
+          onAdded={() => {
+            markHomeScreenAdded()
+            setShowHomeScreenGuide(false)
+          }}
+          onClose={() => setShowHomeScreenGuide(false)}
+        />
+      )}
+
       {phoneNotifications.shouldAsk &&
         walkthroughSettled &&
         !showWelcome &&
@@ -1815,6 +1835,7 @@ export default function App() {
         tourStop === null &&
         !openedScoop &&
         !showLogModal &&
+        !showHomeScreenGuide &&
         !editingCheckIn &&
         !selectedCheckInForParlor && <NotificationPrompt phoneNotifications={phoneNotifications} />}
 
