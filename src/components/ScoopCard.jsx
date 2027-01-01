@@ -4,6 +4,7 @@ import { getCheckInStyles, getFlavorSummary, getStyleLabel } from '../lib/flavor
 import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from '../lib/checkInPlace'
 import { ExtrasLine, FlavorList, RatingPill } from './FlavorDisplay'
 import { getExtras } from '../lib/extras'
+import MemberMenu from './MemberMenu'
 import VesselPicture from './VesselPicture'
 import ScoopReactionButton from './ScoopReactionButton'
 import ScoopReactionsModal from './ScoopReactionsModal'
@@ -552,7 +553,16 @@ function ScoopCard({
   }
 
   function renderOverflowMenu(location = 'card') {
-    if (!isOwner) return null
+    if (!isOwner) {
+      return currentUserId ? (
+        <MemberMenu
+          member={{ id: item.user_id, username: item.profiles?.username }}
+          checkInId={item.id}
+          label="Scoop options"
+          className="-mr-2 -mt-1.5"
+        />
+      ) : null
+    }
     const isOpen = menuLocation === location
     const ref = location === 'modal' ? modalMenuRef : cardMenuRef
 

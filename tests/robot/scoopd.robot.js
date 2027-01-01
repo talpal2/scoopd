@@ -178,3 +178,33 @@ test('looks up a shop by name in Shops', async ({ page, robot }) => {
     await expect(shopPage(page, name)).toBeVisible()
   })
 })
+
+test('reports a scoop, blocks someone and unblocks them', async ({ page }) => {
+  await logInToApp(page)
+  await button(page, 'Everyone').click()
+  const cards = page.getByRole('article').filter({ hasText: 'Pistachio Pia' })
+  const dialog = page.getByRole('dialog')
+
+  await cards.first().getByRole('button', { name: 'Scoop options' }).click()
+  await button(page, 'Report scoop').click()
+  await button(dialog, 'Spam or fake').click()
+  await tap(button(dialog, 'Send report'))
+  await expect(dialog).toContainText('Thank you!')
+
+  await tap(button(dialog, 'Block them'))
+  await expect(dialog).toContainText('Block @pistachio_pia?')
+  await tap(button(dialog, 'Block'))
+  await expect(cards).toHaveCount(0)
+
+  await tap(button(page, 'Profile'))
+  await tap(button(page, 'Settings'))
+  // Only for admins
+  await expect(button(page, 'Reported content')).toHaveCount(0)
+  await tap(button(page, 'Blocked people'))
+  await tap(button(dialog, 'Unblock'))
+  await expect(dialog).toContainText('You haven’t blocked anyone')
+  await tap(button(dialog, 'Close'))
+
+  await tap(button(page, 'Feed'))
+  await expect(cards.first()).toBeVisible()
+})

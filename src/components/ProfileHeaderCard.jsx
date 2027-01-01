@@ -4,6 +4,7 @@ import { formatBirthday, parseBirthday, saveBirthday } from '../lib/birthday'
 import { compressScoopImage, PHOTO_CACHE_SECONDS, removeUnusedPhoto } from '../lib/imageUtils'
 import { Camera, Check, UserCheck, UserPlus, X } from 'lucide-react'
 import BirthdayPicker from './BirthdayPicker'
+import MemberMenu from './MemberMenu'
 import ProfilePicture from './ProfilePicture'
 
 const BIO_MAX_LENGTH = 150
@@ -244,26 +245,34 @@ export default function ProfileHeaderCard({
             </button>
           )
         ) : (
-          <button
-            type="button"
-            disabled={followBusy}
-            onClick={handleToggleFollow}
-            className={`px-4 py-2 rounded-full text-sm font-semibold flex items-center gap-1.5 shrink-0 transition disabled:opacity-50 ${
-              isFollowingViewedUser
-                ? 'bg-blush text-berry hover:bg-pink-100'
-                : 'bg-pink-600 text-white hover:bg-pink-700'
-            }`}
-          >
-            {isFollowingViewedUser ? (
-              <>
-                <UserCheck className="w-3.5 h-3.5" /> Following
-              </>
-            ) : (
-              <>
-                <UserPlus className="w-3.5 h-3.5" /> Follow
-              </>
-            )}
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              disabled={followBusy}
+              onClick={handleToggleFollow}
+              className={`px-4 py-2 rounded-full text-sm font-semibold flex items-center gap-1.5 shrink-0 transition disabled:opacity-50 ${
+                isFollowingViewedUser
+                  ? 'bg-blush text-berry hover:bg-pink-100'
+                  : 'bg-pink-600 text-white hover:bg-pink-700'
+              }`}
+            >
+              {isFollowingViewedUser ? (
+                <>
+                  <UserCheck className="w-3.5 h-3.5" /> Following
+                </>
+              ) : (
+                <>
+                  <UserPlus className="w-3.5 h-3.5" /> Follow
+                </>
+              )}
+            </button>
+            <MemberMenu
+              member={{ id: userId, username: profile?.username }}
+              label="Profile options"
+              canDeleteAccount
+              className="-mr-2"
+            />
+          </div>
         )}
       </div>
 

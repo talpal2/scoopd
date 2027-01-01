@@ -18,6 +18,7 @@ async function ok(request) {
 async function cleanUp({ db, id }) {
   await ok(db.from('check_ins').delete().eq('user_id', id))
   await ok(db.from('want_to_scoop').delete().eq('user_id', id))
+  await ok(db.from('blocks').delete().eq('blocker_id', id))
 }
 
 /** Saves a scoop straight to the practice database, for tests about something else. */
