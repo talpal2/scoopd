@@ -548,6 +548,7 @@ function ScoopCard({
           setShowComments(true)
           onUpdated?.()
         }}
+        onReacted={onUpdated}
       />
     )
   }

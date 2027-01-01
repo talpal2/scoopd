@@ -36,6 +36,28 @@ export async function addScoop({ db, id }, flavorName) {
   await ok(db.from('check_ins').insert({ user_id: id, flavor_id: flavor.id, rating: 4 }))
 }
 
+/** Comments on the newest scoop of `owner`, straight into the practice database. */
+export async function addComment(member, owner, body) {
+  const [scoop] = await ok(
+    member.db
+      .from('check_ins')
+      .select('id')
+      .eq('user_id', owner.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+  )
+  return ok(
+    member.db
+      .from('comments')
+      .insert({ checkin_id: scoop.id, user_id: member.id, body })
+      .select('id')
+      .single()
+  )
+}
+
+export const giveCommentScoop = ({ db, id }, comment) =>
+  ok(db.from('comment_reactions').insert({ comment_id: comment.id, user_id: id }))
+
 /** What is really saved, whatever the screen says. */
 export const savedScoops = ({ db, id }) =>
   ok(db.from('check_ins').select('rating, comment, flavors(name)').eq('user_id', id))
@@ -43,6 +65,8 @@ export const savedDays = ({ db, id }) =>
   ok(db.from('check_ins').select('had_on, had_time').eq('user_id', id))
 export const savedWants = ({ db, id }) =>
   ok(db.from('want_to_scoop').select('shop_name').eq('user_id', id))
+export const savedCommentScoops = ({ db }, comment) =>
+  ok(db.from('comment_reactions').select('user_id').eq('comment_id', comment.id))
 export const savedBlocks = ({ db, id }) =>
   ok(db.from('blocks').select('blocked_id').eq('blocker_id', id))
 

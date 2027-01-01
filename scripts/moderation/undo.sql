@@ -8,7 +8,7 @@ declare
   t text;
 begin
   foreach t in array array['profiles', 'check_ins', 'comments', 'reactions', 'user_badges',
-    'want_to_scoop', 'check_in_tags', 'check_in_mentions', 'comment_tags', 'follows']
+    'want_to_scoop', 'check_in_tags', 'check_in_mentions', 'comment_tags', 'comment_reactions', 'follows']
   loop
     execute format('drop policy if exists "Hide blocked members" on public.%I', t);
   end loop;

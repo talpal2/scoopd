@@ -1,11 +1,14 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Send } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { loadMutualFollowers } from '../lib/checkinTags'
 import MemberMenu from './MemberMenu'
 import MentionTextBox, { TaggedWords } from './MentionTextBox'
+import ScoopReactionButton from './ScoopReactionButton'
+import ScoopReactionsModal from './ScoopReactionsModal'
 
-/** The comments on a scoop, with tagged people as links, and the box to add one. */
+/** The comments on a scoop, with tagged people as links, a Scoop! for each, and the box to add one. */
 export default function ScoopComments({
   checkInId,
   comments,
@@ -13,13 +16,16 @@ export default function ScoopComments({
   emptyText,
   onSelectUser,
   onPosted,
+  onReacted,
 }) {
+  const [reactionsTarget, setReactionsTarget] = useState(null) // The comment whose Scoops are listed
+
   return (
     <div onClick={(e) => e.stopPropagation()} className="space-y-2.5 border-t border-line pt-3">
       {comments.length === 0 ? (
         <p className="text-sm text-muted">{emptyText}</p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="space-y-3">
           {comments.map((c) => (
             <li key={c.id} className="flex items-start gap-1 text-sm leading-snug text-ink">
               <div className="min-w-0 flex-1 break-words">
@@ -32,7 +38,13 @@ export default function ScoopComments({
                 </button>{' '}
                 <TaggedWords text={c.body} tags={c.comment_tags} onSelectUser={onSelectUser} />
               </div>
-              {currentUserId && c.user_id !== currentUserId && (
+              <CommentScoop
+                comment={c}
+                currentUserId={currentUserId}
+                onReacted={onReacted}
+                onShowPeople={() => setReactionsTarget(c)}
+              />
+              {currentUserId && c.user_id !== currentUserId ? (
                 <MemberMenu
                   member={{ id: c.user_id, username: c.profiles?.username }}
                   commentId={c.id}
@@ -40,6 +52,9 @@ export default function ScoopComments({
                   opensUp
                   className="-my-2 -mr-2"
                 />
+              ) : (
+                // As wide as the dots, so every Scoop! lines up
+                <span className="w-7 shrink-0" />
               )}
             </li>
           ))}
@@ -49,7 +64,75 @@ export default function ScoopComments({
       {currentUserId && (
         <CommentBox checkInId={checkInId} currentUserId={currentUserId} onPosted={onPosted} />
       )}
+
+      {/* Outside the page's own markup, because it can open from the popped-out card */}
+      {reactionsTarget &&
+        createPortal(
+          <ScoopReactionsModal
+            commentId={reactionsTarget.id}
+            scoopTitle={`@${reactionsTarget.profiles?.username || 'scooper'}: ${reactionsTarget.body}`}
+            onClose={() => setReactionsTarget(null)}
+            onSelectUser={onSelectUser}
+          />,
+          document.body
+        )}
     </div>
+  )
+}
+
+function CommentScoop({ comment, currentUserId, onReacted, onShowPeople }) {
+  const [reacting, setReacting] = useState(false)
+
+  // Shows your tap right away, then what the database says
+  const [reactions, setReactions] = useState(comment.comment_reactions || [])
+  useEffect(() => {
+    setReactions(comment.comment_reactions || [])
+  }, [comment.comment_reactions])
+
+  const hasScooped = Boolean(currentUserId) && reactions.some((r) => r.user_id === currentUserId)
+
+  async function handleToggle() {
+    if (!currentUserId || reacting) return
+    setReacting(true)
+    const previousReactions = reactions
+    setReactions(
+      hasScooped
+        ? reactions.filter((r) => r.user_id !== currentUserId)
+        : [...reactions, { user_id: currentUserId }]
+    )
+    try {
+      const { error } = hasScooped
+        ? await supabase
+            .from('comment_reactions')
+            .delete()
+            .eq('comment_id', comment.id)
+            .eq('user_id', currentUserId)
+        : await supabase
+            .from('comment_reactions')
+            .insert({ comment_id: comment.id, user_id: currentUserId })
+      if (error) {
+        setReactions(previousReactions)
+        return
+      }
+      onReacted?.()
+    } catch {
+      setReactions(previousReactions)
+    } finally {
+      setReacting(false)
+    }
+  }
+
+  return (
+    <ScoopReactionButton
+      small
+      count={reactions.length}
+      hasScooped={hasScooped}
+      disabled={reacting || !currentUserId}
+      onToggle={handleToggle}
+      onShowPeople={onShowPeople}
+      // Room for a number, so the scoopers line up with and without one
+      className="-my-1.5 min-w-13"
+    />
   )
 }
 
