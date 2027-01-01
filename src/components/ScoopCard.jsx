@@ -2,11 +2,13 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getCheckInStyles, getFlavorSummary, getStyleLabel } from '../lib/flavorBreakdown'
 import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from '../lib/checkInPlace'
-import { FlavorList, RatingPill } from './FlavorDisplay'
+import { ExtrasLine, FlavorList, RatingPill } from './FlavorDisplay'
+import { getExtras } from '../lib/extras'
 import VesselPicture from './VesselPicture'
 import ScoopReactionButton from './ScoopReactionButton'
 import ScoopReactionsModal from './ScoopReactionsModal'
 import ScoopComments from './ScoopComments'
+import { TaggedWords } from './MentionTextBox'
 import { ScoopBookmark } from './WantToScoopBookmark'
 import { getCheckInTags } from '../lib/checkinTags'
 import { removeUnusedPhoto } from '../lib/imageUtils'
@@ -313,14 +315,18 @@ function ScoopCard({
     }
   }
 
+  function openPerson(id, inPopout) {
+    if (inPopout) closeExpandedCard()
+    onSelectUser?.(id)
+  }
+
   function renderPersonButton(id, name, inPopout) {
     return (
       <button
         type="button"
         onClick={(e) => {
           e.stopPropagation()
-          if (inPopout) closeExpandedCard()
-          onSelectUser?.(id)
+          openPerson(id, inPopout)
         }}
         className="font-semibold text-ink hover:underline"
       >
@@ -341,8 +347,7 @@ function ScoopCard({
           aria-hidden="true"
           onClick={(e) => {
             e.stopPropagation()
-            if (inPopout) closeExpandedCard()
-            onSelectUser?.(item.user_id)
+            openPerson(item.user_id, inPopout)
           }}
           className="shrink-0"
         >
@@ -405,13 +410,17 @@ function ScoopCard({
 
   // The flavors, then the photo with the score on it, or a drawing of the vessel when there's no photo
   function renderScoop({ inPopout = false } = {}) {
+    const extras = getExtras(item)
     const flavorList = (
-      <FlavorList
-        flavors={flavors}
-        ratedSeparately={ratedSeparately}
-        showAll={inPopout}
-        showStyles={inPopout && hasVariousStyles}
-      />
+      <div className="space-y-1">
+        <FlavorList
+          flavors={flavors}
+          ratedSeparately={ratedSeparately}
+          showAll={inPopout}
+          showStyles={inPopout && hasVariousStyles}
+        />
+        <ExtrasLine extras={extras} />
+      </div>
     )
 
     if (!item.photo_url) {
@@ -421,7 +430,12 @@ function ScoopCard({
             {flavorList}
             <RatingPill rating={overallRating} isAverage={ratedSeparately} />
           </div>
-          <VesselPicture vessel={item.vessel} flavors={flavors} className="w-[53px]" />
+          <VesselPicture
+            vessel={item.vessel}
+            flavors={flavors}
+            extras={extras}
+            className="w-[53px]"
+          />
         </div>
       )
     }
@@ -462,7 +476,13 @@ function ScoopCard({
     return (
       <>
         {item.comment && (
-          <p className="text-[15px] leading-snug text-ink break-words">{item.comment}</p>
+          <p className="text-[15px] leading-snug text-ink break-words">
+            <TaggedWords
+              text={item.comment}
+              tags={item.check_in_mentions}
+              onSelectUser={(id) => openPerson(id, inPopout)}
+            />
+          </p>
         )}
         {details.length > 0 && (
           <p className="text-[13px] leading-snug text-muted">{details.join(' · ')}</p>
@@ -522,10 +542,7 @@ function ScoopCard({
         comments={comments}
         currentUserId={currentUserId}
         emptyText="No comments yet. Add the first note below."
-        onSelectUser={(id) => {
-          if (inPopout) closeExpandedCard()
-          onSelectUser?.(id)
-        }}
+        onSelectUser={(id) => openPerson(id, inPopout)}
         onPosted={() => {
           setShowComments(true)
           onUpdated?.()

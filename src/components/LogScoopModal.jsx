@@ -32,10 +32,12 @@ import {
 } from '../lib/brandMatching'
 import { getWhenHad, getWhenHadColumns, getWhenHadError } from '../lib/scoopDate'
 import { addTypedNote } from '../lib/tastingNotes'
+import { withExtras } from '../lib/extras'
 import { getSuggestedStyle } from '../lib/milkshake'
 import { useMilkshake } from '../lib/useMilkshake'
 import { useWantToScoop } from '../lib/useWantToScoop'
 import { MilkshakeSwitch, RatingModePicker } from './MilkshakeRating'
+import ExtrasPicker from './ExtrasPicker'
 import WhenHadPicker from './WhenHadPicker'
 import {
   ADDRESS_REQUIRED_MESSAGE,
@@ -64,6 +66,7 @@ import {
   getAverageOfFlavors,
   sanitizeRating,
 } from './ScoopModalShared'
+import MentionTextBox from './MentionTextBox'
 
 function createFlavorEntry(overrides = {}) {
   return {
@@ -149,6 +152,7 @@ export default function LogScoopModal({
   const [vessel, setVessel] = useState(() =>
     initialAtHome ? getDefaultAtHomeVessel() : VESSELS[0] || ''
   )
+  const [extras, setExtras] = useState([])
   const [selectedNotes, setSelectedNotes] = useState([])
   const [typedNote, setTypedNote] = useState('')
   const [comment, setComment] = useState('')
@@ -1453,7 +1457,7 @@ export default function LogScoopModal({
             ...baseCheckInPayload,
             flavor_id: resolvedItems[0].flavor_id,
             rating: snappedAvg,
-            flavor_breakdown: { mode: 'individual', items: resolvedItems },
+            flavor_breakdown: withExtras({ mode: 'individual', items: resolvedItems }, extras),
           })
           .select('id')
           .single()
@@ -1470,17 +1474,20 @@ export default function LogScoopModal({
             ...baseCheckInPayload,
             flavor_id: flavorId,
             rating: safeComboRating,
-            flavor_breakdown: {
-              mode: 'combo',
-              items: [
-                {
-                  flavor_id: flavorId,
-                  name: comboName,
-                  base_style: flavors[0].baseStyle,
-                  rating: safeComboRating,
-                },
-              ],
-            },
+            flavor_breakdown: withExtras(
+              {
+                mode: 'combo',
+                items: [
+                  {
+                    flavor_id: flavorId,
+                    name: comboName,
+                    base_style: flavors[0].baseStyle,
+                    rating: safeComboRating,
+                  },
+                ],
+              },
+              extras
+            ),
           })
           .select('id')
           .single()
@@ -1497,17 +1504,20 @@ export default function LogScoopModal({
             ...baseCheckInPayload,
             flavor_id: flavorId,
             rating: safeSingleRating,
-            flavor_breakdown: {
-              mode: 'single',
-              items: [
-                {
-                  flavor_id: flavorId,
-                  name: singleName,
-                  base_style: flavors[0].baseStyle,
-                  rating: safeSingleRating,
-                },
-              ],
-            },
+            flavor_breakdown: withExtras(
+              {
+                mode: 'single',
+                items: [
+                  {
+                    flavor_id: flavorId,
+                    name: singleName,
+                    base_style: flavors[0].baseStyle,
+                    rating: safeSingleRating,
+                  },
+                ],
+              },
+              extras
+            ),
           })
           .select('id')
           .single()
@@ -1931,6 +1941,8 @@ export default function LogScoopModal({
         </div>
       </div>
 
+      <ExtrasPicker extras={extras} onChange={setExtras} />
+
       <TastingNotesPicker
         flavorNames={flavors.map((entry) => entry.name)}
         selectedNotes={selectedNotes}
@@ -1950,20 +1962,25 @@ export default function LogScoopModal({
         <label className="field-label mb-1.5">
           Comment <span className="text-muted font-normal">(optional)</span>
         </label>
-        <textarea
-          rows={2}
-          placeholder="How did it taste?"
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-          className="field"
-        />
+        <div className="relative">
+          <MentionTextBox
+            value={comment}
+            onChange={setComment}
+            people={mutualCandidates}
+            label="Comment"
+            placeholder="How did it taste? Type @ to mention a friend"
+            boxClassName="rounded-2xl"
+            textClassName="min-h-17 py-2.5"
+          />
+        </div>
       </div>
 
       <PhotoUploadRow
         photoFile={photoFile}
         onSelectFile={setPhotoFile}
+        onRemovePhoto={() => setPhotoFile(null)}
         rightMeta={
-          <span className="text-[13px] text-muted flex items-center gap-1 max-w-[45%]">
+          <span className="text-[13px] text-muted flex min-w-0 max-w-full items-center gap-1">
             {isAtHome ? (
               <>
                 <Home className="w-3.5 h-3.5 shrink-0" />

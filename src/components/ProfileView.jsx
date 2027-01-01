@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAll'
 import { loadFollowLists } from '../lib/followLists'
+import { describeExtras, getExtras } from '../lib/extras'
 import {
   readOpenedProfile,
   readSavedCopy,
@@ -364,6 +365,7 @@ export default function ProfileView({
             .select(`
               *,
               check_in_tags (tagged_user_id),
+              check_in_mentions (tagged_user_id, username),
               flavors (
                 name,
                 base_style,
@@ -615,6 +617,7 @@ export default function ProfileView({
       const haystack = [
         item.flavors?.name,
         ...breakdownNames,
+        describeExtras(getExtras(item)),
         item.flavors?.makers?.name,
         item.flavors?.makers?.address,
         item.flavors?.makers?.city,
@@ -921,6 +924,7 @@ export default function ProfileView({
                           canManage={isOwnProfile}
                           deleting={deletingId === item.id}
                           onOpen={() => handleOpenScoop(item)}
+                          onSelectUser={onSelectUser}
                           onEdit={() => setEditingScoop(item)}
                           onDelete={() => handleDeleteScoop(item.id)}
                         />
@@ -1209,6 +1213,7 @@ export default function ProfileView({
                     canManage={isOwnProfile}
                     deleting={deletingId === item.id}
                     onOpen={() => handleOpenScoop(item)}
+                    onSelectUser={onSelectUser}
                     onEdit={() => setEditingScoop(item)}
                     onDelete={() => handleDeleteScoop(item.id)}
                     renderActions={() => (
@@ -1252,6 +1257,10 @@ export default function ProfileView({
           deletingId={deletingId}
           onClose={closeFavorite}
           onOpen={handleOpenScoop}
+          onSelectUser={(id) => {
+            closeFavorite()
+            onSelectUser?.(id)
+          }}
           onEdit={setEditingScoop}
           onDelete={handleDeleteScoop}
         />

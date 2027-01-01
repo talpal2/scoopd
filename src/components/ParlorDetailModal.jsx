@@ -14,11 +14,13 @@ import {
 import { useMyArea } from '../lib/useMyArea'
 import { loadChain, loadUnsavedChainShops } from '../lib/chainShops'
 import ChainShops from './ChainShops'
-import { RatingScoop } from './FlavorDisplay'
+import { ExtrasLine, RatingScoop } from './FlavorDisplay'
+import { getExtras } from '../lib/extras'
 import { ReportShopLink } from './ReportModal'
 import ShopLocation from './ShopLocation'
 import ShopMapLinks from './ShopMapLinks'
 import ShopPhotos from './ShopPhotos'
+import { TaggedWords } from './MentionTextBox'
 import VesselPicture from './VesselPicture'
 import { ShopBookmark } from './WantToScoopBookmark'
 import { ChevronRight, Home, Loader2, MapPin, Plus, Store, X } from 'lucide-react'
@@ -31,6 +33,7 @@ const SCOOPS_SHOWN = 10
 const SHOP_CHECK_IN_SELECT = `
   *,
   profiles (username, display_name, avatar_url),
+  check_in_mentions (tagged_user_id, username),
   flavors!inner (
     id,
     name,
@@ -551,6 +554,12 @@ export default function ParlorDetailModal({
     return maker.city ? `in ${maker.city}` : 'at 1 shop'
   }
 
+  function openPerson(id) {
+    if (!onSelectUser || !id) return
+    onClose()
+    onSelectUser(id)
+  }
+
   function handleRowClick(e, row) {
     if (e.target.closest('button, a')) return
     onOpenCheckIn?.(row)
@@ -861,6 +870,7 @@ export default function ParlorDetailModal({
                     const labelText = ratedSeparately
                       ? flavors.map((f) => `${f.name} (${Number(f.rating).toFixed(1)})`).join(', ')
                       : title
+                    const extras = getExtras(row)
                     const rowRating = getRowRatingValue(row)
                     const personName =
                       row.profiles?.display_name?.trim() ||
@@ -891,6 +901,7 @@ export default function ParlorDetailModal({
                             <VesselPicture
                               vessel={row.vessel}
                               flavors={flavors}
+                              extras={extras}
                               className="h-12 w-12"
                             />
                           </div>
@@ -899,15 +910,11 @@ export default function ParlorDetailModal({
                           <p className="text-[15px] font-semibold leading-snug text-ink break-words">
                             {labelText}
                           </p>
+                          <ExtrasLine extras={extras} className="text-sm" />
                           <p className="text-[13px] text-muted">
                             <button
                               type="button"
-                              onClick={() => {
-                                if (onSelectUser && row.user_id) {
-                                  onClose()
-                                  onSelectUser(row.user_id)
-                                }
-                              }}
+                              onClick={() => openPerson(row.user_id)}
                               className="text-left font-medium text-ink hover:text-berry"
                             >
                               {personName}
@@ -915,7 +922,13 @@ export default function ParlorDetailModal({
                             {details.length > 0 && ` · ${details.join(' · ')}`}
                           </p>
                           {row.comment && (
-                            <p className="mt-0.5 text-sm text-ink break-words">{row.comment}</p>
+                            <p className="mt-0.5 text-sm text-ink break-words">
+                              <TaggedWords
+                                text={row.comment}
+                                tags={row.check_in_mentions}
+                                onSelectUser={openPerson}
+                              />
+                            </p>
                           )}
                         </div>
                         <span className="flex shrink-0 items-center gap-1.5 text-[15px] font-bold tabular-nums text-ink">

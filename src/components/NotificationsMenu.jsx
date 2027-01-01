@@ -11,7 +11,7 @@ import {
 } from '../lib/notificationMarks'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
 
-// Newest follows, reactions, comments, tags in scoops and tags in comments loaded, each
+// Newest follows, reactions, comments, and each kind of tag loaded, each
 const MAX_PER_TYPE = 100
 const REFRESH_INTERVAL_MS = 60 * 1000
 
@@ -243,7 +243,7 @@ export default function NotificationsMenu({
       const since = marksRef.current.clearedAt
       const onlyUncleared = (query) => (since ? query.gt('created_at', since) : query)
 
-      const [followsRes, reactionsRes, commentsRes, tagsRes, commentTagsRes] = await Promise.all([
+      const [followsRes, reactionsRes, commentsRes, tagsRes, commentTagsRes, mentionsRes] = await Promise.all([
         onlyUncleared(
           supabase
             .from('follows')
@@ -293,8 +293,26 @@ export default function NotificationsMenu({
         )
           .order('created_at', { ascending: false })
           .limit(MAX_PER_TYPE),
+        // In the scoop's own comment
+        onlyUncleared(
+          supabase
+            .from('check_in_mentions')
+            .select(
+              'id, checkin_id, created_at, check_ins!inner(user_id, comment, flavor_breakdown, flavors(name))'
+            )
+            .eq('tagged_user_id', userId)
+        )
+          .order('created_at', { ascending: false })
+          .limit(MAX_PER_TYPE),
       ])
-      const loaded = [followsRes, reactionsRes, commentsRes, tagsRes, commentTagsRes]
+      const loaded = [
+        followsRes,
+        reactionsRes,
+        commentsRes,
+        tagsRes,
+        commentTagsRes,
+        mentionsRes,
+      ]
 
       // Keep the current list if any part failed, rather than showing it half empty
       if (loaded.some((res) => res.error)) return
@@ -309,7 +327,7 @@ export default function NotificationsMenu({
       for (const c of commentsRes.data || []) {
         if (c.user_id) actorIds.add(c.user_id)
       }
-      for (const t of tagsRes.data || []) {
+      for (const t of [...(tagsRes.data || []), ...(mentionsRes.data || [])]) {
         if (t.check_ins?.user_id) actorIds.add(t.check_ins.user_id)
       }
       for (const t of commentTagsRes.data || []) {
@@ -370,7 +388,24 @@ export default function NotificationsMenu({
         })
       }
 
+      const mentionedIn = new Set()
+      for (const m of mentionsRes.data || []) {
+        mentionedIn.add(m.checkin_id)
+        const name = profileMap.get(m.check_ins?.user_id) || 'Someone'
+        const scoopLabel = getScoopLabel(m.check_ins, '')
+        next.push({
+          id: `mention-${m.id}`,
+          type: 'tag',
+          actorId: m.check_ins?.user_id,
+          checkInId: m.checkin_id,
+          text: `${name} mentioned you in their scoop${scoopLabel ? ` of ${scoopLabel}` : ''}: "${String(m.check_ins?.comment || '').trim()}"`,
+          createdAt: m.created_at,
+        })
+      }
+
       for (const t of tagsRes.data || []) {
+        // Tagged and mentioned in the same scoop is one notification
+        if (mentionedIn.has(t.checkin_id)) continue
         const name = profileMap.get(t.check_ins?.user_id) || 'Someone'
         const scoopLabel = getScoopLabel(t.check_ins, '')
         next.push({
