@@ -476,6 +476,11 @@ export const WRONG_LISTINGS = [
   { name: 'Off The Block', street: '115 San Jose Ave', city: 'Capitola', state: 'CA' },
   { name: "Souza's", street: '200 Monterey Ave', city: 'Capitola', state: 'CA' },
   { name: 'Dairy Queen (Treat)', street: '7011 W Dempster St', city: 'Niles', state: 'IL' },
+  { name: 'La Michoacana Ice Cream Bar', street: '3620 W Touhy Ave', city: 'Skokie', state: 'IL' },
+  { name: 'Paleteria La Monarca', street: '6955 N Clark St', city: 'Chicago', state: 'IL' },
+  { name: 'Banana Cream Ice Cream', street: '6305 N Clark St', city: 'Chicago', state: 'IL' },
+  { name: 'La Mariposa Michoacana', street: '5645 N Ashland Ave', city: 'Chicago', state: 'IL' },
+  { name: 'Lincoln Ice Cream Company', street: '4919 N Lincoln Ave', city: 'Chicago', state: 'IL' },
   { name: "Rita's Italian Ice & Frozen Custard", street: '2802 White Oak Dr', city: 'Houston', state: 'TX' },
   // Not shops: meat markets, a bakery, a restaurant, suppliers and an office
   { name: 'Double Rainbow Gourmet Ice Creams', street: '275 S Van Ness Ave', city: 'San Francisco', state: 'CA' },
@@ -496,6 +501,9 @@ export const WRONG_LISTINGS = [
   { name: 'sweet 168', street: '58-24 MYRTLE AV, FLR GRD', city: 'RIDGEWOOD', state: 'NY' },
   { name: 'Party froyo space', street: '32-37 Junction Blvd', city: 'Flushing', state: 'NY' },
   { name: 'ice cream circle', street: '2123 RALPH Ave Floor 1', city: 'BROOKLYN', state: 'NY' },
+  { name: 'DQ Grill & Chill', street: '2254 Hwy 290 W', city: 'Brenham', state: 'TX' },
+  { name: 'DQ Grill & Chill', street: '421 E Main St', city: 'Bellville', state: 'TX' },
+  { name: 'DQ Grill & Chill', street: '706 E Washington Ave', city: 'Navasota', state: 'TX' },
   // Moved or renamed; the current shop is on the list
   { name: 'Marco Polo Italian Ice Cream', street: '1447 Taraval St', city: 'San Francisco', state: 'CA' },
   { name: 'The Hotpot Icecream', street: '10839 Bellaire Blvd', city: 'Houston', state: 'TX' },
