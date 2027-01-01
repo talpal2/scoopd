@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Send } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { loadMutualFollowers } from '../lib/checkinTags'
+import MemberMenu from './MemberMenu'
 import MentionTextBox, { TaggedWords } from './MentionTextBox'
 
 /** The comments on a scoop, with tagged people as links, and the box to add one. */
@@ -20,15 +21,26 @@ export default function ScoopComments({
       ) : (
         <ul className="space-y-2">
           {comments.map((c) => (
-            <li key={c.id} className="text-sm leading-snug text-ink break-words">
-              <button
-                type="button"
-                onClick={() => onSelectUser?.(c.user_id)}
-                className="font-semibold text-ink hover:underline"
-              >
-                @{c.profiles?.username || 'scooper'}
-              </button>{' '}
-              <TaggedWords text={c.body} tags={c.comment_tags} onSelectUser={onSelectUser} />
+            <li key={c.id} className="flex items-start gap-1 text-sm leading-snug text-ink">
+              <div className="min-w-0 flex-1 break-words">
+                <button
+                  type="button"
+                  onClick={() => onSelectUser?.(c.user_id)}
+                  className="font-semibold text-ink hover:underline"
+                >
+                  @{c.profiles?.username || 'scooper'}
+                </button>{' '}
+                <TaggedWords text={c.body} tags={c.comment_tags} onSelectUser={onSelectUser} />
+              </div>
+              {currentUserId && c.user_id !== currentUserId && (
+                <MemberMenu
+                  member={{ id: c.user_id, username: c.profiles?.username }}
+                  commentId={c.id}
+                  label="Comment options"
+                  opensUp
+                  className="-my-2 -mr-2"
+                />
+              )}
             </li>
           ))}
         </ul>

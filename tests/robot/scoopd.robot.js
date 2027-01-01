@@ -2,6 +2,7 @@ import {
   addScoop,
   expect,
   logInToApp,
+  savedBlocks,
   savedDays,
   savedScoops,
   savedWants,
@@ -177,4 +178,36 @@ test('looks up a shop by name in Shops', async ({ page, robot }) => {
     await row.click({ position: { x: 6, y: 45 } })
     await expect(shopPage(page, name)).toBeVisible()
   })
+})
+
+test('reports a scoop, blocks someone and unblocks them', async ({ page, robot, other }) => {
+  // A fresh one, because the feed starts with only the newest
+  await addScoop(other, 'Robot Vanilla')
+  await logInToApp(page)
+  await button(page, 'Everyone').click()
+  const cards = page.getByRole('article').filter({ hasText: 'Robot Riley' })
+  // By name, because the last card is still fading out when the next one opens
+  const dialog = (name) => page.getByRole('dialog', { name })
+
+  await cards.first().getByRole('button', { name: 'Scoop options' }).click()
+  await button(page, 'Report scoop').click()
+  await button(dialog(/wrong with this scoop/), 'Spam or fake').click()
+  await tap(button(dialog(/wrong with this scoop/), 'Send report'))
+
+  await tap(button(dialog('Thank you!'), 'Block them'))
+  await tap(button(dialog('Block @robot_riley?'), 'Block'))
+  await expect(cards).toHaveCount(0)
+  expect(await savedBlocks(robot)).toHaveLength(1)
+
+  await tap(button(page, 'Profile'))
+  await tap(button(page, 'Settings'))
+  // Only for admins
+  await expect(button(page, 'Reported content')).toHaveCount(0)
+  await tap(button(page, 'Blocked people'))
+  await tap(button(dialog('Blocked people'), 'Unblock'))
+  await expect(dialog('Blocked people')).toContainText('You haven’t blocked anyone')
+  await tap(button(dialog('Blocked people'), 'Close'))
+
+  await tap(button(page, 'Feed'))
+  await expect(cards.first()).toBeVisible()
 })
