@@ -1978,8 +1978,9 @@ export default function LogScoopModal({
       <PhotoUploadRow
         photoFile={photoFile}
         onSelectFile={setPhotoFile}
+        onRemovePhoto={() => setPhotoFile(null)}
         rightMeta={
-          <span className="text-[13px] text-muted flex items-center gap-1 max-w-[45%]">
+          <span className="text-[13px] text-muted flex min-w-0 max-w-full items-center gap-1">
             {isAtHome ? (
               <>
                 <Home className="w-3.5 h-3.5 shrink-0" />
