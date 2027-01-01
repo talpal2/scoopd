@@ -183,6 +183,39 @@ test('looks up a shop by name in Shops', async ({ page, robot }) => {
   })
 })
 
+test('searches the part of the map that is showing in Shops', async ({ page }) => {
+  await logInToApp(page)
+  await tap(button(page, 'Shops'))
+  const searchArea = button(page, 'Search this area')
+  const map = page.locator('.leaflet-container')
+  await expect(page.getByText(/Found \d+ spot/)).toBeVisible()
+  // Only once the person has moved the map
+  await expect(searchArea).toBeHidden()
+
+  await test.step('move the map and search there', async () => {
+    const box = await map.boundingBox()
+    await page.mouse.move(box.x + 250, box.y + 200)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 200, box.y + 150, { steps: 5 })
+    await page.mouse.up()
+    await tap(searchArea)
+    await expect(searchArea).toBeHidden()
+    await expect(page.getByLabel('Location lookup')).toHaveAttribute('placeholder', 'Map area')
+    await expect(page.getByText('Distances are from the middle of the map')).toBeVisible()
+  })
+
+  await test.step('zoom out too far to search', async () => {
+    const zoomOut = button(page, 'Zoom out')
+    for (let i = 0; i < 3; i += 1) {
+      await zoomOut.click()
+      // One step has to finish before the map takes the next
+      await page.waitForTimeout(500)
+    }
+    await tap(button(page, 'Zoom in to search'))
+    await expect(searchArea).toBeVisible()
+  })
+})
+
 test('gives a Scoop! to a comment, and hears about one', async ({ page, robot, other }) => {
   await addScoop(robot, 'Robot Vanilla')
   const theirs = await addComment(other, robot, 'Needs more bolts')
