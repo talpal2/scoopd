@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAll'
 import { loadFollowLists } from '../lib/followLists'
+import { describeExtras, getExtras } from '../lib/extras'
 import {
   readOpenedProfile,
   readSavedCopy,
@@ -616,6 +617,7 @@ export default function ProfileView({
       const haystack = [
         item.flavors?.name,
         ...breakdownNames,
+        describeExtras(getExtras(item)),
         item.flavors?.makers?.name,
         item.flavors?.makers?.address,
         item.flavors?.makers?.city,

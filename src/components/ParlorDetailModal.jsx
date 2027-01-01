@@ -14,7 +14,8 @@ import {
 import { useMyArea } from '../lib/useMyArea'
 import { loadChain, loadUnsavedChainShops } from '../lib/chainShops'
 import ChainShops from './ChainShops'
-import { RatingScoop } from './FlavorDisplay'
+import { ExtrasLine, RatingScoop } from './FlavorDisplay'
+import { getExtras } from '../lib/extras'
 import { ReportShopLink } from './ReportModal'
 import ShopLocation from './ShopLocation'
 import ShopMapLinks from './ShopMapLinks'
@@ -869,6 +870,7 @@ export default function ParlorDetailModal({
                     const labelText = ratedSeparately
                       ? flavors.map((f) => `${f.name} (${Number(f.rating).toFixed(1)})`).join(', ')
                       : title
+                    const extras = getExtras(row)
                     const rowRating = getRowRatingValue(row)
                     const personName =
                       row.profiles?.display_name?.trim() ||
@@ -899,6 +901,7 @@ export default function ParlorDetailModal({
                             <VesselPicture
                               vessel={row.vessel}
                               flavors={flavors}
+                              extras={extras}
                               className="h-12 w-12"
                             />
                           </div>
@@ -907,6 +910,7 @@ export default function ParlorDetailModal({
                           <p className="text-[15px] font-semibold leading-snug text-ink break-words">
                             {labelText}
                           </p>
+                          <ExtrasLine extras={extras} className="text-sm" />
                           <p className="text-[13px] text-muted">
                             <button
                               type="button"

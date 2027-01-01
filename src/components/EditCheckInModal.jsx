@@ -34,10 +34,12 @@ import {
 } from '../lib/makerMatching'
 import { getWhenHad, getWhenHadColumns, getWhenHadError } from '../lib/scoopDate'
 import { addTypedNote } from '../lib/tastingNotes'
+import { getExtras, withExtras } from '../lib/extras'
 import { useMilkshake } from '../lib/useMilkshake'
 import { useWantToScoop } from '../lib/useWantToScoop'
 import { getNewInEdit } from '../lib/wantToScoop'
 import { MilkshakeSwitch, RatingModePicker } from './MilkshakeRating'
+import ExtrasPicker from './ExtrasPicker'
 import WhenHadPicker from './WhenHadPicker'
 import {
   ADDRESS_REQUIRED_MESSAGE,
@@ -241,6 +243,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
   })
 
   const [vessel, setVessel] = useState(() => item.vessel || VESSELS[0] || '')
+  const [extras, setExtras] = useState(() => getExtras(item))
   const [selectedNotes, setSelectedNotes] = useState(
     Array.isArray(item.tasting_notes) ? item.tasting_notes : []
   )
@@ -1197,7 +1200,7 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           ...baseUpdatePayload,
           flavor_id: resolvedItems[0].flavor_id,
           rating: exactAvg,
-          flavor_breakdown: { mode: 'individual', items: resolvedItems },
+          flavor_breakdown: withExtras({ mode: 'individual', items: resolvedItems }, extras),
         }
       } else if (isMultiFlavor && ratingMode === 'combo') {
         const comboName = flavorRows.map(getTidyFlavorName).join(' + ')
@@ -1215,17 +1218,20 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           ...baseUpdatePayload,
           flavor_id: resolvedId,
           rating: safeRating,
-          flavor_breakdown: {
-            mode: 'combo',
-            items: [
-              {
-                flavor_id: resolvedId,
-                name: comboName,
-                base_style: comboStyle,
-                rating: safeRating,
-              },
-            ],
-          },
+          flavor_breakdown: withExtras(
+            {
+              mode: 'combo',
+              items: [
+                {
+                  flavor_id: resolvedId,
+                  name: comboName,
+                  base_style: comboStyle,
+                  rating: safeRating,
+                },
+              ],
+            },
+            extras
+          ),
         }
       } else {
         const singleName = getTidyFlavorName(flavorRows[0])
@@ -1243,17 +1249,20 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           ...baseUpdatePayload,
           flavor_id: resolvedId,
           rating: safeRating,
-          flavor_breakdown: {
-            mode: 'single',
-            items: [
-              {
-                flavor_id: resolvedId,
-                name: singleName,
-                base_style: singleStyle,
-                rating: safeRating,
-              },
-            ],
-          },
+          flavor_breakdown: withExtras(
+            {
+              mode: 'single',
+              items: [
+                {
+                  flavor_id: resolvedId,
+                  name: singleName,
+                  base_style: singleStyle,
+                  rating: safeRating,
+                },
+              ],
+            },
+            extras
+          ),
         }
       }
 
@@ -1585,6 +1594,8 @@ export default function EditCheckInModal({ item, userId, onClose, onSaved }) {
           ))}
         </select>
       </div>
+
+      <ExtrasPicker extras={extras} onChange={setExtras} />
 
       <TastingNotesPicker
         flavorNames={flavorRows.map((row) => row.name)}
