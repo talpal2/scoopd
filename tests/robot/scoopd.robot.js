@@ -2,6 +2,7 @@ import {
   addScoop,
   expect,
   logInToApp,
+  savedBlocks,
   savedDays,
   savedScoops,
   savedWants,
@@ -179,31 +180,31 @@ test('looks up a shop by name in Shops', async ({ page, robot }) => {
   })
 })
 
-test('reports a scoop, blocks someone and unblocks them', async ({ page }) => {
+test('reports a scoop, blocks someone and unblocks them', async ({ page, robot }) => {
   await logInToApp(page)
   await button(page, 'Everyone').click()
   const cards = page.getByRole('article').filter({ hasText: 'Pistachio Pia' })
-  const dialog = page.getByRole('dialog')
+  // By name, because the last card is still fading out when the next one opens
+  const dialog = (name) => page.getByRole('dialog', { name })
 
   await cards.first().getByRole('button', { name: 'Scoop options' }).click()
   await button(page, 'Report scoop').click()
-  await button(dialog, 'Spam or fake').click()
-  await tap(button(dialog, 'Send report'))
-  await expect(dialog).toContainText('Thank you!')
+  await button(dialog(/wrong with this scoop/), 'Spam or fake').click()
+  await tap(button(dialog(/wrong with this scoop/), 'Send report'))
 
-  await tap(button(dialog, 'Block them'))
-  await expect(dialog).toContainText('Block @pistachio_pia?')
-  await tap(button(dialog, 'Block'))
+  await tap(button(dialog('Thank you!'), 'Block them'))
+  await tap(button(dialog('Block @pistachio_pia?'), 'Block'))
   await expect(cards).toHaveCount(0)
+  expect(await savedBlocks(robot)).toHaveLength(1)
 
   await tap(button(page, 'Profile'))
   await tap(button(page, 'Settings'))
   // Only for admins
   await expect(button(page, 'Reported content')).toHaveCount(0)
   await tap(button(page, 'Blocked people'))
-  await tap(button(dialog, 'Unblock'))
-  await expect(dialog).toContainText('You haven’t blocked anyone')
-  await tap(button(dialog, 'Close'))
+  await tap(button(dialog('Blocked people'), 'Unblock'))
+  await expect(dialog('Blocked people')).toContainText('You haven’t blocked anyone')
+  await tap(button(dialog('Blocked people'), 'Close'))
 
   await tap(button(page, 'Feed'))
   await expect(cards.first()).toBeVisible()

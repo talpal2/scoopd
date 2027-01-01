@@ -4,7 +4,8 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     include: ['tests/privacy/**/*.test.js'],
-    testTimeout: 30000,
+    // Deleting an account takes many steps, and the free practice database can be slow
+    testTimeout: 90000,
     hookTimeout: 60000,
   },
 })

@@ -41,6 +41,8 @@ export const savedDays = ({ db, id }) =>
   ok(db.from('check_ins').select('had_on, had_time').eq('user_id', id))
 export const savedWants = ({ db, id }) =>
   ok(db.from('want_to_scoop').select('shop_name').eq('user_id', id))
+export const savedBlocks = ({ db, id }) =>
+  ok(db.from('blocks').select('blocked_id').eq('blocker_id', id))
 
 /** Taps something that must already be on the screen, without scrolling to it first. */
 export async function tap(button) {
