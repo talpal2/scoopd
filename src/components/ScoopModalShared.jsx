@@ -4,7 +4,9 @@ import {
   Check,
   ChefHat,
   ChevronDown,
+  Download,
   Home,
+  Images,
   Loader2,
   MapPin,
   MilkOff,
@@ -30,6 +32,7 @@ import { searchMakers } from '../lib/shopSearch'
 import { HOMEMADE_MAKER_NAME, SCOOPD_AT_HOME_LABEL, formatStoreAddress, isCheckInAtHome } from '../lib/checkInPlace'
 import { RatingScoop } from './FlavorDisplay'
 import { ReportShopLink } from './ReportModal'
+import { getSavePhotoWay, isFromIPhoneCamera, isPhoneOrTablet, savePhotoToPhone } from '../lib/savePhoto'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 export { HOMEMADE_MAKER_NAME, SCOOPD_AT_HOME_LABEL, formatStoreAddress, isCheckInAtHome }
@@ -1393,6 +1396,59 @@ export function NewMakerForm({
   )
 }
 
+/** A button that opens the camera (`useCamera`) or the device's own way to pick a photo. */
+function PhotoButton({ icon: Icon, label, useCamera = false, onSelectFile }) {
+  return (
+    <label className="chip h-11 min-w-0 cursor-pointer px-3.5 text-[15px]">
+      <Icon className="w-5 h-5 shrink-0 text-pink-600" />
+      <span className="truncate max-w-[110px]">{label}</span>
+      <input
+        type="file"
+        accept="image/*"
+        capture={useCamera ? 'environment' : undefined}
+        className="hidden"
+        // Lets the same photo be picked again, and closing the camera keeps the photo you had
+        onClick={(e) => {
+          e.currentTarget.value = ''
+        }}
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          if (file) onSelectFile(file)
+        }}
+      />
+    </label>
+  )
+}
+
+/** Saves a photo just taken in Scoop'd to the phone, which browsers never do by themselves. */
+function SavePhotoButton({ file }) {
+  const [result, setResult] = useState('')
+  const way = getSavePhotoWay(file)
+  if (!way) return null
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={async () => setResult(await savePhotoToPhone(file))}
+        className="btn-soft px-4"
+      >
+        {result === 'done' ? <Check className="w-5 h-5" /> : <Download className="w-5 h-5" />}
+        Save to my phone
+      </button>
+      <span role="status" className="order-last w-full text-[13px] text-muted empty:hidden">
+        {result === 'failed'
+          ? "That didn't work. Please try again."
+          : way === 'share'
+            ? 'Then tap Save Image'
+            : result === 'done'
+              ? 'Look in your Downloads'
+              : ''}
+      </span>
+    </>
+  )
+}
+
 export function PhotoUploadRow({
   photoFile,
   photoUrl = null,
@@ -1400,32 +1456,50 @@ export function PhotoUploadRow({
   onRemovePhoto = null,
   rightMeta = null,
 }) {
-  const label = photoFile
-    ? photoFile.name
-    : photoUrl
-      ? 'Replace photo'
-      : 'Add photo'
+  const [takenFile, setTakenFile] = useState(null)
+  // Computers ignore the request for a camera, so they get one button
+  const hasCameraButton = isPhoneOrTablet()
+  const isTaken = Boolean(photoFile) && (photoFile === takenFile || isFromIPhoneCamera(photoFile))
 
   return (
-    <div className="flex items-center justify-between gap-2 pt-1">
-      <label className="chip h-11 cursor-pointer px-4 text-[15px]">
-        <Camera className="w-5 h-5 text-pink-600" />
-        <span className="truncate max-w-[200px]">{label}</span>
-        <input
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => onSelectFile(e.target.files?.[0] || null)}
+    <div className="flex flex-wrap items-center gap-2 pt-1">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+        {hasCameraButton && (
+          <PhotoButton
+            icon={Camera}
+            label={isTaken ? 'Retake photo' : 'Take photo'}
+            useCamera
+            onSelectFile={(file) => {
+              setTakenFile(file)
+              onSelectFile(file)
+            }}
+          />
+        )}
+        <PhotoButton
+          icon={hasCameraButton ? Images : Camera}
+          label={
+            photoFile && !isTaken
+              ? photoFile.name
+              : hasCameraButton
+                ? 'Choose photo'
+                : photoUrl
+                  ? 'Replace photo'
+                  : 'Add photo'
+          }
+          onSelectFile={onSelectFile}
         />
-      </label>
+      </div>
+
+      {isTaken && <SavePhotoButton key={photoFile.lastModified} file={photoFile} />}
 
       {onRemovePhoto && (photoUrl || photoFile) ? (
         <button
           type="button"
           onClick={onRemovePhoto}
-          className="px-2 py-2 text-sm font-medium text-red-600 hover:text-red-700 flex items-center gap-1"
+          aria-label="Remove photo"
+          className="ml-auto h-11 px-2 text-sm font-medium text-red-600 hover:text-red-700 flex items-center gap-1"
         >
-          <Trash2 className="w-3.5 h-3.5" /> Remove photo
+          <Trash2 className="w-3.5 h-3.5" /> Remove
         </button>
       ) : (
         rightMeta
