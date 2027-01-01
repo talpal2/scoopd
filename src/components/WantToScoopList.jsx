@@ -82,11 +82,19 @@ function AddSearch({ userId }) {
   )
 }
 
-function PublicSwitch({ userId, isPublic, onChanged }) {
+const LIST_VISIBILITY = [
+  { isPublicOption: false, label: 'Private', Icon: Lock },
+  { isPublicOption: true, label: 'Public', Icon: Globe },
+]
+
+/**
+ * Who can see your list. Both choices are always in view with yours filled in: a single
+ * on/off switch next to the word "Private" left people guessing what "on" meant.
+ */
+function ListVisibility({ userId, isPublic, onChanged }) {
   const [asking, setAsking] = useState(false)
   const [saving, setSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
-  const Icon = isPublic ? Globe : Lock
 
   async function change(next) {
     setSaving(true)
@@ -101,36 +109,45 @@ function PublicSwitch({ userId, isPublic, onChanged }) {
     setAsking(false)
   }
 
+  function pick(next) {
+    if (next === isPublic) return
+    if (next) setAsking(true)
+    else change(false)
+  }
+
   return (
-    <div className="rounded-[20px] bg-white px-4 py-3 shadow-xs">
-      <div className="flex items-center gap-3">
-        <Icon className={`h-5 w-5 shrink-0 ${isPublic ? 'text-berry' : 'text-muted'}`} />
-        <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-semibold text-ink">
-            {isPublic ? 'Public list' : 'Private list'}
-          </p>
-          <p className="text-[13px] text-muted">
-            {isPublic ? "Anyone on Scoop'd can see it" : 'Only you can see it'}
-          </p>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={isPublic}
-          aria-label="Public list"
-          disabled={saving}
-          onClick={() => (isPublic ? change(false) : setAsking(true))}
-          className={`flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition ${
-            isPublic ? 'bg-pink-600' : 'bg-gray-300'
-          }`}
-        >
-          <span
-            className={`h-6 w-6 rounded-full bg-white shadow transition ${
-              isPublic ? 'translate-x-5' : ''
+    <div className="rounded-[20px] bg-white px-4 py-3.5 shadow-xs">
+      <p id="list-visibility" className="text-[15px] font-semibold text-ink">
+        Who can see your list?
+      </p>
+      <div
+        role="group"
+        aria-labelledby="list-visibility"
+        className="mt-2.5 grid grid-cols-2 rounded-full bg-blush p-1 text-sm font-semibold"
+      >
+        {LIST_VISIBILITY.map(({ isPublicOption, label, Icon }) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={isPublic === isPublicOption}
+            disabled={saving}
+            onClick={() => pick(isPublicOption)}
+            className={`flex h-10 items-center justify-center gap-1.5 rounded-full transition ${
+              isPublic === isPublicOption
+                ? 'bg-pink-600 text-white shadow-sm'
+                : 'text-muted hover:text-ink'
             }`}
-          />
-        </button>
+          >
+            <Icon className="h-4 w-4 shrink-0" />
+            {label}
+          </button>
+        ))}
       </div>
+      <p role="status" className="mt-2 text-center text-[13px] text-muted">
+        {isPublic
+          ? "Your list is public. Anyone on Scoop'd can see it."
+          : 'Your list is private. Only you can see it.'}
+      </p>
       {errorMsg && <p className="notice-error mt-2">{errorMsg}</p>}
       {asking && (
         <ConfirmModal
@@ -304,7 +321,7 @@ export default function WantToScoopList({
   return (
     <section className="screen-in space-y-3">
       {isOwn && <AddSearch userId={userId} />}
-      {isOwn && <PublicSwitch userId={userId} isPublic={isPublic} onChanged={onPublicChanged} />}
+      {isOwn && <ListVisibility userId={userId} isPublic={isPublic} onChanged={onPublicChanged} />}
 
       {hasBoth && (
         <div className="flex gap-2">
