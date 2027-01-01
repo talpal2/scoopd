@@ -215,8 +215,10 @@ language sql stable security definer set search_path = '' as $$
     and (actor = target or exists (select 1 from public.admins where user_id = actor));
 $$;
 
+-- Deleting gets a minute instead of the usual 8 seconds, so that a busy moment doesn't
+-- stop it after the photos are already gone
 create function public.delete_account(actor uuid, target uuid) returns void
-language plpgsql security definer set search_path = '' as $$
+language plpgsql security definer set search_path = '' set statement_timeout = '60s' as $$
 begin
   if public.may_delete_account(actor, target) is not true then
     raise exception 'Not allowed' using errcode = '42501';
@@ -225,6 +227,9 @@ begin
   delete from auth.users where id = target;
 end;
 $$;
+
+-- Without this, every deleted scoop means reading through all comments
+create index comments_checkin_id_idx on public.comments (checkin_id);
 
 -- What a report is about. Nothing if the person asking isn't an admin.
 create function public.reported_content(actor uuid, report_id uuid)
@@ -240,7 +245,7 @@ language sql stable security definer set search_path = '' as $$
 $$;
 
 create function public.remove_reported(actor uuid, report_id uuid) returns void
-language plpgsql security definer set search_path = '' as $$
+language plpgsql security definer set search_path = '' set statement_timeout = '60s' as $$
 declare
   target public.reports;
 begin

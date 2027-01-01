@@ -22,6 +22,7 @@ drop function if exists public.remove_reported(uuid, uuid), public.reported_cont
   public.delete_account(uuid, uuid), public.may_delete_account(uuid, uuid),
   public.admin_keep_reported(uuid), public.admin_reports(), public.my_blocked_members(),
   public.hidden_member_ids();
+drop index if exists public.comments_checkin_id_idx;
 drop table if exists public.blocks;
 drop function if exists public.unfollow_on_block(), public.is_admin();
 drop table if exists public.admins;
