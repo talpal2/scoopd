@@ -87,6 +87,7 @@ export default function PastScoopSocialRow({
           emptyText="No comments yet."
           onSelectUser={onSelectUser}
           onPosted={onMutated}
+          onReacted={onMutated}
         />
       )}
     </div>

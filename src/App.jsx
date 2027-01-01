@@ -95,7 +95,8 @@ const CHECK_IN_SELECT = `
     body,
     created_at,
     profiles (username),
-    comment_tags (tagged_user_id, username)
+    comment_tags (tagged_user_id, username),
+    comment_reactions (user_id)
   )
 `
 

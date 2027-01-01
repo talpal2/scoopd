@@ -344,7 +344,7 @@ export default function ProfileView({
         supabase
           .from('comments')
           .select(
-            'id, checkin_id, user_id, body, created_at, check_ins!inner(), profiles (id, username, display_name), comment_tags (tagged_user_id, username)'
+            'id, checkin_id, user_id, body, created_at, check_ins!inner(), profiles (id, username, display_name), comment_tags (tagged_user_id, username), comment_reactions (user_id)'
           )
           .eq('check_ins.user_id', userId)
           .order('created_at', { ascending: true })
