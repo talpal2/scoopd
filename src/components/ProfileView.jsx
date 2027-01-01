@@ -758,7 +758,7 @@ export default function ProfileView({
           { id: 'overview', label: 'Overview' },
           { id: 'history', label: 'Past Scoops', tour: 'past-scoops-tab' },
           // Someone else's shows only when they made it public
-          ...(isOwnProfile || listIsPublic ? [{ id: 'wants', label: 'Want to Scoop' }] : []),
+          ...(isOwnProfile || listIsPublic ? [{ id: 'wants', label: 'Want to Scoop', tour: 'want-to-scoop-tab' }] : []),
         ].map((tab) => (
           <button
             key={tab.id}
