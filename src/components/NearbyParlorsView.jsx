@@ -106,12 +106,6 @@ export default function NearbyParlorsView({
   // `fromMap` is set for the middle of the map, after "Search this area". `area` is the
   // part of the map that was showing, until someone taps one of the radius buttons.
   const [center, setCenter] = useState(initialCenter || DEFAULT_CENTER);
-  const pickPlace = useCallback((place) => {
-    placesPickedRef.current += 1;
-    setCenter(place);
-    setReadyToSearch(true);
-    setLocationSuggestions([]);
-  }, []);
   // What the map shows now (see getMapArea), once the person has moved it
   const [movedTo, setMovedTo] = useState(null);
   // Where the person is, if that's known without asking. Only for searches on the map.
@@ -122,6 +116,12 @@ export default function NearbyParlorsView({
   const [searchQuery, setSearchQuery] = useState("");
   const [locationInput, setLocationInput] = useState("");
   const [locationSuggestions, setLocationSuggestions] = useState([]);
+  const pickPlace = useCallback((place) => {
+    placesPickedRef.current += 1;
+    setCenter(place);
+    setReadyToSearch(true);
+    setLocationSuggestions([]);
+  }, []);
 
   const [spots, setSpots] = useState([]);
   const [selectedSpotId, setSelectedSpotId] = useState(null);
