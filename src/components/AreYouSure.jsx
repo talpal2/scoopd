@@ -52,7 +52,8 @@ export function DeleteAccountWords({ whose }) {
       </p>
       <p className="text-[13px] text-muted">
         Shops and flavors stay, because others use them too. Our private backups can keep a copy
-        for up to a year.
+        for up to a year. {whose === 'your' ? 'We’ll email you' : 'We email them'} once it’s
+        deleted.
       </p>
     </>
   )

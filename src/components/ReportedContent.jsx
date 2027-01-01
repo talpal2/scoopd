@@ -66,7 +66,7 @@ export default function ReportedContent({ onRemoved, onMemberGone, onClose }) {
           It’s deleted for everyone
           {item.comment_id ? '' : ', with its photo, comments and Scoop!s'}. It can’t be undone.
         </p>
-        <p className="text-[13px] text-muted">{name} isn’t told, but keeps their account.</p>
+        <p className="text-[13px] text-muted">We email {name} about it. They keep their account.</p>
       </AreYouSure>
     ) : (
       <AreYouSure
