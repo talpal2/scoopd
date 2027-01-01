@@ -112,7 +112,8 @@ grant execute on function public.get_push_public_key() to authenticated;
 -- Runs after each new comment, tag (in a scoop or a comment), follow and reaction.
 -- The wording follows the bell's (src/components/NotificationsMenu.jsx). Tags in
 -- comments get their table and trigger from scripts/comment-tags/setup.sql, and
--- mentions in a scoop's own comment from scripts/scoop-mentions/setup.sql.
+-- mentions in a scoop's own comment from scripts/scoop-mentions/setup.sql, and
+-- reactions to a comment from scripts/comment-reactions/setup.sql.
 create function public.send_push_notification() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -134,7 +135,10 @@ begin
     recipient := new.following_id;
     event_key := 'follow-' || actor;
   else
-    if tg_table_name = 'comment_tags' then
+    if tg_table_name = 'comment_reactions' then
+      select c.checkin_id, c.user_id, c.body into scoop_id, recipient, comment_text
+        from public.comments c where c.id = new.comment_id;
+    elsif tg_table_name = 'comment_tags' then
       select c.checkin_id, c.user_id, c.body into scoop_id, actor, comment_text
         from public.comments c where c.id = new.comment_id;
     else
@@ -161,6 +165,9 @@ begin
       ) then
         return null;
       end if;
+    elsif tg_table_name = 'comment_reactions' then
+      actor := new.user_id;
+      event_key := 'comment-reaction-' || new.comment_id || '-' || actor;
     else
       actor := new.user_id;
       recipient := owner;
@@ -210,6 +217,7 @@ begin
       || ': "' || left(trim(comment_text), 200) || '"'
     when 'check_in_tags' then 'Tagged you in their scoop' || coalesce(' of ' || flavor, '')
     when 'follows' then 'Started following you'
+    when 'comment_reactions' then 'Gave a Scoop! to your comment: "' || left(trim(comment_text), 200) || '"'
     else 'Gave a Scoop! to ' || coalesce(flavor, 'your scoop')
   end;
   message := jsonb_build_object(

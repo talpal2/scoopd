@@ -1,8 +1,11 @@
 import {
+  addComment,
   addScoop,
   expect,
+  giveCommentScoop,
   logInToApp,
   savedBlocks,
+  savedCommentScoops,
   savedDays,
   savedScoops,
   savedWants,
@@ -177,6 +180,40 @@ test('looks up a shop by name in Shops', async ({ page, robot }) => {
     await expect(shopPage(page, name)).toBeHidden()
     await row.click({ position: { x: 6, y: 45 } })
     await expect(shopPage(page, name)).toBeVisible()
+  })
+})
+
+test('gives a Scoop! to a comment, and hears about one', async ({ page, robot, other }) => {
+  await addScoop(robot, 'Robot Vanilla')
+  const theirs = await addComment(other, robot, 'Needs more bolts')
+  const mine = await addComment(robot, robot, 'Crunchy')
+  await giveCommentScoop(other, mine)
+  await logInToApp(page)
+  const card = page.getByRole('article').filter({ hasText: 'Robot Rae' })
+  await button(card, 'Comments (2)').click()
+  const comment = card.getByRole('listitem').filter({ hasText: 'Needs more bolts' })
+  const scoopIt = button(comment, 'Scoop! this comment')
+
+  await test.step('give one and see who did', async () => {
+    await scoopIt.click()
+    await expect(scoopIt).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => savedCommentScoops(robot, theirs)).toEqual([{ user_id: robot.id }])
+    await button(comment, '1 person gave a Scoop! See who').click()
+    await expect(page.getByText('@robot_riley: Needs more bolts')).toBeVisible()
+    await expect(page.getByText('@robot_rae', { exact: true }).last()).toBeVisible()
+    await tap(button(page, 'Close'))
+  })
+
+  await test.step('take it back', async () => {
+    await expect(scoopIt).toBeEnabled()
+    await scoopIt.click()
+    await expect(scoopIt).toHaveAttribute('aria-pressed', 'false')
+    await expect.poll(() => savedCommentScoops(robot, theirs)).toEqual([])
+  })
+
+  await test.step('find theirs in the bell', async () => {
+    await page.getByRole('button', { name: /notifications/i }).first().click()
+    await expect(page.getByText('Robot Riley gave a Scoop! to your comment: "Crunchy"')).toBeVisible()
   })
 })
 

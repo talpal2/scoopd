@@ -243,7 +243,15 @@ export default function NotificationsMenu({
       const since = marksRef.current.clearedAt
       const onlyUncleared = (query) => (since ? query.gt('created_at', since) : query)
 
-      const [followsRes, reactionsRes, commentsRes, tagsRes, commentTagsRes, mentionsRes] = await Promise.all([
+      const [
+        followsRes,
+        reactionsRes,
+        commentsRes,
+        tagsRes,
+        commentTagsRes,
+        mentionsRes,
+        commentReactionsRes,
+      ] = await Promise.all([
         onlyUncleared(
           supabase
             .from('follows')
@@ -304,6 +312,16 @@ export default function NotificationsMenu({
         )
           .order('created_at', { ascending: false })
           .limit(MAX_PER_TYPE),
+        // On comments you wrote, whoever's scoop they're on
+        onlyUncleared(
+          supabase
+            .from('comment_reactions')
+            .select('id, user_id, created_at, comments!inner(checkin_id, user_id, body)')
+            .eq('comments.user_id', userId)
+            .neq('user_id', userId)
+        )
+          .order('created_at', { ascending: false })
+          .limit(MAX_PER_TYPE),
       ])
       const loaded = [
         followsRes,
@@ -312,6 +330,7 @@ export default function NotificationsMenu({
         tagsRes,
         commentTagsRes,
         mentionsRes,
+        commentReactionsRes,
       ]
 
       // Keep the current list if any part failed, rather than showing it half empty
@@ -321,7 +340,7 @@ export default function NotificationsMenu({
       for (const f of followsRes.data || []) {
         if (f.follower_id) actorIds.add(f.follower_id)
       }
-      for (const r of reactionsRes.data || []) {
+      for (const r of [...(reactionsRes.data || []), ...(commentReactionsRes.data || [])]) {
         if (r.user_id) actorIds.add(r.user_id)
       }
       for (const c of commentsRes.data || []) {
@@ -368,6 +387,18 @@ export default function NotificationsMenu({
           actorId: r.user_id,
           checkInId: r.checkin_id,
           text: `${name} gave a Scoop! to ${scoopLabel}`,
+          createdAt: r.created_at,
+        })
+      }
+
+      for (const r of commentReactionsRes.data || []) {
+        const name = profileMap.get(r.user_id) || 'Someone'
+        next.push({
+          id: `comment-reaction-${r.id}`,
+          type: 'reaction',
+          actorId: r.user_id,
+          checkInId: r.comments?.checkin_id,
+          text: `${name} gave a Scoop! to your comment: "${String(r.comments?.body || '').trim()}"`,
           createdAt: r.created_at,
         })
       }

@@ -122,7 +122,7 @@ afterAll(async () => {
 
 describe('Without logging in', () => {
   test.each([
-    'profiles', 'check_ins', 'comments', 'reactions', 'follows', 'check_in_tags', 'comment_tags', 'check_in_mentions', 'user_badges',
+    'profiles', 'check_ins', 'comments', 'reactions', 'follows', 'check_in_tags', 'comment_tags', 'comment_reactions', 'check_in_mentions', 'user_badges',
     'want_to_scoop', 'makers', 'flavors', 'shop_directory', 'flavor_stats', 'user_tagged_scoop_stats',
     'reports', 'admins', 'blocks', 'notification_marks', 'push_preferences', 'push_subscriptions', 'push_recent',
   ])('nobody can read %s', async (table) => {
@@ -215,6 +215,59 @@ describe('Comments and Scoop! reactions', () => {
     )
     await ben.db.from('reactions').delete().eq('id', reaction.id)
     expect(await saved('reactions', reaction.id)).toEqual(reaction)
+  })
+})
+
+describe('Scoop! reactions on comments', () => {
+  const comment = (member) =>
+    ok(
+      member.db
+        .from('comments')
+        .insert({ checkin_id: scoop.id, user_id: member.id, body: 'Hi' })
+        .select('id')
+        .single()
+    )
+  const react = (member, commentId, name = member) =>
+    member.db.from('comment_reactions').insert({ comment_id: commentId, user_id: name.id })
+  const on = async (id) =>
+    (await ok(ava.db.from('comment_reactions').select('user_id').eq('comment_id', id))).map(
+      (row) => row.user_id
+    )
+
+  test('count once per member, in their own name only', async () => {
+    const { id } = await comment(ava)
+    await expectRefused(react(ben, id, cleo))
+    await ok(react(ben, id))
+    await expectRefused(react(ben, id))
+    expect(await on(id)).toEqual([ben.id])
+  })
+
+  test('can be taken back, but only by whoever gave them', async () => {
+    const { id } = await comment(ava)
+    await ok(react(ben, id))
+    await cleo.db.from('comment_reactions').delete().eq('comment_id', id)
+    await ava.db.from('comment_reactions').delete().eq('comment_id', id)
+    await cleo.db.from('comment_reactions').update({ user_id: cleo.id }).eq('comment_id', id)
+    expect(await on(id)).toEqual([ben.id])
+
+    await ok(ben.db.from('comment_reactions').delete().eq('comment_id', id))
+    expect(await on(id)).toEqual([])
+  })
+
+  test("nobody can choose when one was given", async () => {
+    const { id } = await comment(ava)
+    await expectRefused(
+      ben.db
+        .from('comment_reactions')
+        .insert({ comment_id: id, user_id: ben.id, created_at: '2030-01-01' })
+    )
+  })
+
+  test('go away with the comment', async () => {
+    const { id } = await comment(ava)
+    await ok(react(ben, id))
+    await ok(ava.db.from('comments').delete().eq('id', id))
+    expect(await on(id)).toEqual([])
   })
 })
 
@@ -576,6 +629,34 @@ describe('Blocking', () => {
     expect(await tags()).toHaveLength(3)
     await block(ava, cleo)
     expect(await tags()).toEqual([])
+  })
+
+  test('hides their Scoop! on comments, and stops new ones on comments they cannot see', async () => {
+    const react = (member, commentId) =>
+      member.db.from('comment_reactions').insert({ comment_id: commentId, user_id: member.id })
+    const reactedTo = async (viewer, commentId) =>
+      (
+        await ok(viewer.db.from('comment_reactions').select('user_id').eq('comment_id', commentId))
+      ).map((row) => row.user_id)
+
+    // On Cleo's scoop, which both can see
+    const cleos = await logScoop(cleo)
+    const cleosWords = await ok(comment(cleo, cleos.id))
+    const avasWords = await ok(comment(ava, cleos.id))
+    // On Ava's own scoop, where the words are Cleo's but the scoop is hidden from Ben
+    const onAvas = await ok(comment(cleo, scoop.id))
+    await ok(react(ben, cleosWords.id))
+
+    await block(ava, ben)
+    expect(await reactedTo(ava, cleosWords.id)).toEqual([])
+    expect(await reactedTo(cleo, cleosWords.id)).toEqual([ben.id])
+    await expectRefused(react(ben, avasWords.id))
+    await expectRefused(react(ben, onAvas.id))
+    await ok(react(cleo, avasWords.id))
+
+    await unblock(ava, ben)
+    expect(await reactedTo(ava, cleosWords.id)).toEqual([ben.id])
+    await ok(react(ben, avasWords.id))
   })
 
   test('ends following both ways, and stops them from following, commenting or reacting', async () => {

@@ -5,12 +5,14 @@ const LONG_PRESS_MS = 450
 
 /**
  * The Scoop! button. A tap gives or takes back a Scoop!, and the number (or a long press)
- * shows who gave one.
+ * shows who gave one. `small` is the one beside a comment: only the scooper and the number.
  */
 export default function ScoopReactionButton({
   count,
   hasScooped,
   disabled = false,
+  small = false,
+  className = '',
   onToggle,
   onShowPeople,
 }) {
@@ -44,6 +46,10 @@ export default function ScoopReactionButton({
     action()
   }
 
+  const hoverColor = small
+    ? 'hover:bg-cream'
+    : hasScooped ? 'hover:bg-pink-700' : 'hover:bg-pink-200'
+
   return (
     <div
       onPointerDown={handlePointerDown}
@@ -58,12 +64,15 @@ export default function ScoopReactionButton({
       }}
       onAnimationEnd={() => setBouncing(false)}
       className={`press-together inline-flex h-8 shrink-0 items-stretch overflow-hidden rounded-full text-[13px] font-bold select-none transition ${
-        hasScooped ? 'bg-pink-600 text-white' : 'bg-pink-100 text-pink-800'
-      } ${bouncing ? 'scoop-bounce' : ''}`}
+        small
+          ? hasScooped ? 'text-berry' : 'text-muted'
+          : hasScooped ? 'bg-pink-600 text-white' : 'bg-pink-100 text-pink-800'
+      } ${bouncing ? 'scoop-bounce' : ''} ${className}`}
     >
       <button
         type="button"
         aria-pressed={hasScooped}
+        aria-label={small ? 'Scoop! this comment' : undefined}
         disabled={disabled}
         onClick={(e) =>
           handleTap(e, () => {
@@ -71,12 +80,12 @@ export default function ScoopReactionButton({
             onToggle()
           })
         }
-        className={`flex items-center gap-1 pl-2.5 transition ${count > 0 ? 'pr-1.5' : 'pr-3'} ${
-          hasScooped ? 'hover:bg-pink-700' : 'hover:bg-pink-200'
-        }`}
+        className={`flex items-center gap-1 transition ${
+          small ? 'px-1.5' : `pl-2.5 ${count > 0 ? 'pr-1.5' : 'pr-3'}`
+        } ${hoverColor}`}
       >
-        <ScooperIcon className="w-5 h-5" bowl={hasScooped ? '#FF9CC6' : '#FFFFFF'} />
-        Scoop!
+        <ScooperIcon className="w-5 h-5" bowl={hasScooped ? '#FF9CC6' : small ? 'none' : '#FFFFFF'} />
+        {!small && 'Scoop!'}
       </button>
       {count > 0 && (
         <button
@@ -84,9 +93,7 @@ export default function ScoopReactionButton({
           aria-label={`${count} ${count === 1 ? 'person' : 'people'} gave a Scoop! See who`}
           title="See who clicked Scoop!"
           onClick={(e) => handleTap(e, onShowPeople)}
-          className={`pl-1.5 pr-3 tabular-nums transition ${
-            hasScooped ? 'hover:bg-pink-700' : 'hover:bg-pink-200'
-          }`}
+          className={`tabular-nums transition ${small ? 'pl-0.5 pr-2' : 'pl-1.5 pr-3'} ${hoverColor}`}
         >
           {count}
         </button>
