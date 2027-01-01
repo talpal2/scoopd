@@ -3,13 +3,18 @@ import { isAppleTouchDevice } from './homeScreen'
 // A photo taken from a web page goes only to the page: phones don't add it to
 // Photos, and no web app can do that without a tap.
 
-export function isPhoneOrTablet() {
-  return isAppleTouchDevice() || /Android/.test(navigator.userAgent)
+/**
+ * Whether "Take photo" needs its own button. iPhones always offer the camera, the
+ * library and files in one menu, and a web app can't change that menu, so a second
+ * button would only repeat it. Android's photo picker often has no camera in it.
+ */
+export function needsCameraButton() {
+  return /Android/.test(navigator.userAgent)
 }
 
 /**
- * iPhones also offer the camera under "Choose photo", and call what it takes
- * "image.jpg", while photos from the library keep a name like IMG_1234.
+ * iPhones call a photo just taken for a web page "image.jpg", while photos from the
+ * library keep a name like IMG_1234.
  */
 export function isFromIPhoneCamera(file) {
   return isAppleTouchDevice() && /^image\.jpe?g$/i.test(file?.name || '')

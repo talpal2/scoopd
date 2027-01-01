@@ -32,7 +32,7 @@ import { searchMakers } from '../lib/shopSearch'
 import { HOMEMADE_MAKER_NAME, SCOOPD_AT_HOME_LABEL, formatStoreAddress, isCheckInAtHome } from '../lib/checkInPlace'
 import { RatingScoop } from './FlavorDisplay'
 import { ReportShopLink } from './ReportModal'
-import { getSavePhotoWay, isFromIPhoneCamera, isPhoneOrTablet, savePhotoToPhone } from '../lib/savePhoto'
+import { getSavePhotoWay, isFromIPhoneCamera, needsCameraButton, savePhotoToPhone } from '../lib/savePhoto'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
 
 export { HOMEMADE_MAKER_NAME, SCOOPD_AT_HOME_LABEL, formatStoreAddress, isCheckInAtHome }
@@ -1457,8 +1457,7 @@ export function PhotoUploadRow({
   rightMeta = null,
 }) {
   const [takenFile, setTakenFile] = useState(null)
-  // Computers ignore the request for a camera, so they get one button
-  const hasCameraButton = isPhoneOrTablet()
+  const hasCameraButton = needsCameraButton()
   const isTaken = Boolean(photoFile) && (photoFile === takenFile || isFromIPhoneCamera(photoFile))
 
   return (
@@ -1482,7 +1481,7 @@ export function PhotoUploadRow({
               ? photoFile.name
               : hasCameraButton
                 ? 'Choose photo'
-                : photoUrl
+                : photoUrl || photoFile
                   ? 'Replace photo'
                   : 'Add photo'
           }

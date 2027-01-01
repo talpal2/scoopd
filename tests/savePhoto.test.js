@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getSavePhotoWay, isFromIPhoneCamera, savePhotoToPhone } from '../src/lib/savePhoto'
+import {
+  getSavePhotoWay,
+  isFromIPhoneCamera,
+  needsCameraButton,
+  savePhotoToPhone,
+} from '../src/lib/savePhoto'
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)'
 const ANDROID = 'Mozilla/5.0 (Linux; Android 10; K) Chrome/148.0.0.0 Mobile'
@@ -44,6 +49,15 @@ describe('saving a photo taken in the app', () => {
     expect(getSavePhotoWay(photo())).toBe('download')
     useDevice(MAC)
     expect(getSavePhotoWay(photo())).toBe(null)
+  })
+
+  it.each([
+    [IPHONE, false],
+    [MAC, false],
+    [ANDROID, true],
+  ])('has a separate camera button only on Android (%s)', (userAgent, answer) => {
+    useDevice(userAgent)
+    expect(needsCameraButton()).toBe(answer)
   })
 
   it("knows an iPhone's new photo from one in the library", () => {
