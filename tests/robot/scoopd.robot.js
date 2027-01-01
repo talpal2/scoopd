@@ -180,10 +180,12 @@ test('looks up a shop by name in Shops', async ({ page, robot }) => {
   })
 })
 
-test('reports a scoop, blocks someone and unblocks them', async ({ page, robot }) => {
+test('reports a scoop, blocks someone and unblocks them', async ({ page, robot, other }) => {
+  // A fresh one, because the feed starts with only the newest
+  await addScoop(other, 'Robot Vanilla')
   await logInToApp(page)
   await button(page, 'Everyone').click()
-  const cards = page.getByRole('article').filter({ hasText: 'Pistachio Pia' })
+  const cards = page.getByRole('article').filter({ hasText: 'Robot Riley' })
   // By name, because the last card is still fading out when the next one opens
   const dialog = (name) => page.getByRole('dialog', { name })
 
@@ -193,7 +195,7 @@ test('reports a scoop, blocks someone and unblocks them', async ({ page, robot }
   await tap(button(dialog(/wrong with this scoop/), 'Send report'))
 
   await tap(button(dialog('Thank you!'), 'Block them'))
-  await tap(button(dialog('Block @pistachio_pia?'), 'Block'))
+  await tap(button(dialog('Block @robot_riley?'), 'Block'))
   await expect(cards).toHaveCount(0)
   expect(await savedBlocks(robot)).toHaveLength(1)
 

@@ -4,6 +4,8 @@ import { logInAs, PRACTICE_URL } from '../privacy/practice.js'
 // The robot is a made-up member of the practice database, separate from the ones the
 // privacy tests use, so the two can run at the same time.
 const ROBOT = 'robot_rae'
+// Another one, whose scoop the robot reports and who it blocks
+const OTHER = 'robot_riley'
 // Kept on practice between runs, because members can't delete shops
 export const SHOP = 'Robot Test Shop'
 const SHOP_ID = 'robot-test-shop'
@@ -58,16 +60,20 @@ export async function logInToApp(page) {
   await expect(page.getByRole('button', { name: 'Log a scoop' })).toBeVisible()
 }
 
+async function asMember(username, run) {
+  const member = await logInAs(username)
+  await cleanUp(member)
+  await run(member)
+  await cleanUp(member)
+  await member.db.auth.signOut({ scope: 'local' })
+}
+
 export const test = base.extend({
   // The robot's own way into the practice database, to set up and to check what was saved
   // eslint-disable-next-line no-empty-pattern -- Playwright needs the braces
-  robot: async ({}, run) => {
-    const robot = await logInAs(ROBOT)
-    await cleanUp(robot)
-    await run(robot)
-    await cleanUp(robot)
-    await robot.db.auth.signOut({ scope: 'local' })
-  },
+  robot: ({}, run) => asMember(ROBOT, run),
+  // eslint-disable-next-line no-empty-pattern -- Playwright needs the braces
+  other: ({}, run) => asMember(OTHER, run),
 
   // Nothing but the app and the practice database: no map services, and never live
   page: async ({ page, baseURL }, run) => {

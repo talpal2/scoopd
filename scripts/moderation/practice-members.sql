@@ -1,4 +1,4 @@
--- PRACTICE ONLY, never on live. Two made-up members for the privacy tests, with the
+-- PRACTICE ONLY, never on live. Made-up members for the tests. Two for the privacy tests, with the
 -- same password as privacy_ava: privacy_dora, an admin, and privacy_leo, who deletes
 -- their account in the tests and is brought back each time with the same login.
 create schema if not exists practice_only;
@@ -37,6 +37,11 @@ revoke all on all functions in schema practice_only from public, anon, authentic
 select practice_only.add_member(gen_random_uuid(), name, (
   select encrypted_password from auth.users where email = 'privacy_ava@example.com'
 )) from unnest(array['privacy_dora', 'privacy_leo']) as name;
+
+-- For the robot check: the one whose scoop is reported, and who is blocked
+select practice_only.add_member(gen_random_uuid(), 'robot_riley', (
+  select encrypted_password from auth.users where email = 'robot_rae@example.com'
+));
 
 insert into public.admins (user_id) select id from public.profiles where username = 'privacy_dora';
 
