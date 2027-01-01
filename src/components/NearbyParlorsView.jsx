@@ -2,11 +2,12 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MAP_CREDITS } from "../constants/mapCredits";
-import { ChevronRight, LocateFixed, MapPin, Plus, Search, X } from "lucide-react";
+import { ChevronRight, LocateFixed, MapPin, Plus, Search, X, ZoomIn } from "lucide-react";
 import { findNearbyShops } from "../lib/nearbyShops";
 import { geocodeLocationQuery } from "../lib/parlorSearch";
 import { getDistanceUnits } from "../lib/distanceUnits";
-import { rememberMyLocation } from "../lib/myLocation";
+import { getMapArea, keepInMapArea, measureShopsFrom } from "../lib/mapArea";
+import { getCoordsWithoutAsking, rememberMyLocation } from "../lib/myLocation";
 import { getMapAppFor } from "../lib/shopMaps";
 import { useShopFinder } from "../lib/useShopFinder";
 import ShopMapLinks from "./ShopMapLinks";
@@ -31,6 +32,19 @@ function getScooperText(spot) {
   const count = spot.scooperCount || 0;
   if (count === 0) return "";
   return `${count} ${count === 1 ? "person" : "people"} scoop'd here`;
+}
+
+/** What a finished search found, on the part of the map that was showing or in a circle. */
+function describeResults(count, isMapArea) {
+  if (isMapArea && count === 0) {
+    return "No ice cream shops found here. Move the map or zoom out, then search again.";
+  }
+  if (isMapArea && count > MAX_DISPLAY_SPOTS) {
+    return `Showing the ${MAX_DISPLAY_SPOTS} closest to the middle. Move the map to see others.`;
+  }
+  return count > 0
+    ? `Found ${count} spot${count === 1 ? "" : "s"}`
+    : `No matching ice cream shops found in this radius. Try switching between ${RADIUS_OPTIONS[0].label} and ${RADIUS_OPTIONS[1].label}.`;
 }
 
 function escapeHtml(value) {
@@ -86,13 +100,28 @@ export default function NearbyParlorsView({
   // The shop the person tapped, as opposed to the first one, which starts selected
   const tappedSpotIdRef = useRef(null);
 
+  // Counts the places picked, so a slow answer from the phone can't undo a newer one
+  const placesPickedRef = useRef(0);
+
+  // `fromMap` is set for the middle of the map, after "Search this area". `area` is the
+  // part of the map that was showing, until someone taps one of the radius buttons.
   const [center, setCenter] = useState(initialCenter || DEFAULT_CENTER);
+  // What the map shows now (see getMapArea), once the person has moved it
+  const [movedTo, setMovedTo] = useState(null);
+  // Where the person is, if that's known without asking. Only for searches on the map.
+  const [myCoords, setMyCoords] = useState(null);
   // Waits for the phone's location, so no lookup is spent on the default city
   const [readyToSearch, setReadyToSearch] = useState(Boolean(initialCenter));
   const [radiusMeters, setRadiusMeters] = useState(RADIUS_OPTIONS[1].meters);
   const [searchQuery, setSearchQuery] = useState("");
   const [locationInput, setLocationInput] = useState("");
   const [locationSuggestions, setLocationSuggestions] = useState([]);
+  const pickPlace = useCallback((place) => {
+    placesPickedRef.current += 1;
+    setCenter(place);
+    setReadyToSearch(true);
+    setLocationSuggestions([]);
+  }, []);
 
   const [spots, setSpots] = useState([]);
   const [selectedSpotId, setSelectedSpotId] = useState(null);
@@ -125,10 +154,11 @@ export default function NearbyParlorsView({
 
   const visibleSpots = useMemo(() => {
     // Typing only narrows what's already loaded, so it never needs a lookup
-    return spots
+    const shown = spots
       .filter((spot) => matchesSearch(spot, searchQuery))
       .slice(0, MAX_DISPLAY_SPOTS);
-  }, [spots, searchQuery]);
+    return center.fromMap && myCoords ? measureShopsFrom(shown, myCoords) : shown;
+  }, [spots, searchQuery, center, myCoords]);
 
   useEffect(() => {
     setSelectedSpotId((prev) =>
@@ -143,6 +173,31 @@ export default function NearbyParlorsView({
       center: [center.lat, center.lng],
       zoom: 13,
       zoomControl: true,
+      // Pins are only on one copy of the world
+      worldCopyJump: true,
+    });
+
+    // The map also moves by itself, to a new place or to fit a pin's pop-up. Only
+    // the person drags it, zooms it, or uses the arrow keys.
+    let movedByPerson = false;
+    map.on("dragstart zoomstart", () => {
+      movedByPerson = true;
+    });
+    map.on("keydown", ({ originalEvent }) => {
+      if (originalEvent.key.startsWith("Arrow")) movedByPerson = true;
+    });
+    map.on("moveend", () => {
+      if (!movedByPerson) return;
+      movedByPerson = false;
+      const bounds = map.getBounds();
+      setMovedTo(
+        getMapArea({
+          north: bounds.getNorth(),
+          south: bounds.getSouth(),
+          east: bounds.getEast(),
+          west: bounds.getWest(),
+        })
+      );
     });
 
     const cartoApiKey = (import.meta.env.VITE_CARTO_API_KEY || "").trim();
@@ -172,6 +227,9 @@ export default function NearbyParlorsView({
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || typeof center?.lat !== "number" || typeof center?.lng !== "number") return;
+    setMovedTo(null);
+    // The map stays where the person put it
+    if (center.area) return;
     map.setView([center.lat, center.lng], map.getZoom() || 13, { animate: true });
   }, [center]);
 
@@ -182,7 +240,7 @@ export default function NearbyParlorsView({
 
     markersLayer.clearLayers();
 
-    if (typeof center?.lat === "number" && typeof center?.lng === "number") {
+    if (!center.area && typeof center?.lat === "number" && typeof center?.lng === "number") {
       L.circleMarker([center.lat, center.lng], {
         radius: 7,
         color: "#1d4ed8",
@@ -254,17 +312,25 @@ export default function NearbyParlorsView({
       setErrorMessage("");
       setStatusMessage("Looking for shops nearby...");
 
+      const { area, fromMap } = targetCenter;
+      const keepShowing = (shops) => (area ? keepInMapArea(shops, area) : shops);
+
       try {
-        const nextResults = await findNearbyShops({
-          lat: targetCenter.lat,
-          lng: targetCenter.lng,
-          radiusMeters: targetRadius,
-          forceRefresh,
-          onFirstShops: (firstSpots) => {
-            if (searchControllerRef.current === controller) setSpots(firstSpots);
-          },
-          signal: controller.signal,
-        });
+        const nextResults = keepShowing(
+          await findNearbyShops({
+            lat: targetCenter.lat,
+            lng: targetCenter.lng,
+            radiusMeters: area ? area.radiusMeters : targetRadius,
+            isMapArea: Boolean(fromMap),
+            forceRefresh,
+            onFirstShops: (firstSpots) => {
+              if (searchControllerRef.current === controller) {
+                setSpots(keepShowing(firstSpots));
+              }
+            },
+            signal: controller.signal,
+          })
+        );
         if (searchControllerRef.current !== controller) return;
 
         setSpots(nextResults);
@@ -273,11 +339,7 @@ export default function NearbyParlorsView({
             ? prev
             : nextResults[0]?.id ?? null
         );
-        setStatusMessage(
-          nextResults.length > 0
-            ? `Found ${nextResults.length} spot${nextResults.length === 1 ? "" : "s"}`
-            : `No matching ice cream shops found in this radius. Try switching between ${RADIUS_OPTIONS[0].label} and ${RADIUS_OPTIONS[1].label}.`
-        );
+        setStatusMessage(describeResults(nextResults.length, Boolean(area)));
       } catch (err) {
         if (searchControllerRef.current !== controller) return;
         if (err?.name === "AbortError") {
@@ -307,6 +369,8 @@ export default function NearbyParlorsView({
         return;
       }
 
+      placesPickedRef.current += 1;
+      const pickNumber = placesPickedRef.current;
       setStatusMessage("Centering on your current location...");
       if (!silentOnError) {
         setErrorMessage("");
@@ -318,15 +382,15 @@ export default function NearbyParlorsView({
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
           });
-          setCenter({
+          if (placesPickedRef.current !== pickNumber) return;
+          pickPlace({
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
             label: "Current Location",
           });
-          setReadyToSearch(true);
-          setLocationSuggestions([]);
         },
         (err) => {
+          if (placesPickedRef.current !== pickNumber) return;
           if (!silentOnError) {
             setErrorMessage(
               err?.message || "Location permission was denied. Enter a city or address instead."
@@ -338,7 +402,7 @@ export default function NearbyParlorsView({
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
       );
     },
-    []
+    [pickPlace]
   );
 
   useEffect(() => {
@@ -371,17 +435,17 @@ export default function NearbyParlorsView({
     try {
       const matches = await geocodeLocationQuery(trimmed, controller.signal);
       const safeMatches = Array.isArray(matches) ? matches : [];
-      setLocationSuggestions(safeMatches);
 
       if (safeMatches.length > 0) {
         const first = safeMatches[0];
-        setCenter({
+        pickPlace({
           lat: first.lat,
           lng: first.lng,
           label: first.label,
         });
-        setReadyToSearch(true);
+        setLocationSuggestions(safeMatches);
       } else {
+        setLocationSuggestions([]);
         setErrorMessage(`No location match found for "${trimmed}".`);
       }
     } catch (err) {
@@ -394,6 +458,33 @@ export default function NearbyParlorsView({
       window.clearTimeout(timeoutId);
       setGeocoding(false);
     }
+  };
+
+  const handleSearchMap = () => {
+    if (movedTo.zoomSteps > 0) {
+      const map = mapInstanceRef.current;
+      map.setZoom(map.getZoom() + movedTo.zoomSteps);
+      return;
+    }
+    // Or its pop-up would open again and move the map to fit
+    tappedSpotIdRef.current = null;
+    setLocationInput("");
+    setErrorMessage("");
+    pickPlace({
+      lat: movedTo.lat,
+      lng: movedTo.lng,
+      label: "Map area",
+      fromMap: true,
+      area: movedTo,
+    });
+    setMyCoords(null);
+    getCoordsWithoutAsking().then(setMyCoords);
+  };
+
+  const handlePickRadius = (meters) => {
+    setRadiusMeters(meters);
+    // Goes back to a circle around the middle of the area that was searched
+    if (center.area) setCenter({ ...center, area: null, label: "the middle of the map" });
   };
 
   // Where the tapped row was on the screen, to keep it there while the rows change size
@@ -436,9 +527,11 @@ export default function NearbyParlorsView({
             enterKeyHint="search"
             value={locationInput}
             onChange={(e) => setLocationInput(e.target.value)}
-            placeholder="City or address"
+            placeholder={center.fromMap ? "Map area" : "City or address"}
             aria-label="Location lookup"
-            className="field rounded-full bg-white pl-11 pr-16 shadow-xs"
+            className={`field rounded-full bg-white pl-11 pr-16 shadow-xs ${
+              center.fromMap ? "placeholder:text-ink focus:placeholder:text-muted" : ""
+            }`}
           />
           <button
             type="submit"
@@ -465,15 +558,7 @@ export default function NearbyParlorsView({
             <button
               key={`${sug.id}-${idx}-${Number(sug.lat || 0).toFixed(4)}-${Number(sug.lng || 0).toFixed(4)}`}
               type="button"
-              onClick={() => {
-                setCenter({
-                  lat: sug.lat,
-                  lng: sug.lng,
-                  label: sug.label,
-                });
-                setReadyToSearch(true);
-                setLocationSuggestions([]);
-              }}
+              onClick={() => pickPlace({ lat: sug.lat, lng: sug.lng, label: sug.label })}
               className="rounded-2xl bg-white px-3.5 py-2 text-left text-sm text-ink shadow-xs transition hover:bg-blush"
             >
               {sug.label}
@@ -519,13 +604,13 @@ export default function NearbyParlorsView({
         </div>
         <div className="flex h-11 shrink-0 items-center rounded-full bg-white p-1 shadow-xs">
           {RADIUS_OPTIONS.map((opt) => {
-            const active = radiusMeters === opt.meters;
+            const active = !center.area && radiusMeters === opt.meters;
             return (
               <button
                 key={opt.meters}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setRadiusMeters(opt.meters)}
+                onClick={() => handlePickRadius(opt.meters)}
                 className={`h-9 rounded-full px-3 text-sm transition ${
                   active ? "bg-pink-600 font-semibold text-white" : "text-muted hover:text-ink"
                 }`}
@@ -550,11 +635,27 @@ export default function NearbyParlorsView({
 
       <div className="relative z-0 overflow-hidden rounded-3xl bg-white shadow-xs">
         <div ref={mapContainerRef} className="h-72 w-full scroll-mt-20" />
+        {movedTo && (
+          // Above the map's own buttons and pop-ups, which go up to 1000
+          <button
+            type="button"
+            onClick={handleSearchMap}
+            className="screen-in absolute left-1/2 top-3 z-[1001] inline-flex h-11 -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-white px-4 text-sm font-bold text-pink-700 shadow-lg ring-1 ring-black/5 transition hover:bg-blush"
+          >
+            {movedTo.zoomSteps > 0 ? (
+              <ZoomIn className="h-4 w-4" />
+            ) : (
+              <Search className="h-4 w-4" />
+            )}
+            {movedTo.zoomSteps > 0 ? "Zoom in to search" : "Search this area"}
+          </button>
+        )}
       </div>
 
       <div className="flex items-start justify-between gap-3 px-1 text-[13px] text-muted">
         <p className="min-w-0">
-          Near <span className="font-semibold text-ink">{center.label}</span>
+          {!center.area && "Near "}
+          <span className="font-semibold text-ink">{center.label}</span>
           {!errorMessage && statusMessage && (
             <span>
               {" · "}
@@ -563,6 +664,11 @@ export default function NearbyParlorsView({
                 : searchQuery.trim()
                   ? `${visibleSpots.length} of ${spots.length} match “${searchQuery.trim()}”`
                   : statusMessage}
+            </span>
+          )}
+          {center.fromMap && visibleSpots.length > 0 && (
+            <span className="block">
+              Distances are from {myCoords ? "you" : "the middle of the map"}
             </span>
           )}
         </p>
@@ -587,7 +693,9 @@ export default function NearbyParlorsView({
             ? "Loading nearby ice cream spots..."
             : spots.length > 0
               ? "None of the shops here match that. Clear the box to see them all."
-              : `No spots to show right now. Try ${RADIUS_OPTIONS[1].label}, or search another area.`}
+              : center.area
+                ? "No spots to show here. Try another part of the map."
+                : `No spots to show right now. Try ${RADIUS_OPTIONS[1].label}, or search another area.`}
         </div>
       ) : (
         <ul className="divide-y divide-line [overflow-anchor:none] overflow-hidden rounded-3xl bg-white shadow-xs">
