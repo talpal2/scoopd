@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { getRatingColor } from '../constants/ratingColors'
 import { formatRating } from '../lib/flavorBreakdown'
+import { describeExtras } from '../lib/extras'
 
 const FLAVORS_SHOWN = 3
 
@@ -30,6 +31,13 @@ export function RatingPill({ rating, isAverage = false, className = 'bg-blush' }
       {isAverage && <span className="text-[13px] font-normal text-muted">avg</span>}
     </span>
   )
+}
+
+/** What came with a scoop, for right under its `FlavorList`. Nothing without extras. */
+export function ExtrasLine({ extras, className = 'text-[15px]' }) {
+  const words = describeExtras(extras)
+  if (!words) return null
+  return <p className={`leading-snug text-ink break-words ${className}`}>{words}</p>
 }
 
 /**

@@ -28,6 +28,12 @@ test('logs, edits and deletes a scoop', async ({ page, robot }) => {
     await shopInSearch(page).click()
     await flavorBox(page).fill('Robot Vanilla')
     await page.getByLabel('Rating', { exact: true }).fill('4.5')
+    await button(page, 'Toppings, mix-ins or dipped').click()
+    const mixIns = page.getByRole('group', { name: 'Mix-ins' })
+    await button(page, 'Rainbow sprinkles').click()
+    await button(mixIns, 'Add your own').click()
+    await page.getByLabel('Add your own to Mix-ins').fill('loose bolts')
+    await tap(button(page, 'Done'))
     await page.getByLabel('Comment', { exact: true }).fill('Beep boop')
     await tap(button(page, 'Post Scoop!'))
 
@@ -35,6 +41,7 @@ test('logs, edits and deletes a scoop', async ({ page, robot }) => {
     await expect(card).toContainText('Robot Vanilla')
     await expect(card).toContainText('4.5')
     await expect(card).toContainText('Beep boop')
+    await expect(card).toContainText('with loose bolts and rainbow sprinkles')
     expect(await savedScoops(robot)).toEqual([
       { rating: 4.5, comment: 'Beep boop', flavors: { name: 'Robot Vanilla' } },
     ])
@@ -44,6 +51,7 @@ test('logs, edits and deletes a scoop', async ({ page, robot }) => {
     await button(card, 'Scoop options').click()
     await tap(button(card, 'Edit scoop'))
     await expect(heading(page, 'Edit Scoop')).toBeVisible()
+    await button(page, 'Remove Loose bolts').click()
     await page.getByLabel('Rating', { exact: true }).fill('2.5')
     await page.getByLabel('Comment', { exact: true }).fill('Does not compute')
     await tap(button(page, 'Save Changes'))
@@ -51,6 +59,7 @@ test('logs, edits and deletes a scoop', async ({ page, robot }) => {
     await expect(heading(page, 'Edit Scoop')).toBeHidden()
     await expect(card).toContainText('2.5')
     await expect(card).toContainText('Does not compute')
+    await expect(card).toContainText('with rainbow sprinkles')
     expect(await savedScoops(robot)).toEqual([
       { rating: 2.5, comment: 'Does not compute', flavors: { name: 'Robot Vanilla' } },
     ])

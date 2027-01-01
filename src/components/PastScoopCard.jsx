@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { getSmallPhotoUrl } from '../lib/imageUtils'
 import { formatRating } from '../lib/flavorBreakdown'
-import { FlavorList, RatingScoop } from './FlavorDisplay'
+import { getExtras } from '../lib/extras'
+import { ExtrasLine, FlavorList, RatingScoop } from './FlavorDisplay'
 import { formatStoreAddress } from '../lib/checkInPlace'
 import { TaggedWords } from './MentionTextBox'
 import VesselPicture from './VesselPicture'
@@ -127,6 +128,7 @@ export default function PastScoopCard({
     ...new Set([isCombo && 'Combo', baseStyle, item.vessel, ...tastingNotes].filter(Boolean)),
   ]
   const dateLabel = formatScoopDate(item)
+  const extras = getExtras(item)
 
   function handleCardClick(e) {
     if (e.target.closest('button, a, input, form')) return
@@ -151,7 +153,12 @@ export default function PastScoopCard({
           />
         ) : (
           <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-orange-100">
-            <VesselPicture vessel={item.vessel} flavors={flavors} className="h-12 w-12" />
+            <VesselPicture
+              vessel={item.vessel}
+              flavors={flavors}
+              extras={extras}
+              className="h-12 w-12"
+            />
           </div>
         )}
 
@@ -173,7 +180,10 @@ export default function PastScoopCard({
         {canManage && <ScoopMenu deleting={deleting} onEdit={onEdit} onDelete={onDelete} />}
       </div>
 
-      <FlavorList flavors={flavors} ratedSeparately={ratedSeparately} />
+      <div className="space-y-1">
+        <FlavorList flavors={flavors} ratedSeparately={ratedSeparately} />
+        <ExtrasLine extras={extras} />
+      </div>
 
       {details.length > 0 && (
         <p className="text-[13px] leading-snug text-muted">{details.join(' · ')}</p>

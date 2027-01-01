@@ -32,10 +32,12 @@ import {
 } from '../lib/brandMatching'
 import { getWhenHad, getWhenHadColumns, getWhenHadError } from '../lib/scoopDate'
 import { addTypedNote } from '../lib/tastingNotes'
+import { withExtras } from '../lib/extras'
 import { getSuggestedStyle } from '../lib/milkshake'
 import { useMilkshake } from '../lib/useMilkshake'
 import { useWantToScoop } from '../lib/useWantToScoop'
 import { MilkshakeSwitch, RatingModePicker } from './MilkshakeRating'
+import ExtrasPicker from './ExtrasPicker'
 import WhenHadPicker from './WhenHadPicker'
 import {
   ADDRESS_REQUIRED_MESSAGE,
@@ -150,6 +152,7 @@ export default function LogScoopModal({
   const [vessel, setVessel] = useState(() =>
     initialAtHome ? getDefaultAtHomeVessel() : VESSELS[0] || ''
   )
+  const [extras, setExtras] = useState([])
   const [selectedNotes, setSelectedNotes] = useState([])
   const [typedNote, setTypedNote] = useState('')
   const [comment, setComment] = useState('')
@@ -1454,7 +1457,7 @@ export default function LogScoopModal({
             ...baseCheckInPayload,
             flavor_id: resolvedItems[0].flavor_id,
             rating: snappedAvg,
-            flavor_breakdown: { mode: 'individual', items: resolvedItems },
+            flavor_breakdown: withExtras({ mode: 'individual', items: resolvedItems }, extras),
           })
           .select('id')
           .single()
@@ -1471,17 +1474,20 @@ export default function LogScoopModal({
             ...baseCheckInPayload,
             flavor_id: flavorId,
             rating: safeComboRating,
-            flavor_breakdown: {
-              mode: 'combo',
-              items: [
-                {
-                  flavor_id: flavorId,
-                  name: comboName,
-                  base_style: flavors[0].baseStyle,
-                  rating: safeComboRating,
-                },
-              ],
-            },
+            flavor_breakdown: withExtras(
+              {
+                mode: 'combo',
+                items: [
+                  {
+                    flavor_id: flavorId,
+                    name: comboName,
+                    base_style: flavors[0].baseStyle,
+                    rating: safeComboRating,
+                  },
+                ],
+              },
+              extras
+            ),
           })
           .select('id')
           .single()
@@ -1498,17 +1504,20 @@ export default function LogScoopModal({
             ...baseCheckInPayload,
             flavor_id: flavorId,
             rating: safeSingleRating,
-            flavor_breakdown: {
-              mode: 'single',
-              items: [
-                {
-                  flavor_id: flavorId,
-                  name: singleName,
-                  base_style: flavors[0].baseStyle,
-                  rating: safeSingleRating,
-                },
-              ],
-            },
+            flavor_breakdown: withExtras(
+              {
+                mode: 'single',
+                items: [
+                  {
+                    flavor_id: flavorId,
+                    name: singleName,
+                    base_style: flavors[0].baseStyle,
+                    rating: safeSingleRating,
+                  },
+                ],
+              },
+              extras
+            ),
           })
           .select('id')
           .single()
@@ -1931,6 +1940,8 @@ export default function LogScoopModal({
           </select>
         </div>
       </div>
+
+      <ExtrasPicker extras={extras} onChange={setExtras} />
 
       <TastingNotesPicker
         flavorNames={flavors.map((entry) => entry.name)}

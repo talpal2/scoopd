@@ -39,3 +39,47 @@ export const DEFAULT_TASTING_NOTES = [
   'Melts Fast',
   'Worth the Hype',
 ]
+
+/**
+ * What can go with a scoop, in the groups Log and Edit show. `name` is on the button and is what
+ * gets saved, `phrase` is how it reads after "with". The no-photo drawings are keyed by these
+ * names in `src/components/VesselExtras.jsx`.
+ */
+export const EXTRA_GROUPS = [
+  {
+    kind: 'topping',
+    label: 'Toppings',
+    options: [
+      { name: 'Rainbow sprinkles', phrase: 'rainbow sprinkles' },
+      { name: 'Chocolate sprinkles', phrase: 'chocolate sprinkles' },
+      { name: 'Hot fudge', phrase: 'hot fudge' },
+      { name: 'Caramel', phrase: 'caramel' },
+      { name: 'Whipped cream', phrase: 'whipped cream' },
+      { name: 'Cherry', phrase: 'a cherry' },
+      { name: 'Nuts', phrase: 'nuts' },
+      { name: 'Fruit', phrase: 'fruit' },
+    ],
+  },
+  {
+    kind: 'mix-in',
+    label: 'Mix-ins',
+    options: [
+      { name: 'Cookie dough', phrase: 'cookie dough' },
+      { name: 'Oreo', phrase: 'Oreo' },
+      { name: 'Brownie', phrase: 'brownie' },
+      { name: 'Candy pieces', phrase: 'candy pieces' },
+      { name: 'Peanut butter cups', phrase: 'peanut butter cups' },
+      { name: 'Gummy bears', phrase: 'gummy bears' },
+    ],
+  },
+  {
+    kind: 'dipped',
+    label: 'Dipped',
+    options: [
+      { name: 'Chocolate shell', phrase: 'chocolate shell' },
+      { name: 'Cherry shell', phrase: 'cherry shell' },
+      { name: 'Butterscotch shell', phrase: 'butterscotch shell' },
+      { name: 'Chocolate-dipped cone', phrase: 'a chocolate-dipped cone' },
+    ],
+  },
+]

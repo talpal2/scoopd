@@ -2,7 +2,8 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getCheckInStyles, getFlavorSummary, getStyleLabel } from '../lib/flavorBreakdown'
 import { formatStoreAddress, isCheckInAtHome, SCOOPD_AT_HOME_LABEL } from '../lib/checkInPlace'
-import { FlavorList, RatingPill } from './FlavorDisplay'
+import { ExtrasLine, FlavorList, RatingPill } from './FlavorDisplay'
+import { getExtras } from '../lib/extras'
 import VesselPicture from './VesselPicture'
 import ScoopReactionButton from './ScoopReactionButton'
 import ScoopReactionsModal from './ScoopReactionsModal'
@@ -409,13 +410,17 @@ function ScoopCard({
 
   // The flavors, then the photo with the score on it, or a drawing of the vessel when there's no photo
   function renderScoop({ inPopout = false } = {}) {
+    const extras = getExtras(item)
     const flavorList = (
-      <FlavorList
-        flavors={flavors}
-        ratedSeparately={ratedSeparately}
-        showAll={inPopout}
-        showStyles={inPopout && hasVariousStyles}
-      />
+      <div className="space-y-1">
+        <FlavorList
+          flavors={flavors}
+          ratedSeparately={ratedSeparately}
+          showAll={inPopout}
+          showStyles={inPopout && hasVariousStyles}
+        />
+        <ExtrasLine extras={extras} />
+      </div>
     )
 
     if (!item.photo_url) {
@@ -425,7 +430,12 @@ function ScoopCard({
             {flavorList}
             <RatingPill rating={overallRating} isAverage={ratedSeparately} />
           </div>
-          <VesselPicture vessel={item.vessel} flavors={flavors} className="w-[53px]" />
+          <VesselPicture
+            vessel={item.vessel}
+            flavors={flavors}
+            extras={extras}
+            className="w-[53px]"
+          />
         </div>
       )
     }

@@ -1,7 +1,9 @@
 import { getRatingColor } from '../constants/ratingColors'
+import { ConeDip, ScoopExtras } from './VesselExtras'
 
 const SCOOPS_SHOWN = 3
 const FLIGHT_CUPS_SHOWN = 6
+const SCOOP_HEIGHT = 34
 const SCOOP_STEP = 24 // how far each scoop sits above the one under it
 
 const WAFFLE = { fill: '#EDB36A', edge: '#C9822F' }
@@ -12,9 +14,10 @@ const GLASS = { fill: '#E3F1F6', edge: '#8FB4C2' }
 const WOOD = { fill: '#D9A066', edge: '#A66E35' }
 const COOKIE = { fill: '#7A4A34', edge: '#553020', holes: '#553020' }
 
-function Picture({ height, className, children }) {
+// `above` is extra room over the top scoop
+function Picture({ height, above = 0, className, children }) {
   return (
-    <svg viewBox={`0 0 70 ${height}`} className={`shrink-0 ${className}`} aria-hidden="true">
+    <svg viewBox={`0 ${-above} 70 ${height + above}`} className={`shrink-0 ${className}`} aria-hidden="true">
       {children}
     </svg>
   )
@@ -34,17 +37,32 @@ function Scoop({ rating, y, x = 0, scale = 1 }) {
   )
 }
 
-/** Scoops piled on a rim at `y`, best rated on top. */
-function ScoopPile({ flavors, y }) {
-  return flavors
-    .map((flavor, idx) => (
-      <Scoop
-        key={idx}
-        rating={flavor.rating}
-        y={y - (flavors.length - 1 - idx) * SCOOP_STEP}
-      />
-    ))
-    .reverse()
+// Where the top scoop of a pile on a rim at `y` rests
+const topScoopY = (flavors, y) => y - (flavors.length - 1) * SCOOP_STEP
+
+/** How much taller a picture must be for cream and a cherry, when its top scoop rests on `y`. */
+function getRoomAbove(extras, y) {
+  const has = (name) => extras.some((extra) => extra.name === name)
+  const needed = (has('Whipped cream') ? 12 : 0) + (has('Cherry') ? 13 : 0)
+  return needed > 0 ? Math.max(0, needed - (y - SCOOP_HEIGHT)) : 0
+}
+
+/** Scoops piled on a rim at `y`, best rated on top, with the extras over it. */
+function ScoopPile({ flavors, extras, y }) {
+  return (
+    <>
+      {flavors
+        .map((flavor, idx) => (
+          <Scoop
+            key={idx}
+            rating={flavor.rating}
+            y={y - (flavors.length - 1 - idx) * SCOOP_STEP}
+          />
+        ))
+        .reverse()}
+      <ScoopExtras extras={extras} y={topScoopY(flavors, y)} />
+    </>
+  )
 }
 
 // Where the rim goes so that the whole pile fits above it
@@ -52,11 +70,11 @@ function pileHeight(flavors) {
   return 14 + flavors.length * SCOOP_STEP
 }
 
-function WaffleCone({ flavors, className }) {
+function WaffleCone({ flavors, extras, className }) {
   const rim = pileHeight(flavors)
   const tip = rim + 48
   return (
-    <Picture height={tip} className={className}>
+    <Picture height={tip} above={getRoomAbove(extras, topScoopY(flavors, rim))} className={className}>
       <path
         d={`M16 ${rim - 2}L33 ${tip - 4}Q35 ${tip} 37 ${tip - 4}L54 ${rim - 2}Z`}
         fill={WAFFLE.fill}
@@ -69,17 +87,18 @@ function WaffleCone({ flavors, className }) {
         stroke={WAFFLE.edge}
         strokeWidth="1.2"
       />
-      <ScoopPile flavors={flavors} y={rim} />
+      <ConeDip extras={extras} left={16} right={54} top={rim - 2} bottom={rim + 12} slant={5.5} />
+      <ScoopPile flavors={flavors} extras={extras} y={rim} />
     </Picture>
   )
 }
 
 // Darker and slimmer than a waffle cone, with a smooth band around the top
-function SugarCone({ flavors, className }) {
+function SugarCone({ flavors, extras, className }) {
   const rim = pileHeight(flavors)
   const tip = rim + 52
   return (
-    <Picture height={tip} className={className}>
+    <Picture height={tip} above={getRoomAbove(extras, topScoopY(flavors, rim))} className={className}>
       <path
         d={`M21 ${rim + 14}L34 ${tip - 2}Q35 ${tip} 36 ${tip - 2}L49 ${rim + 14}Z`}
         fill={SUGAR.fill}
@@ -99,17 +118,18 @@ function SugarCone({ flavors, className }) {
         strokeWidth="1.5"
         strokeLinejoin="round"
       />
-      <ScoopPile flavors={flavors} y={rim} />
+      <ConeDip extras={extras} left={17} right={53} top={rim - 2} bottom={rim + 12} slant={2} />
+      <ScoopPile flavors={flavors} extras={extras} y={rim} />
     </Picture>
   )
 }
 
 // The flat-bottomed wafer kind
-function CakeCone({ flavors, className }) {
+function CakeCone({ flavors, extras, className }) {
   const rim = pileHeight(flavors)
   const base = rim + 42
   return (
-    <Picture height={base + 1} className={className}>
+    <Picture height={base + 1} above={getRoomAbove(extras, topScoopY(flavors, rim))} className={className}>
       <path
         d={`M23 ${rim + 16}H47L44 ${base - 2}Q43.8 ${base} 42 ${base}H28Q26.2 ${base} 26 ${base - 2}Z`}
         fill={CAKE.fill}
@@ -129,17 +149,18 @@ function CakeCone({ flavors, className }) {
         strokeWidth="1.5"
         strokeLinejoin="round"
       />
-      <ScoopPile flavors={flavors} y={rim} />
+      <ConeDip extras={extras} left={14} right={56} top={rim - 2} bottom={rim + 12} slant={1.8} />
+      <ScoopPile flavors={flavors} extras={extras} y={rim} />
     </Picture>
   )
 }
 
-function Cup({ flavors, className }) {
+function Cup({ flavors, extras, className }) {
   const rim = pileHeight(flavors) - 4
   const base = rim + 36
   return (
-    <Picture height={base + 1} className={className}>
-      <ScoopPile flavors={flavors} y={rim + 4} />
+    <Picture height={base + 1} above={getRoomAbove(extras, topScoopY(flavors, rim + 4))} className={className}>
+      <ScoopPile flavors={flavors} extras={extras} y={rim + 4} />
       <path
         d={`M9 ${rim}H61L54 ${base - 3}Q53.4 ${base} 50 ${base}H20Q16.6 ${base} 16 ${base - 3}Z`}
         fill={PAPER.fill}
@@ -197,16 +218,16 @@ function Pint({ flavors, className }) {
   )
 }
 
-// A footed glass dish, with a cherry on the top scoop
-function Sundae({ flavors, className }) {
+const CHERRY = { kind: 'topping', name: 'Cherry' }
+
+// A footed glass dish, always with a cherry on the top scoop
+function Sundae({ flavors, extras, className }) {
   const rim = pileHeight(flavors) + 10
-  const top = rim - 34 - (flavors.length - 1) * SCOOP_STEP
+  const extrasAndCherry = [...extras, CHERRY]
   const base = rim + 41
   return (
-    <Picture height={base + 1} className={className}>
-      <ScoopPile flavors={flavors} y={rim} />
-      <path d={`M35 ${top - 6}Q36 ${top - 11} 41 ${top - 12}`} stroke="#7A3B2A" strokeWidth="1.5" fill="none" />
-      <circle cx="35" cy={top - 2} r="5" fill="#D7263D" />
+    <Picture height={base + 1} above={getRoomAbove(extrasAndCherry, topScoopY(flavors, rim))} className={className}>
+      <ScoopPile flavors={flavors} extras={extrasAndCherry} y={rim} />
       <path
         d={`M8 ${rim - 3}H62C61 ${rim + 14} 50 ${rim + 23} 39 ${rim + 25}V${rim + 34}Q50 ${rim + 35} 51 ${base}H19Q20 ${rim + 35} 31 ${rim + 34}V${rim + 25}C20 ${rim + 23} 9 ${rim + 14} 8 ${rim - 3}Z`}
         fill={GLASS.fill}
@@ -221,7 +242,7 @@ function Sundae({ flavors, className }) {
 
 // A tall, ridged soda fountain glass on a domed foot, with whipped cream, a cherry and a straw. Its flavors are blended and
 // share one rating, so the whole shake is one color.
-function Milkshake({ flavors, className }) {
+function Milkshake({ flavors, extras, className }) {
   const { fill, edge } = getRatingColor(flavors[0]?.rating)
   return (
     <Picture height={122} className={className}>
@@ -236,6 +257,7 @@ function Milkshake({ flavors, className }) {
         strokeLinejoin="round"
       />
       <path d="M23 25Q28 30 35 27M46 25Q42 31 36 30" stroke={PAPER.edge} strokeWidth="1.3" strokeLinecap="round" fill="none" />
+      <ScoopExtras extras={extras} x={10.5} y={38} scale={0.7} isSmooth />
       <path d="M31 11Q31 5 36 3" stroke="#7A3B2A" strokeWidth="1.5" strokeLinecap="round" fill="none" />
       <circle cx="31" cy="14.5" r="5" fill="#D7263D" />
       <circle cx="29.3" cy="12.8" r="1.2" fill="#fff" opacity="0.8" />
@@ -373,9 +395,11 @@ const PICTURES = {
 /**
  * Stands in for a photo: the vessel the scoop was logged in, holding its best three flavors in
  * their rating colors (six for a tasting flight). A vessel with no picture of its own gets the waffle cone.
+ * `extras`, from `getExtras`, are drawn on the top scoop. A pint, a tasting flight and an ice cream
+ * sandwich have no scoop to put them on.
  */
-export default function VesselPicture({ vessel, flavors, className = '' }) {
+export default function VesselPicture({ vessel, flavors, extras = [], className = '' }) {
   const Drawing = PICTURES[vessel] || WaffleCone
   const shown = Drawing === TastingFlight ? FLIGHT_CUPS_SHOWN : SCOOPS_SHOWN
-  return <Drawing flavors={flavors.slice(0, shown)} className={className} />
+  return <Drawing flavors={flavors.slice(0, shown)} extras={extras} className={className} />
 }
