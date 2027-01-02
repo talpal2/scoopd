@@ -33,6 +33,12 @@ export const TOUR_STOPS = [
     body: 'Every scoop you log is kept here. Search them, sort them, or savor them again.',
   },
   {
+    target: 'want-to-scoop-tab',
+    screen: 'profile',
+    title: 'Save room for more',
+    body: "Want to try a friend's scoop or a new shop? Tap its bookmark to save it here for later.",
+  },
+  {
     target: 'friends',
     screen: 'feed',
     title: 'Ice cream is better with friends',

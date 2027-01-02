@@ -53,9 +53,9 @@ function createCache(name, { maxEntries, isMatch }) {
 }
 
 /** Keyed by { lat, lng }; anywhere within a couple of blocks counts as the same. */
-export function createAreaCache(name) {
+export function createAreaCache(name, maxEntries = 15) {
   return createCache(name, {
-    maxEntries: 15,
+    maxEntries,
     isMatch: (a, b) =>
       distanceMeters(a.lat, a.lng, b.lat, b.lng) <= SAME_AREA_METERS,
   })

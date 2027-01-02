@@ -2,7 +2,8 @@ name: Robot check
 
 # A robot uses the app on a phone-sized screen, with the practice database: it logs,
 # edits and deletes a scoop, opens and closes a shop's page, uses the Want to
-# Scoop list, and looks up shops in the Shops tab. It does all of it twice, as an Android phone (Chrome's engine) and as an
+# Scoop list, looks up shops and searches the map in the Shops tab, and gives a comment a Scoop!. It does all
+# of it twice, as an Android phone (Chrome's engine) and as an
 # iPhone (Safari's engine). Runs for every pull request, and again once it's on main
 # if the files aren't the same ones it already checked.
 

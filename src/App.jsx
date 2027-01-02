@@ -17,11 +17,13 @@ import ProfileSettingsMenu from './components/ProfileSettingsMenu'
 import PullToRefresh from './components/PullToRefresh'
 import NotificationPrompt from './components/NotificationPrompt'
 import GettingStartedCard from './components/GettingStartedCard'
+import HomeScreenModal from './components/HomeScreenModal'
 import WalkthroughTour, { TOUR_STOPS, WalkthroughWelcome } from './components/WalkthroughTour'
 import { useWalkthrough } from './lib/useWalkthrough'
 import { useWantToScoopList, WantToScoopProvider } from './lib/useWantToScoop'
 import { getWantedShop } from './lib/wantToScoop'
 import { pausePhoneNotifications, readNotificationTarget } from './lib/phoneNotifications'
+import { deleteDeviceMemory, ModerationProvider, useIsAdmin } from './lib/moderation'
 import { usePhoneNotifications } from './lib/usePhoneNotifications'
 import {
   detectNewBadgeUnlocks,
@@ -93,7 +95,8 @@ const CHECK_IN_SELECT = `
     body,
     created_at,
     profiles (username),
-    comment_tags (tagged_user_id, username)
+    comment_tags (tagged_user_id, username),
+    comment_reactions (user_id)
   )
 `
 
@@ -224,10 +227,13 @@ export default function App() {
     showWelcome,
     showChecklist,
     nameSaved,
+    homeScreenAdded,
     markTourSeen,
     closeChecklist,
     markNameSaved,
+    markHomeScreenAdded,
   } = useWalkthrough(session?.user)
+  const [showHomeScreenGuide, setShowHomeScreenGuide] = useState(false)
   // The tour stop being shown, or null when the tour is closed
   const [tourStop, setTourStop] = useState(null)
   // New members get the welcome message first, and the notification question at a later open
@@ -278,6 +284,7 @@ export default function App() {
   const [signUpBirthday, setSignUpBirthday] = useState({ month: 0, day: 0 })
   const [authError, setAuthError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [accountDeleted, setAccountDeleted] = useState(false)
 
   const [showRecoveryForm, setShowRecoveryForm] = useState(false)
   const [recoveryEmail, setRecoveryEmail] = useState('')
@@ -896,6 +903,33 @@ export default function App() {
     await supabase.auth.signOut()
   }
 
+  // After "Delete my account": the login no longer exists, so this only tidies the device
+  async function leaveDeletedAccount() {
+    const userId = session.user.id
+    await pausePhoneNotifications()
+    await supabase.auth.signOut({ scope: 'local' })
+    deleteDeviceMemory(userId)
+    setAccountDeleted(true)
+  }
+
+  // After someone was blocked or their account deleted: takes them off the screen at once,
+  // and loads everything again. Kept in a ref so the cards aren't redrawn with every change here.
+  const isAdmin = useIsAdmin(session?.user?.id)
+  const memberGoneRef = useRef(null)
+  useEffect(() => {
+    memberGoneRef.current = (memberId) => {
+      clearSavedCopies()
+      setOpenedScoop(null)
+      setCheckIns((prev) => prev.filter((row) => row.user_id !== memberId))
+      if (activeTab === 'profile' && viewedUserId === memberId) openTab(profileBackTab)
+      void handleGlobalRefresh()
+    }
+  })
+  const moderation = useMemo(
+    () => ({ isAdmin, onMemberGone: (memberId) => memberGoneRef.current?.(memberId) }),
+    [isAdmin]
+  )
+
   // Opens what a tapped notification is about: from the address when the tap
   // started the app, or from public/sw.js when the app was already open.
   useEffect(() => {
@@ -1024,6 +1058,7 @@ export default function App() {
   async function handleEmailAuth(e) {
     e.preventDefault()
     setAuthError('')
+    setAccountDeleted(false)
     setSubmitting(true)
 
     try {
@@ -1253,6 +1288,11 @@ export default function App() {
     return (
       <AuthScreen title="Scoop'd!" subtitle="Rate every cone, cup, and pint.">
         <form onSubmit={handleEmailAuth} className="space-y-4">
+          {accountDeleted && !authError && (
+            <p role="status" className="notice-success">
+              Your account was deleted. Thanks for scooping with us!
+            </p>
+          )}
           {authError && (
             <p role="alert" className="notice-error">
               {authError}
@@ -1386,9 +1426,16 @@ export default function App() {
       done: followingIds.some((id) => id !== CREATOR_ID),
       onOpen: openFriends,
     },
+    {
+      label: "Add Scoop'd! to your Home Screen",
+      hint: 'One tap and it opens like an app',
+      done: homeScreenAdded,
+      onOpen: () => setShowHomeScreenGuide(true),
+    },
   ]
 
   return (
+    <ModerationProvider value={moderation}>
     <WantToScoopProvider value={wantToScoop}>
     <div className="min-h-screen bg-cream pb-[calc(7rem+env(safe-area-inset-bottom))]">
       <header className="sticky top-0 z-10 bg-cream/95 backdrop-blur px-5 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] flex items-center justify-between max-w-lg mx-auto">
@@ -1426,6 +1473,8 @@ export default function App() {
               userId={session.user.id}
               phoneNotifications={phoneNotifications}
               onLogOut={logOut}
+              onAccountDeleted={leaveDeletedAccount}
+              onContentChanged={handleGlobalRefresh}
             />
           )}
         </div>
@@ -1770,6 +1819,16 @@ export default function App() {
         />
       )}
 
+      {showHomeScreenGuide && (
+        <HomeScreenModal
+          onAdded={() => {
+            markHomeScreenAdded()
+            setShowHomeScreenGuide(false)
+          }}
+          onClose={() => setShowHomeScreenGuide(false)}
+        />
+      )}
+
       {phoneNotifications.shouldAsk &&
         walkthroughSettled &&
         !showWelcome &&
@@ -1777,6 +1836,7 @@ export default function App() {
         tourStop === null &&
         !openedScoop &&
         !showLogModal &&
+        !showHomeScreenGuide &&
         !editingCheckIn &&
         !selectedCheckInForParlor && <NotificationPrompt phoneNotifications={phoneNotifications} />}
 
@@ -1795,5 +1855,6 @@ export default function App() {
       <Analytics />
     </div>
     </WantToScoopProvider>
+    </ModerationProvider>
   )
 }

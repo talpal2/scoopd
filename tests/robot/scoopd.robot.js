@@ -1,7 +1,11 @@
 import {
+  addComment,
   addScoop,
   expect,
+  giveCommentScoop,
   logInToApp,
+  savedBlocks,
+  savedCommentScoops,
   savedDays,
   savedScoops,
   savedWants,
@@ -177,4 +181,103 @@ test('looks up a shop by name in Shops', async ({ page, robot }) => {
     await row.click({ position: { x: 6, y: 45 } })
     await expect(shopPage(page, name)).toBeVisible()
   })
+})
+
+test('searches the part of the map that is showing in Shops', async ({ page }) => {
+  await logInToApp(page)
+  await tap(button(page, 'Shops'))
+  const searchArea = button(page, 'Search this area')
+  const map = page.locator('.leaflet-container')
+  await expect(page.getByText(/Found \d+ spot/)).toBeVisible()
+  // Only once the person has moved the map
+  await expect(searchArea).toBeHidden()
+
+  await test.step('move the map and search there', async () => {
+    const box = await map.boundingBox()
+    await page.mouse.move(box.x + 250, box.y + 200)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 200, box.y + 150, { steps: 5 })
+    await page.mouse.up()
+    await tap(searchArea)
+    await expect(searchArea).toBeHidden()
+    await expect(page.getByLabel('Location lookup')).toHaveAttribute('placeholder', 'Map area')
+    await expect(page.getByText('Distances are from the middle of the map')).toBeVisible()
+  })
+
+  await test.step('zoom out too far to search', async () => {
+    const zoomOut = button(page, 'Zoom out')
+    for (let i = 0; i < 3; i += 1) {
+      await zoomOut.click()
+      // One step has to finish before the map takes the next
+      await page.waitForTimeout(500)
+    }
+    await tap(button(page, 'Zoom in to search'))
+    await expect(searchArea).toBeVisible()
+  })
+})
+
+test('gives a Scoop! to a comment, and hears about one', async ({ page, robot, other }) => {
+  await addScoop(robot, 'Robot Vanilla')
+  const theirs = await addComment(other, robot, 'Needs more bolts')
+  const mine = await addComment(robot, robot, 'Crunchy')
+  await giveCommentScoop(other, mine)
+  await logInToApp(page)
+  const card = page.getByRole('article').filter({ hasText: 'Robot Rae' })
+  await button(card, 'Comments (2)').click()
+  const comment = card.getByRole('listitem').filter({ hasText: 'Needs more bolts' })
+  const scoopIt = button(comment, 'Scoop! this comment')
+
+  await test.step('give one and see who did', async () => {
+    await scoopIt.click()
+    await expect(scoopIt).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => savedCommentScoops(robot, theirs)).toEqual([{ user_id: robot.id }])
+    await button(comment, '1 person gave a Scoop! See who').click()
+    await expect(page.getByText('@robot_riley: Needs more bolts')).toBeVisible()
+    await expect(page.getByText('@robot_rae', { exact: true }).last()).toBeVisible()
+    await tap(button(page, 'Close'))
+  })
+
+  await test.step('take it back', async () => {
+    await expect(scoopIt).toBeEnabled()
+    await scoopIt.click()
+    await expect(scoopIt).toHaveAttribute('aria-pressed', 'false')
+    await expect.poll(() => savedCommentScoops(robot, theirs)).toEqual([])
+  })
+
+  await test.step('find theirs in the bell', async () => {
+    await page.getByRole('button', { name: /notifications/i }).first().click()
+    await expect(page.getByText('Robot Riley gave a Scoop! to your comment: "Crunchy"')).toBeVisible()
+  })
+})
+
+test('reports a scoop, blocks someone and unblocks them', async ({ page, robot, other }) => {
+  // A fresh one, because the feed starts with only the newest
+  await addScoop(other, 'Robot Vanilla')
+  await logInToApp(page)
+  await button(page, 'Everyone').click()
+  const cards = page.getByRole('article').filter({ hasText: 'Robot Riley' })
+  // By name, because the last card is still fading out when the next one opens
+  const dialog = (name) => page.getByRole('dialog', { name })
+
+  await cards.first().getByRole('button', { name: 'Scoop options' }).click()
+  await button(page, 'Report scoop').click()
+  await button(dialog(/wrong with this scoop/), 'Spam or fake').click()
+  await tap(button(dialog(/wrong with this scoop/), 'Send report'))
+
+  await tap(button(dialog('Thank you!'), 'Block them'))
+  await tap(button(dialog('Block @robot_riley?'), 'Block'))
+  await expect(cards).toHaveCount(0)
+  expect(await savedBlocks(robot)).toHaveLength(1)
+
+  await tap(button(page, 'Profile'))
+  await tap(button(page, 'Settings'))
+  // Only for admins
+  await expect(button(page, 'Reported content')).toHaveCount(0)
+  await tap(button(page, 'Blocked people'))
+  await tap(button(dialog('Blocked people'), 'Unblock'))
+  await expect(dialog('Blocked people')).toContainText('You haven’t blocked anyone')
+  await tap(button(dialog('Blocked people'), 'Close'))
+
+  await tap(button(page, 'Feed'))
+  await expect(cards.first()).toBeVisible()
 })

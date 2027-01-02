@@ -3,6 +3,7 @@ import { formatDistance, isInUS } from "./distanceUnits";
 import { distanceMeters } from "./geoDistance";
 import { getIceCreamLabel, isIceCreamShop } from "./iceCreamFilter";
 import { getSimilarityScore } from "./makerMatching";
+import { MAX_MAP_AREA_METERS } from "./mapArea";
 import { createAreaCache, createTextCache } from "./placeCache";
 import { findListedShops, searchListedShops } from "./shopDirectory";
 
@@ -26,7 +27,7 @@ const PHOTON_URL = "https://photon.komoot.io/api/";
 const DEBUG_PARLOR_SEARCH = false;
 const QUOTA_COOLDOWN_MS = 1000 * 60 * 30;
 const DAY_MS = 1000 * 60 * 60 * 24;
-const SEARCH_RADIUS_METERS = 3219; // 2 miles, the widest search offered
+const SEARCH_RADIUS_METERS = 3219; // 2 miles, the widest search around a place
 const MIN_PRIMARY_PARLOR_RESULTS = 5;
 // Overture's free plan is only 100 lookups a month (cut off at 200), shared by
 // everyone, so it's asked only when the free maps find almost nothing.
@@ -54,6 +55,9 @@ const MAX_LISTED_ABROAD = 3;
 let geoapifyBlockedUntil = 0;
 
 const parlorCache = createAreaCache("parlors");
+// "Search this area" on the map looks further, so it's kept apart from the 2-mile
+// searches. Fewer are saved, because each can hold hundreds of shops.
+const mapAreaCache = createAreaCache("map_areas", 8);
 const overtureCache = createAreaCache("overture");
 const geocodeCache = createTextCache("addresses");
 
@@ -648,6 +652,8 @@ function measureFrom(shops, { lat, lng }, radiusMeters) {
  * looks up the full 2 miles and remembers it, so changing the radius or coming
  * back later doesn't need another lookup. `forceRefresh` looks again.
  * `skipOverture` is for searches nobody asked for, to save its few lookups.
+ * `isMapArea` is for "Search this area" on the map: it looks up 5 miles instead and
+ * never asks Overture, or people exploring empty places would use up its lookups.
  * `onListed` gets the shops from our own US list right away, while the maps are
  * still being asked. It isn't called when there are none.
  */
@@ -657,6 +663,7 @@ export async function searchNearbyParlors({
   radiusMeters = SEARCH_RADIUS_METERS,
   forceRefresh = false,
   skipOverture = false,
+  isMapArea = false,
   onListed,
   signal,
 }) {
@@ -664,12 +671,14 @@ export async function searchNearbyParlors({
     return { results: [] };
   }
 
-  const saved = forceRefresh ? null : parlorCache.get({ lat, lng });
+  const cache = isMapArea ? mapAreaCache : parlorCache;
+  const saved = forceRefresh ? null : cache.get({ lat, lng });
   if (saved) {
     return { results: measureFrom(saved, { lat, lng }, radiusMeters) };
   }
 
-  const search = { lat, lng, radiusMeters: SEARCH_RADIUS_METERS, signal };
+  const lookupMeters = isMapArea ? MAX_MAP_AREA_METERS : SEARCH_RADIUS_METERS;
+  const search = { lat, lng, radiusMeters: lookupMeters, signal };
 
   // 1. Our own list of US shops, and Geoapify with 3,000 free credits a day
   const [listedShops, geoapifyShops] = await Promise.all([
@@ -696,6 +705,7 @@ export async function searchNearbyParlors({
   // it, so there's no point where that list has shops.
   let overtureShops = [];
   const needsOverture =
+    !isMapArea &&
     shops.length < MIN_RESULTS_WITHOUT_OVERTURE && !listedShops?.length;
   if (needsOverture && !skipOverture) {
     try {
@@ -715,7 +725,7 @@ export async function searchNearbyParlors({
   // Not kept when Overture was skipped, so a search the person asks for can use it
   const skippedOverture = needsOverture && skipOverture;
   if (!skippedOverture && (isComplete || shops.length > 0)) {
-    parlorCache.set({ lat, lng }, shops, isComplete ? DAY_MS : 1000 * 60 * 10);
+    cache.set({ lat, lng }, shops, isComplete ? DAY_MS : 1000 * 60 * 10);
   }
 
   logSearchDiagnostics({

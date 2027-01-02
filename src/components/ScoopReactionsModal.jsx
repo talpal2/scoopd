@@ -6,8 +6,10 @@ import { PersonRow } from './PersonRow'
 import ScooperIcon from './ScooperIcon'
 import { leaveSmoothly } from '../lib/leaveSmoothly'
 
+/** Who gave a Scoop! to a scoop (`checkInId`), or to a comment (`commentId`). */
 export default function ScoopReactionsModal({
   checkInId,
+  commentId,
   scoopTitle = 'this scoop',
   onClose,
   onSelectUser,
@@ -17,7 +19,7 @@ export default function ScoopReactionsModal({
   const [errorMsg, setErrorMsg] = useState('')
 
   useEffect(() => {
-    if (!checkInId) return
+    if (!checkInId && !commentId) return
     let active = true
     setLoading(true)
     setErrorMsg('')
@@ -25,9 +27,9 @@ export default function ScoopReactionsModal({
     async function loadReactors() {
       const { data: reactionRows, error: reactionError } = await fetchAllRows(() =>
         supabase
-          .from('reactions')
+          .from(commentId ? 'comment_reactions' : 'reactions')
           .select('user_id, created_at')
-          .eq('checkin_id', checkInId)
+          .eq(commentId ? 'comment_id' : 'checkin_id', commentId || checkInId)
           .order('created_at', { ascending: false })
           .order('id')
       )
@@ -92,7 +94,7 @@ export default function ScoopReactionsModal({
     return () => {
       active = false
     }
-  }, [checkInId])
+  }, [checkInId, commentId])
 
   return (
     <div
@@ -135,7 +137,7 @@ export default function ScoopReactionsModal({
             <p className="py-6 text-center text-sm text-red-600">{errorMsg}</p>
           ) : reactors.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted">
-              No &ldquo;Scoop!&rdquo; reactions on this post yet.
+              No &ldquo;Scoop!&rdquo; reactions on this {commentId ? 'comment' : 'post'} yet.
             </p>
           ) : (
             <ul className="divide-y divide-line">

@@ -4,6 +4,8 @@ import { logInAs, PRACTICE_URL } from '../privacy/practice.js'
 // The robot is a made-up member of the practice database, separate from the ones the
 // privacy tests use, so the two can run at the same time.
 const ROBOT = 'robot_rae'
+// Another one, whose scoop the robot reports and who it blocks
+const OTHER = 'robot_riley'
 // Kept on practice between runs, because members can't delete shops
 export const SHOP = 'Robot Test Shop'
 const SHOP_ID = 'robot-test-shop'
@@ -18,6 +20,7 @@ async function ok(request) {
 async function cleanUp({ db, id }) {
   await ok(db.from('check_ins').delete().eq('user_id', id))
   await ok(db.from('want_to_scoop').delete().eq('user_id', id))
+  await ok(db.from('blocks').delete().eq('blocker_id', id))
 }
 
 /** Saves a scoop straight to the practice database, for tests about something else. */
@@ -33,6 +36,28 @@ export async function addScoop({ db, id }, flavorName) {
   await ok(db.from('check_ins').insert({ user_id: id, flavor_id: flavor.id, rating: 4 }))
 }
 
+/** Comments on the newest scoop of `owner`, straight into the practice database. */
+export async function addComment(member, owner, body) {
+  const [scoop] = await ok(
+    member.db
+      .from('check_ins')
+      .select('id')
+      .eq('user_id', owner.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+  )
+  return ok(
+    member.db
+      .from('comments')
+      .insert({ checkin_id: scoop.id, user_id: member.id, body })
+      .select('id')
+      .single()
+  )
+}
+
+export const giveCommentScoop = ({ db, id }, comment) =>
+  ok(db.from('comment_reactions').insert({ comment_id: comment.id, user_id: id }))
+
 /** What is really saved, whatever the screen says. */
 export const savedScoops = ({ db, id }) =>
   ok(db.from('check_ins').select('rating, comment, flavors(name)').eq('user_id', id))
@@ -40,6 +65,10 @@ export const savedDays = ({ db, id }) =>
   ok(db.from('check_ins').select('had_on, had_time').eq('user_id', id))
 export const savedWants = ({ db, id }) =>
   ok(db.from('want_to_scoop').select('shop_name').eq('user_id', id))
+export const savedCommentScoops = ({ db }, comment) =>
+  ok(db.from('comment_reactions').select('user_id').eq('comment_id', comment.id))
+export const savedBlocks = ({ db, id }) =>
+  ok(db.from('blocks').select('blocked_id').eq('blocker_id', id))
 
 /** Taps something that must already be on the screen, without scrolling to it first. */
 export async function tap(button) {
@@ -55,16 +84,20 @@ export async function logInToApp(page) {
   await expect(page.getByRole('button', { name: 'Log a scoop' })).toBeVisible()
 }
 
+async function asMember(username, run) {
+  const member = await logInAs(username)
+  await cleanUp(member)
+  await run(member)
+  await cleanUp(member)
+  await member.db.auth.signOut({ scope: 'local' })
+}
+
 export const test = base.extend({
   // The robot's own way into the practice database, to set up and to check what was saved
   // eslint-disable-next-line no-empty-pattern -- Playwright needs the braces
-  robot: async ({}, run) => {
-    const robot = await logInAs(ROBOT)
-    await cleanUp(robot)
-    await run(robot)
-    await cleanUp(robot)
-    await robot.db.auth.signOut({ scope: 'local' })
-  },
+  robot: ({}, run) => asMember(ROBOT, run),
+  // eslint-disable-next-line no-empty-pattern -- Playwright needs the braces
+  other: ({}, run) => asMember(OTHER, run),
 
   // Nothing but the app and the practice database: no map services, and never live
   page: async ({ page, baseURL }, run) => {

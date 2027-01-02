@@ -278,7 +278,8 @@ export default function ProfileView({
         .maybeSingle()
 
       if (seq !== profileSeqRef.current) return
-      if (!error && data) {
+      // No answer for someone else means they can't be seen any more
+      if (!error && (data || !isOwnProfile)) {
         setViewedProfile(data)
       }
     } finally {
@@ -343,7 +344,7 @@ export default function ProfileView({
         supabase
           .from('comments')
           .select(
-            'id, checkin_id, user_id, body, created_at, check_ins!inner(), profiles (id, username, display_name), comment_tags (tagged_user_id, username)'
+            'id, checkin_id, user_id, body, created_at, check_ins!inner(), profiles (id, username, display_name), comment_tags (tagged_user_id, username), comment_reactions (user_id)'
           )
           .eq('check_ins.user_id', userId)
           .order('created_at', { ascending: true })
@@ -737,20 +738,34 @@ export default function ProfileView({
     )
   }
 
+  const backButton = !isOwnProfile && onBack && (
+    <div className="flex items-center justify-between">
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 rounded-full py-1.5 pr-3 text-sm font-semibold text-ink hover:underline"
+      >
+        <ArrowLeft className="w-3.5 h-3.5" />
+        <span>{backLabel}</span>
+      </button>
+    </div>
+  )
+
+  // One of you blocked the other, or the account was deleted. It doesn't say which.
+  if (!isOwnProfile && !viewedProfile) {
+    return (
+      <div className="space-y-3">
+        {backButton}
+        <p className="rounded-[20px] bg-white p-6 text-center text-sm text-muted shadow-xs">
+          This profile isn&apos;t available.
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-3">
-      {!isOwnProfile && onBack && (
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-full py-1.5 pr-3 text-sm font-semibold text-ink hover:underline"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{backLabel}</span>
-          </button>
-        </div>
-      )}
+      {backButton}
 
       {/* Profile Sub-Navigation Tabs */}
       <div className="flex gap-6 border-b border-line px-1">
@@ -758,7 +773,7 @@ export default function ProfileView({
           { id: 'overview', label: 'Overview' },
           { id: 'history', label: 'Past Scoops', tour: 'past-scoops-tab' },
           // Someone else's shows only when they made it public
-          ...(isOwnProfile || listIsPublic ? [{ id: 'wants', label: 'Want to Scoop' }] : []),
+          ...(isOwnProfile || listIsPublic ? [{ id: 'wants', label: 'Want to Scoop', tour: 'want-to-scoop-tab' }] : []),
         ].map((tab) => (
           <button
             key={tab.id}
