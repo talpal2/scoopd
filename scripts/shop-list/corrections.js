@@ -481,6 +481,13 @@ export const WRONG_LISTINGS = [
   { name: 'Banana Cream Ice Cream', street: '6305 N Clark St', city: 'Chicago', state: 'IL' },
   { name: 'La Mariposa Michoacana', street: '5645 N Ashland Ave', city: 'Chicago', state: 'IL' },
   { name: 'Lincoln Ice Cream Company', street: '4919 N Lincoln Ave', city: 'Chicago', state: 'IL' },
+  { name: "Freddy's Frozen Custard & Steakburgers", street: '1967 Glacier Park', city: 'Naperville', state: 'IL' },
+  { name: 'Algo Dulce Artisan Ice', street: '790 Royal Saint George Dr', city: 'Naperville', state: 'IL' },
+  { name: 'Baskin-Robbins', street: '1580 W Ogden Ave', city: 'Naperville', state: 'IL' },
+  { name: 'Baskin-Robbins', street: '602 S State Route 59', city: 'Naperville', state: 'IL' },
+  { name: 'Sweet Home Gelato Naperville', street: '50 S Main St Ste 138', city: 'Naperville', state: 'IL' },
+  { name: 'Frost A Gelato Shoppe', street: '50 S Main St, Ste 138, Naperville, IL 60540', city: 'Naperville', state: 'IL' },
+  { name: 'ForeverYogurt Naperville Downtown', street: '22 E Chicago Ave', city: 'Naperville', state: 'IL' },
   { name: "Rita's Italian Ice & Frozen Custard", street: '2802 White Oak Dr', city: 'Houston', state: 'TX' },
   // Not shops: meat markets, a bakery, a restaurant, suppliers and an office
   { name: 'Double Rainbow Gourmet Ice Creams', street: '275 S Van Ness Ave', city: 'San Francisco', state: 'CA' },
